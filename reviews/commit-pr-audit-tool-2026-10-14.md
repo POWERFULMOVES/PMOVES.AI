@@ -126,3 +126,31 @@ python3 scripts/commit_pr_audit.py HEAD~5..HEAD --repo /path/to/clone --report /
 Exit: 0 no FAIL · 1 any FAIL (blocker for the PR-readiness box) · 2 operational.
 Standalone stdlib tool; no venv, no network, no model. Register/claim-lane updates and
 CHIT signing are owned by the caller per lane contract.
+
+## v1.1.0 addendum — 2026-10-14 (same lane, operator-approved wave)
+
+1. **Structured `loc` citations:** every non-PASS record now carries
+   `loc: {commit, path, line}` — parsed first from the record's `claim` field
+   (line-scoped checks pass `path:line` there), then from evidence. Sealed
+   inside the chain, so citations are tamper-evident. PASS records stay loc-free.
+2. **`--format md`:** beside the JSON, emits a findings table citing
+   commit · path:line · kind · verdict for every non-PASS record — the
+   operator's timestamp-RAG pattern (cite the exact spot or it is a story) as
+   a review receipt. Backward compatible; default remains current output.
+3. **Closeout gate integration (separate commit, authored by the delegated
+   developer body):** `pmoves/tools/pr_closeout.py` gains opt-in
+   `--commit-audit` — auditor over merge-base..head; FAIL/UNDECIDED →
+   blockers; WARNs → itemised advisories; transport failure → blocker
+   (fail-closed). 43/43 closeout tests green in clean-room run (borrowed
+   titanmail venv, isolated rootdir per the borrowed-conftest lesson).
+4. **Provenance note:** the delegated build went dark >20 min after reading
+   the 962-line closeout module; Control cancelled on the 2-attempt circuit
+   rule and took over — on takeover the worktree carried the child's
+   completed, uncommitted gate + tests (verified: compile, clean-room 43/43,
+   live-call smoke). Committed with explicit attribution; the stall was
+   likely silence during long-context reading, not absence of work — lesson
+   recorded: probe for in-progress writes AND give one bounded grace await
+   before cancelling delegated work.
+5. **Dogfood result on this branch (4 commits):** PASS=22 FAIL=0 WARN=3 —
+   every WARN is the documented evidence-quote class in this review doc
+   (citing fixture commands), each now carrying exact `loc` receipts.
