@@ -91,6 +91,7 @@ def _evaluate(
     expected_admin_author: str = "POWERFULMOVES",
     expected_head: str = "a" * 40,
     allowed_advisories: tuple[str, ...] = ("CodeRabbit",),
+    commit_audit_result: dict[str, object] | None = None,
 ) -> pr_closeout.CloseoutReport:
     return pr_closeout.evaluate_closeout(
         pr or _pr(),
@@ -102,6 +103,7 @@ def _evaluate(
         allow_admin_review_bypass=admin,
         expected_admin_author=expected_admin_author,
         allowed_advisory_failures=allowed_advisories,
+        commit_audit_result=commit_audit_result,
     )
 
 
@@ -529,3 +531,145 @@ def test_the_paginated_call_asks_gh_to_slurp(monkeypatch):
     pr_closeout._rest_pages("repos/o/r/pulls/1/reviews")
     assert "--slurp" in seen["argv"], seen["argv"]
     assert "--paginate" in seen["argv"], seen["argv"]
+
+
+def _audit_payload(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "ran": True,
+        "error": "",
+        "digest": "d" * 64,
+        "counts": {"PASS": 9, "FAIL": 0, "WARN": 0, "UNDECIDED": 0},
+        "fail": [],
+        "undecided": [],
+        "warn": [],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_commit_audit_fail_blocks() -> None:
+    report = _evaluate(
+        commit_audit_result=_audit_payload(
+            counts={"PASS": 9, "FAIL": 1, "WARN": 0, "UNDECIDED": 0},
+            fail=[
+                {
+                    "kind": "secrets_in_diff",
+                    "source": "conf/keys.py:1",
+                    "evidence": "secret-like content: ghp_\u2026(len=40)",
+                }
+            ],
+        )
+    )
+
+    assert not report.ready
+    blocker = next(
+        item for item in report.blockers if item.startswith("commit audit FAIL")
+    )
+    assert "secrets_in_diff" in blocker
+    assert "conf/keys.py:1" in blocker
+    assert "ghp_\u2026(len=40)" in blocker
+
+
+def test_commit_audit_undecided_blocks_fail_closed() -> None:
+    report = _evaluate(
+        commit_audit_result=_audit_payload(
+            counts={"PASS": 9, "FAIL": 0, "WARN": 0, "UNDECIDED": 1},
+            undecided=[
+                {
+                    "kind": "conventional_commit",
+                    "source": "abc1234",
+                    "evidence": "check error: RuntimeError: git boom",
+                }
+            ],
+        )
+    )
+
+    assert not report.ready
+    assert any(
+        item.startswith("commit audit UNDECIDED") for item in report.blockers
+    )
+
+
+def test_commit_audit_transport_failure_blocks() -> None:
+    report = _evaluate(
+        commit_audit_result=_audit_payload(
+            ran=False,
+            digest="",
+            counts={},
+            error="merge-base main..abc failed: rc=128",
+        )
+    )
+
+    assert not report.ready
+    assert any(
+        item.startswith("commit audit gate could not run (fail-closed)")
+        for item in report.blockers
+    )
+    assert "merge-base" in report.blockers[-1]
+
+
+def test_commit_audit_warns_are_advisory_only() -> None:
+    report = _evaluate(
+        commit_audit_result=_audit_payload(
+            counts={"PASS": 10, "FAIL": 0, "WARN": 2, "UNDECIDED": 0},
+            warn=[
+                {
+                    "kind": "subject_hygiene",
+                    "source": "b3e461f63",
+                    "evidence": "subject len=86 >72",
+                },
+                {
+                    "kind": "large_commit",
+                    "source": "a4a4803",
+                    "evidence": "21 files, +21/-0 without multi-line body",
+                },
+            ],
+        )
+    )
+
+    assert report.ready
+    assert report.blockers == []
+    names = {
+        item["name"]
+        for item in report.advisory_failures
+        if item["name"].startswith("commit-audit:")
+    }
+    assert names == {"commit-audit:subject_hygiene", "commit-audit:large_commit"}
+
+
+def test_commit_audit_flag_wiring(monkeypatch) -> None:
+    calls: list[tuple[str, str, str]] = []
+
+    def fake_audit(local_repo, head_sha, *, expected_base="main"):
+        calls.append((local_repo, head_sha, expected_base))
+        return _audit_payload()
+
+    monkeypatch.setattr(
+        pr_closeout, "_fetch_pr", lambda repo, number: _pr()
+    )
+    monkeypatch.setattr(
+        pr_closeout,
+        "_fetch_required_checks",
+        lambda repo, number, head: _required(),
+    )
+    monkeypatch.setattr(
+        pr_closeout, "_fetch_threads", lambda repo, number: []
+    )
+    monkeypatch.setattr(pr_closeout, "_run_commit_audit", fake_audit)
+
+    pr_closeout.audit_pr(
+        "POWERFULMOVES/PMOVES.AI",
+        42,
+        run_commit_audit=True,
+        commit_audit_repo="/tmp/somewhere",
+    )
+    assert calls == [("/tmp/somewhere", "a" * 40, "main")]
+
+    calls.clear()
+    report = pr_closeout.audit_pr(
+        "POWERFULMOVES/PMOVES.AI", 42, run_commit_audit=False
+    )
+    assert calls == []
+    assert not any(
+        item.startswith("commit audit") for item in report.blockers
+    )
