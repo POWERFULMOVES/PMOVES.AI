@@ -73,6 +73,30 @@ PR=2196 EXPECTED_HEAD="$HEAD_SHA" ADMIN_REVIEW_BYPASS=1 \
 The command exits non-zero and prints exact blockers until the PR satisfies the
 contract.
 
+### 4b. Deterministic commit audit (opt-in, `--commit-audit`)
+
+When a local checkout of the PR head is available, the audit gate runs
+`scripts/commit_pr_audit.py` over `merge-base..head`: twelve deterministic
+checks (conventional commits, branch prefixes, subject hygiene, atomicity
+heuristic, secrets in diff, env files, Known Roads, fail-closed guards,
+submodule pointers, test co-change, generated files, oversized commits) with
+fail-closed verdicts and a sha256-sealed evidence chain.
+
+- `--commit-audit` enables the gate (default off; no behavior change).
+- `--commit-audit-repo PATH` selects the local checkout (default cwd).
+- FAIL and UNDECIDED records are **blockers** (fail-closed: an error is never
+  a pass, and a gate that could not run is itself a blocker).
+- WARN records ride the itemised advisory list as `commit-audit:<kind>`
+  entries — disclosed, never blocking.
+- Every non-PASS record carries a structured `loc` citation (commit, path,
+  line) and `--format md` emits a findings table citing them — a finding
+  without coordinates is a story; with them, it is a receipt.
+
+```bash
+python3 pmoves/tools/pr_closeout.py --pr 2196 audit --commit-audit \
+  --commit-audit-repo /path/to/checkout
+```
+
 ### 5. Admin merge with explicit confirmation
 
 The repository's self-authored PRs cannot satisfy a sole-CODEOWNER approval
