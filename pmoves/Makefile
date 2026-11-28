@@ -6251,6 +6251,12 @@ cipher-mint-token: ## Mint a per-agent cipher token (requires an ACTIVE signing 
 	@if [ -z "$(AGENT)" ]; then echo "Usage: make -C pmoves cipher-mint-token AGENT=z890-claude [SCOPES='memory:read,memory:write']"; exit 1; fi
 	@$(PYTHON) $(CURDIR)/scripts/mint_cipher_token.py --agent "$(AGENT)" --scopes "$(or $(SCOPES),$(CIPHER_MINT_DEFAULT_SCOPES))"
 
+cipher-token-provision: ## Mint AND bind a per-agent cipher token into pmoves/.env.local, never printed: AGENT=4090-claude [SCOPES=...] [REPLACE=1]
+	@if [ -z "$(AGENT)" ]; then echo "Usage: make -C pmoves cipher-token-provision AGENT=4090-claude [REPLACE=1]"; exit 1; fi
+	@# with-env.sh puts SUPABASE_SERVICE_KEY into THIS child only; the token goes
+	@# minter -> os.pipe -> .env.local inside one python process (see the script).
+	@bash -lc '. ./scripts/with-env.sh; exec $(PYTHON) scripts/cipher_token_provision.py --agent "$(AGENT)" --scopes "$(or $(SCOPES),$(CIPHER_MINT_DEFAULT_SCOPES))" $(if $(REPLACE),--replace,)'
+
 cipher-revoke-token: ## Retire an agent's cipher tokens (sets revoked_at; auth.ts already rejects them): AGENT=z890-claude [TOKEN_UUID=... DRY_RUN=1]
 	@if [ -z "$(AGENT)" ]; then echo "Usage: make -C pmoves cipher-revoke-token AGENT=z890-claude [TOKEN_UUID=<one> DRY_RUN=1]"; exit 1; fi
 	@$(PYTHON) $(CURDIR)/scripts/revoke_cipher_token.py --agent "$(AGENT)" $(if $(TOKEN_UUID),--token-uuid "$(TOKEN_UUID)",) $(if $(DRY_RUN),--dry-run,)
