@@ -40,7 +40,7 @@ KNOWN_TENANTS = {
     # knuckles-node is the first NODE-BRANDED page (CF-a-CLiZE lane): tenant
     # pages for communities, node pages for AGInTZ — same composer, same
     # template, same deploy target.
-    "knuckles": "knuckles-node.json",
+    "knuckles": "knuckles.json",
 }
 
 

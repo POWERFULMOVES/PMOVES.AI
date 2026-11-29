@@ -28,9 +28,9 @@ def _module():
 
 
 def test_knuckles_fixture_present_and_registered():
-    assert (FIXTURES / "knuckles-node.json").is_file()
+    assert (FIXTURES / "knuckles.json").is_file()
     demo = _module()
-    assert demo.KNOWN_TENANTS.get("knuckles") == "knuckles-node.json"
+    assert demo.KNOWN_TENANTS.get("knuckles") == "knuckles.json"
 
 
 def _compose_module():
@@ -46,7 +46,7 @@ def _compose_module():
 def test_knuckles_fixture_composes():
     compose_tenant_page = _compose_module().compose_tenant_page
 
-    cfg = json.loads((FIXTURES / "knuckles-node.json").read_text(encoding="utf-8"))
+    cfg = json.loads((FIXTURES / "knuckles.json").read_text(encoding="utf-8"))
     page = compose_tenant_page(cfg)
     components = [m["component"] for m in page["messages"] if m["type"] == "createComponent"]
     # The node page carries the node's AGInTZ as agent cards.
