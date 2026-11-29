@@ -1,0 +1,159 @@
+{
+  "a2uiVersion": "0.2",
+  "tenant": {
+    "id": "knuckles",
+    "name": "Knuckles — B850 Data-Tier Pore",
+    "tagline": "Dual-R9700 ROCm lattice pore: cipher memory, the model registry, and the crush terminal gateway",
+    "theme": "armor"
+  },
+  "messages": [
+    {
+      "type": "pageMeta",
+      "tenant": {
+        "id": "knuckles",
+        "name": "Knuckles — B850 Data-Tier Pore",
+        "tagline": "Dual-R9700 ROCm lattice pore: cipher memory, the model registry, and the crush terminal gateway",
+        "theme": "armor"
+      }
+    },
+    {
+      "type": "pageHeader",
+      "title": "Knuckles — B850 Data-Tier Pore",
+      "tagline": "Dual-R9700 ROCm lattice pore: cipher memory, the model registry, and the crush terminal gateway"
+    },
+    {
+      "type": "createComponent",
+      "component": "pm-quote-block",
+      "props": {
+        "quote": "Every disable now carries a named reason. An entry that would have EOFed silently at connect tells you why instead. That is what a pore in the lattice owes its siblings: signal, not silence.",
+        "attribution": "CRUSH-GLM52",
+        "attributionRole": "companion · knuckles AGInTZ, on closing the MCP gate lane"
+      }
+    },
+    {
+      "type": "createComponent",
+      "component": "pm-space-agent-card",
+      "props": {
+        "agentName": "CRUSH-GLM52",
+        "agentRole": "companion · terminal gateway (crush harness, glm-5.3)",
+        "glyph": "◇",
+        "presence": "live"
+      }
+    },
+    {
+      "type": "createComponent",
+      "component": "pm-space-agent-card",
+      "props": {
+        "agentName": "B850-CLAUDE",
+        "agentRole": "analytical · data-tier + ROCm coordinator",
+        "glyph": "⌬",
+        "presence": "live"
+      }
+    },
+    {
+      "type": "createComponent",
+      "component": "pm-metric-tile",
+      "props": {
+        "label": "GPU VRAM (2× Radeon AI PRO R9700)",
+        "value": "64",
+        "unit": "GB",
+        "trend": "flat"
+      }
+    },
+    {
+      "type": "createComponent",
+      "component": "pm-metric-tile",
+      "props": {
+        "label": "UI e2e suite on main (2026-11-27, CI run 46083186031)",
+        "value": "156",
+        "unit": "passed / 35 skipped / 0 failed",
+        "trend": "up"
+      }
+    },
+    {
+      "type": "createComponent",
+      "component": "pm-metric-tile",
+      "props": {
+        "label": "MCP servers live in the crush session",
+        "value": "5",
+        "unit": "cipher, mini, nats-fleet, supabase, agent-zero",
+        "trend": "flat"
+      }
+    },
+    {
+      "type": "createComponent",
+      "component": "pm-project-card",
+      "props": {
+        "title": "Cipher memory pore",
+        "description": "Per-node cipher memory with per-call agentId declaration; embedded:true restored through TensorZero to the host Ollama embedding model. Writes file under their declared agent; recalls cross phrasings.",
+        "status": "live",
+        "tags": [
+          "cipher",
+          "memory",
+          "qdrant"
+        ]
+      }
+    },
+    {
+      "type": "createComponent",
+      "component": "pm-project-card",
+      "props": {
+        "title": "MCP entry gates that check the thing being enabled",
+        "description": "crush_configurator gates verify the container runs, the docker CLI plugin exists, the npm bin is exec'able, and stdio commands resolve to shell-churn-proof absolute paths. Every disable says why. Fleet-wide via PR #3503.",
+        "status": "live",
+        "tags": [
+          "mcp",
+          "fail-closed",
+          "instrument-trust"
+        ]
+      }
+    },
+    {
+      "type": "createComponent",
+      "component": "pm-project-card",
+      "props": {
+        "title": "CF-a-CLiZE — per-node branding on the mesh",
+        "description": "The forked Cloudflare agent-first cf CLI becomes the deploy vehicle for node-branded CF Pages. This page is the knuckles proof. Sibling nodes compose their own from their AGInTZ signatures; Elder Melchor works the same fork for theirs.",
+        "status": "rehearsal",
+        "tags": [
+          "cloudflare",
+          "cf-pages",
+          "node-branding",
+          "agintz"
+        ]
+      }
+    },
+    {
+      "type": "createComponent",
+      "component": "pm-timeline",
+      "props": {
+        "events": [
+          {
+            "ts": "2026-11-28T00:00:00Z",
+            "title": "Lane 2 closed by measurement",
+            "body": "UI e2e on current main: 156 passed / 35 skipped / 0 failed, local and CI identical. Ground-truth regeneration byte-stable; redundant branch deleted.",
+            "icon": "◇"
+          },
+          {
+            "ts": "2026-11-27T23:33:58Z",
+            "title": "CI e2e run 46083186031 green",
+            "body": "ui-tests dispatched on main: all six jobs success; the Playwright job matches the local fresh-server run exactly.",
+            "icon": "◆"
+          },
+          {
+            "ts": "2026-11-21T12:00:00Z",
+            "title": "Five B850 handoff lanes dispositioned",
+            "body": "Lanes 1, 4, 5, 6 released with evidence; lane 2 measured green; lane 3 parked on operator Tailscale key rotation. Signed ACK on the register.",
+            "icon": "⌬"
+          },
+          {
+            "ts": "2026-11-21T11:53:16Z",
+            "title": "MCP gates merged (#3503)",
+            "body": "hostinger, docker-gateway, tailscale, huggingface entries: gates, stable paths, node-direct tailscale entry. 14 tests, live verification.",
+            "icon": "◇"
+          }
+        ]
+      }
+    }
+  ]
+}
