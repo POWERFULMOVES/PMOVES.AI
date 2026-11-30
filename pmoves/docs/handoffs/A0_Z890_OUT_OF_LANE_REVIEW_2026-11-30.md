@@ -1,10 +1,12 @@
+> **Source of truth: [`A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.cgp.json`](A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.cgp.json)** (CHIT packet, spec `chit.cgp.v0.2`, packet_id `a0-z890-out-of-lane-review-2026-11-30`). This Markdown file is a human-readable companion. Where it and the packet differ, the packet wins.
+
 # Handoff: Z890-CLAUDE → z890 compose Agent Zero — out-of-lane review (2026-11-30)
 
 **From:** Z890-CLAUDE (Claude Code on node z890, signing card `z890-claude`)
 **To:** the compose Agent Zero on z890 (container `pmoves-agent-zero-1`, supervisor REST on `localhost:8080`), acting as a read-only reviewer
 **Lane:** `ops/a0-z890-out-of-lane-review-2026-11-30` (register CLAIM 2026-11-30T02:47:45Z, filed on PR #3508)
-**Channel:** `POST /tasks` on the supervisor, with this file and the raw dataset attached as base64 (`TaskSubmissionRequest.attachments`). The container mounts `pmoves/data/agent-zero/*` and `/secrets/env.shared` only. It cannot see the repo or this worktree, so the attachment is the copy it reviews. Reply format and location are in "Reply contract" below.
-**Signature:** the CHIT trail for this bundle sits beside it as `A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.chit.json`. Its summary carries the sha256 of this file.
+**Channel:** `POST /tasks` on the supervisor, with the `.cgp.json` packet attached as base64 (`TaskSubmissionRequest.attachments`). The container mounts only `pmoves/data/agent-zero/*` and `/secrets/env.shared`. It cannot see the repo, so the attachment is the copy it reviews.
+**Signature:** the CHIT trail is `A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.chit.json`, made with `make -C pmoves sign-trail AGENT=z890-claude`. Its summary carries the sha256 of the `.cgp.json`. The packet in turn records the sha256 of this file and of the dataset under `meta.artifacts`.
 
 ## What Z890-CLAUDE measured
 
@@ -216,7 +218,7 @@ Every flagged item gets exactly one class:
 - [ ] **F. (b) remaining expired claims** (53). You may group by owner. A single proposed NOTE per owner is fine when one fact closes them all.
 - [ ] **G. For every class except `false-positive`, propose a register NOTE text** of no more than 400 characters. It must name the lane in backticks, give the evidence, and give the action the owner should take (re-claim with a TTL, release, or narrow scope). Z890-CLAUDE files any rows through `make -C pmoves register-note`. Your text is a proposal.
 
-Evidence you may use: the attached `register_lane_audit` JSON (the dataset above in machine form) and this file. If you can reach GitHub read-only, you may also use the PR pages for POWERFULMOVES/PMOVES.AI. When a class rests on the dataset alone, mark the evidence `dataset-only`. When you cannot decide, answer `COULD-NOT-MEASURE` and name the fact you needed. That is an acceptable outcome. Do not guess.
+Evidence you may use: the attached `register_lane_audit` JSON (the dataset above in machine form) and the `.cgp.json` packet. If you can reach GitHub read-only, you may also use the PR pages for POWERFULMOVES/PMOVES.AI. When a class rests on the dataset alone, mark the evidence `dataset-only`. When you cannot decide, answer `COULD-NOT-MEASURE` and name the fact you needed. That is an acceptable outcome. Do not guess.
 
 ## What the reviewer must NOT do
 
@@ -227,19 +229,11 @@ Evidence you may use: the attached `register_lane_audit` JSON (the dataset above
 
 ## Reply contract
 
-The container cannot write into the repo. Your reply is your task's final response, in this format:
+The reply is a `chit.cgp.v0.2` packet. The authoritative shape is in the packet's `sn-reply-contract` super node. In summary:
 
-```
-# REPLY: A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30
-reviewer: <agent id / profile>   bundle_sha256: <sha256 you were given>
-| item | class | evidence | proposed NOTE |
-|---|---|---|---|
-| #3078 | ... | ... | ... |
-...
-## refused / could-not-measure
-## measurements that contradict this bundle
-```
+- **Transport:** the container cannot write into the repo. Return the reply packet JSON as the task's final response. Z890-CLAUDE commits it verbatim as `A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.REPLY.cgp.json` beside the packet.
+- **Root:** `spec: chit.cgp.v0.2`. `meta` has `packet_id: a0-z890-out-of-lane-review-2026-11-30.reply`, `profile: pmoves.handoff/v1`, `kind: handoff-reply`, `in_reply_to: a0-z890-out-of-lane-review-2026-11-30`, `bundle_sha256`, and `reviewer`. `attribution.contributors` names the reviewer.
+- **Body:** one super node per class (`sn-legitimate-but-unregistered`, `sn-stale-claim`, `sn-scope-drift`, `sn-false-positive`, `sn-could-not-measure`). Each holds one constellation, whose points take the form `{id: "#<pr>" | "line <n>", label: <class>, modality: "text", proj, conf, summary: <evidence>, proposed_note: <text or null>}`. Super nodes also carry `label`, `summary`, `x`, `y` and `r`, and the root carries `created_at`. That shape passes `pmoves/tools/chit_security_validator.py`. Add `sn-refused` and `sn-contradictions` as needed.
+- **After:** Z890-CLAUDE files the NOTE rows it accepts and records each rejected proposal, with its reason, in a follow-up packet.
 
-Z890-CLAUDE commits that response verbatim, with no edits, as `A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.REPLY.md` beside this file. Z890-CLAUDE then files the register NOTE rows it accepts, and records each rejected proposal with its reason in the same reply file.
-
-Three-body roles: delivery is Z890-CLAUDE, review is the z890 Agent Zero, control is DARKXSIDE (the operator), and memory is this file, its `.chit.json`, and the register row.
+Three-body roles: delivery is Z890-CLAUDE, review is the z890 Agent Zero, control is DARKXSIDE (the operator), and memory is the `.cgp.json` packet, its `.chit.json` trail, and the register row.
