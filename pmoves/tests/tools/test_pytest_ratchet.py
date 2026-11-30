@@ -1173,24 +1173,36 @@ def test_json_stdout_is_one_document_with_new_findings(monkeypatch, capsys):
     assert "Groups run" in err
 
 
-def test_json_write_baseline_keeps_stdout_free_of_prose(monkeypatch, capsys, tmp_path):
+def test_json_write_baseline_emits_one_json_document(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(pytest_ratchet, "BASELINE", tmp_path / "kf.yaml")
     monkeypatch.setattr(pytest_ratchet, "REPO_ROOT", tmp_path)
-    rc, out, err = _gate(monkeypatch, capsys, [F_FAIL], [], set(),
+    rc, out, err = _gate(monkeypatch, capsys, [F_FAIL, F_FAIL, F_ERR], [], set(),
                          argv=["--json", "--write-baseline"])
     assert rc == 0
-    assert out == ""
-    assert "Baseline written" in err
+    payload = json.loads(out)                       # the WHOLE stdout: one document
+    assert payload == {"baseline_written": 2, "path": "kf.yaml"}
+    assert "Baseline written" in err and "Baseline written" not in out
+    assert (tmp_path / "kf.yaml").is_file()
 
 
-def test_json_early_return_with_no_files_keeps_stdout_free_of_prose(monkeypatch, capsys):
+def test_json_early_return_with_no_files_emits_one_json_document(monkeypatch, capsys):
     monkeypatch.setattr(pytest_ratchet, "discover_test_files", lambda: [])
     monkeypatch.setattr(sys, "argv", ["pytest_ratchet.py", "--json"])
     rc = pytest_ratchet.main()
     captured = capsys.readouterr()
     assert rc == 2
-    assert captured.out == ""
+    payload = json.loads(captured.out)              # the WHOLE stdout: one document
+    assert payload["test_files"] == 0
+    assert payload["error"] == "no test files discovered"
     assert "no test_*.py discovered" in captured.err
+    assert "no test_*.py discovered" not in captured.out
+
+
+def test_text_mode_early_return_with_no_files_prints_no_json(monkeypatch, capsys):
+    monkeypatch.setattr(pytest_ratchet, "discover_test_files", lambda: [])
+    monkeypatch.setattr(sys, "argv", ["pytest_ratchet.py"])
+    assert pytest_ratchet.main() == 2
+    assert capsys.readouterr().out == ""
 
 
 # ── banner width, PYTEST_ADDOPTS, and the per-file trust check ──────────────

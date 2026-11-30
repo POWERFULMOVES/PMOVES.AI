@@ -734,6 +734,13 @@ def main() -> int:
     files = discover_test_files()
     if not files:
         print("ERROR: no test_*.py discovered — wrong repo root?", file=sys.stderr)
+        if args.json:
+            # --json promises exactly one JSON document on stdout, on EVERY
+            # path. An empty stdout is not a document; a consumer would choke.
+            print(json.dumps({
+                "test_files": 0,
+                "error": "no test files discovered",
+            }, indent=2))
         return 2
 
     groups = group_files(files)
@@ -784,8 +791,10 @@ def main() -> int:
     if args.write_baseline:
         write_baseline(findings)
         n = len({_key(f) for f in findings})
-        print(f"Baseline written: {n} entries -> {BASELINE.relative_to(REPO_ROOT)}",
-              file=human)
+        rel = BASELINE.relative_to(REPO_ROOT).as_posix()
+        print(f"Baseline written: {n} entries -> {rel}", file=human)
+        if args.json:
+            print(json.dumps({"baseline_written": n, "path": rel}, indent=2))
         return 0
 
     baseline = load_baseline()
