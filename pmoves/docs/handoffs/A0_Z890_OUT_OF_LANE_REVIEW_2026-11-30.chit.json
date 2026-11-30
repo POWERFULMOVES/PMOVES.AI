@@ -1,0 +1,23 @@
+{
+  "agent_id": "z890-claude",
+  "display_name": "Z890 Claude",
+  "glyph": "⚙",
+  "color": "#1E40AF",
+  "accent": "#3B82F6",
+  "voice": "analytical",
+  "phase": "ops/a0-z890-out-of-lane-review-2026-11-30",
+  "timestamp": "2026-11-30T02:56:39.347120+00:00",
+  "resonance": [
+    "infrastructure",
+    "persistence-modeling",
+    "supabase-integration",
+    "docker-hardening"
+  ],
+  "summary": "A0 out-of-lane review bundle md=ce81c5aa862fb8aee4313d7ffaa255032f748735fcc011b5e393f06985a1bdc1 json=91db8fccf651e60bca1e5fe2dbeb474e6cdc737826a0463407ae392077d4d882",
+  "signing_card_id": "00000000-0000-4000-8000-000000000010",
+  "sig": {
+    "alg": "HMAC-SHA256",
+    "kid": "chit-signing-v01",
+    "hmac": "NS3kDaypydfCQsEfmBBHTMSmH3Cn8f0O205di3wBajc="
+  }
+}
