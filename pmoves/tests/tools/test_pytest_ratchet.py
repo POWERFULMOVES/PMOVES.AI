@@ -932,23 +932,35 @@ def test_real_module_level_exit_is_a_trusted_collection_error(tmp_path):
 # A unit with no report takes its baselined failures out of `live` without
 # fixing them. Reporting them STALE told the operator to delete real entries,
 # re-blinding the gate the moment the unit reported again. They are withheld
-# from the stale list instead -- and still fail the gate. Scoped to the unit,
-# because CI has a baselined hang on every run (test_voice_relay_e2e.py): a
-# blanket skip would turn the stale check off for the whole repo.
+# from the stale list instead -- printed in full, and still failing the gate.
+# Scoped to the files inside the unit, because CI has a baselined hang on every
+# run (test_voice_relay_e2e.py, Merge Gate run 46310609839, "1 produced no
+# report"): a blanket skip would turn the stale check off for the whole repo.
+# Withholding is the fail-open direction, so an ambiguous key is STALE.
 
 import json  # noqa: E402
 
 HANG = "pmoves/tests/integration/test_voice_relay_e2e.py"
 GROUP = "pmoves/services/semantic-cache/tests"
+CACHE = f"{GROUP}/test_cache.py"
+CACHE_EXTRA = "pmoves/services/semantic-cache/tests_more/test_cache_extra.py"
+BRIDGE = "pmoves/tests/a2ui/test_bridge.py"
+PLANS = "pmoves/docs/PMOVES.AI PLANS/PMOVES/yt/test_integration.py"
+FILES = [Path(p) for p in (HANG, CACHE, CACHE_EXTRA, BRIDGE, PLANS)]
+
 K_HARNESS = f"ERROR|{HANG}|<pytest-harness>"
+K_GROUP_HARNESS = f"ERROR|{GROUP}|<pytest-harness>"
 K_HIDDEN = "ERROR|services.semantic-cache.tests.test_cache.TestCache|test_hit"
+K_SIBLING = "FAIL|services.semantic-cache.tests_more.test_cache_extra.T|test_x"
 K_FIXED = "FAIL|tests.a2ui.test_bridge|test_fixed_elsewhere"
 K_LIVE = pytest_ratchet._key(F_FAIL)
 
 
-def _gate(monkeypatch, capsys, findings, dead, baseline, argv=()):
-    monkeypatch.setattr(pytest_ratchet, "discover_test_files", lambda: [Path("a.py")])
-    monkeypatch.setattr(pytest_ratchet, "group_files", lambda files: {"grp": files})
+def _gate(monkeypatch, capsys, findings, dead, baseline, argv=(), files=FILES):
+    """Drive main() with run_chunk_with_fallback stubbed. Like the real loop,
+    main() itself adds the `<pytest-harness>` finding for every dead label."""
+    monkeypatch.setattr(pytest_ratchet, "discover_test_files", lambda: list(files))
+    monkeypatch.setattr(pytest_ratchet, "group_files", lambda fs: {"grp": fs})
     monkeypatch.setattr(pytest_ratchet, "run_chunk_with_fallback",
                         lambda *a: (list(findings), list(dead)))
     monkeypatch.setattr(pytest_ratchet, "load_baseline", lambda: set(baseline))
@@ -958,43 +970,83 @@ def _gate(monkeypatch, capsys, findings, dead, baseline, argv=()):
     return rc, captured.out, captured.err
 
 
-def test_key_inside_unit_by_path_and_by_rootdir_relative_module():
-    inside = pytest_ratchet.key_inside_unit
-    assert inside(K_HIDDEN, GROUP)                              # dotted, rootdir pmoves/
-    assert inside(f"ERROR|{GROUP}/test_cache.py|<internal-error>", GROUP)   # path
-    assert inside("FAIL|tests.integration.test_voice_relay_e2e.T|test_x", HANG)
-    assert inside("FAIL|pmoves.tests.integration.test_voice_relay_e2e|t", HANG)
-    assert not inside(K_FIXED, GROUP)
-    assert not inside(K_FIXED, HANG)
-    # a bare `tests` suffix must not claim every key under some other tests/
-    assert not inside("FAIL|tests.a2ui.test_bridge|t", GROUP)
-    assert not inside(f"ERROR|{GROUP}-extra/test_x.py|<internal-error>", GROUP)
+def test_key_files_resolves_dotted_and_path_keys():
+    kf = pytest_ratchet.key_files
+    assert kf(K_HIDDEN, FILES) == [CACHE]                     # rootdir pmoves/
+    assert kf("FAIL|pmoves.tests.a2ui.test_bridge|t", FILES) == [BRIDGE]  # rootdir = repo
+    assert kf(f"ERROR|{CACHE}|<internal-error>", FILES) == [CACHE]        # path key
+    assert kf("ERROR|docs.PMOVES.AI PLANS.PMOVES.yt.test_integration|t", FILES) == [PLANS]
+    assert kf("FAIL|services.gone.tests.test_deleted|t", FILES) == []
 
 
-def test_key_inside_unit_with_a_dot_in_a_directory_name():
-    unit = "pmoves/docs/PMOVES.AI PLANS/PMOVES/yt/test_integration.py"
-    assert pytest_ratchet.key_inside_unit(
-        "ERROR|docs.PMOVES.AI PLANS.PMOVES.yt.test_integration|test_full_ingest", unit)
+def test_sibling_module_with_a_shared_prefix_is_not_withheld():
+    """tests.test_cache vs tests.test_cache_extra: whole parts, never a prefix."""
+    stale, withheld = pytest_ratchet.split_stale(
+        {K_SIBLING}, [CACHE], FILES)
+    assert withheld == [] and stale == [K_SIBLING]
+    # and a dotted key for the dead file itself IS withheld
+    stale, withheld = pytest_ratchet.split_stale({K_HIDDEN}, [CACHE], FILES)
+    assert withheld == [K_HIDDEN] and stale == []
 
 
-def test_stale_inside_a_no_report_unit_is_withheld_not_stale(monkeypatch, capsys):
-    baseline = {K_LIVE, K_HIDDEN}
-    rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], [GROUP], baseline | {
-        f"ERROR|{GROUP}|<pytest-harness>"})
+def test_sibling_directory_with_a_shared_prefix_is_not_withheld():
+    stale, withheld = pytest_ratchet.split_stale(
+        {f"ERROR|{GROUP}-extra/test_x.py|<internal-error>"}, [GROUP], FILES)
+    assert withheld == []
+
+
+def test_an_ambiguous_key_is_stale_not_withheld():
+    """`test_cache.T` could be the dead file OR a same-named file elsewhere.
+    Withholding is fail-open, so ambiguity resolves to STALE."""
+    twin = Path("pmoves/other/test_cache.py")
+    stale, withheld = pytest_ratchet.split_stale(
+        {"FAIL|test_cache.T|t"}, [CACHE], [*FILES, twin])
+    assert withheld == [] and stale == ["FAIL|test_cache.T|t"]
+
+
+def test_a_key_for_a_deleted_file_is_stale():
+    stale, withheld = pytest_ratchet.split_stale(
+        {"FAIL|services.gone.tests.test_deleted|t"}, [GROUP], FILES)
+    assert stale and not withheld
+
+
+def test_stale_inside_a_no_report_unit_is_withheld_and_printed_in_full(monkeypatch, capsys):
+    baseline = {K_LIVE, K_HIDDEN, K_GROUP_HARNESS}
+    rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], [GROUP], baseline)
     assert rc == 1                                  # still fails, as it did when "stale"
     assert "STALE BASELINE" not in out
-    assert "UNCONFIRMED" in out and K_HIDDEN in out
+    assert "UNCONFIRMED" in out and f"  {K_HIDDEN}\n" in out   # the full key
     assert "Do NOT drop these" in out
     assert "stale-baseline check skipped for 1 unit(s) that produced no report" in out
 
 
-def test_stale_outside_the_unit_is_still_reported_and_fails(monkeypatch, capsys):
-    """The CI shape: one baselined hang every run. A fix elsewhere is still STALE."""
+def test_the_dead_units_own_harness_key_is_never_stale_or_withheld(monkeypatch, capsys):
+    """main() adds ERROR|<unit>|<pytest-harness> to `live` for every dead unit."""
+    for dead, key in ((HANG, K_HARNESS), (GROUP, K_GROUP_HARNESS)):
+        rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], [dead], {K_LIVE, key},
+                           argv=["--json"])
+        payload = json.loads(out)
+        assert key not in payload["stale_baseline"]
+        assert key not in payload["stale_withheld"]
+        assert rc == 0
+
+
+def test_real_ci_shape_one_baselined_hang_and_a_fix_elsewhere_fails(monkeypatch, capsys):
+    """Merge Gate run 46310609839: 1 unit produced no report (the voice-relay
+    hang), its harness key baselined. A baselined failure that was FIXED
+    elsewhere must still be STALE and still fail the gate."""
     baseline = {K_LIVE, K_HARNESS, K_FIXED}
     rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], [HANG], baseline)
     assert rc == 1
-    assert "STALE BASELINE" in out and K_FIXED in out
+    assert "STALE BASELINE" in out and f"  {K_FIXED}\n" in out
     assert "UNCONFIRMED" not in out
+    rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], [HANG], baseline, argv=["--json"])
+    payload = json.loads(out)
+    assert rc == 1
+    assert payload["stale_baseline"] == [K_FIXED]
+    assert payload["stale_withheld"] == []
+    assert payload["stale_check_skipped"] is True
+    assert payload["no_report_units"] == [HANG]
 
 
 def test_baselined_hang_alone_still_passes(monkeypatch, capsys):
@@ -1005,23 +1057,24 @@ def test_baselined_hang_alone_still_passes(monkeypatch, capsys):
     assert "stale-baseline check skipped for 1 unit(s)" in out
 
 
-def test_json_reports_the_skip_and_the_withheld_keys(monkeypatch, capsys):
-    baseline = {K_LIVE, K_HIDDEN, K_FIXED, f"ERROR|{GROUP}|<pytest-harness>"}
+def test_json_reports_the_skip_and_every_withheld_key(monkeypatch, capsys):
+    baseline = {K_LIVE, K_HIDDEN, K_FIXED, K_SIBLING, K_GROUP_HARNESS}
     rc, out, err = _gate(monkeypatch, capsys, [F_FAIL], [GROUP], baseline, argv=["--json"])
     payload = json.loads(out)                       # the WHOLE stdout, no slicing
     assert rc == 1
     assert payload["stale_check_skipped"] is True
     assert payload["stale_withheld"] == [K_HIDDEN]
-    assert payload["stale_baseline"] == [K_FIXED]
+    assert payload["stale_baseline"] == sorted([K_FIXED, K_SIBLING])
     assert payload["no_report_units"] == [GROUP]
     assert "stale-baseline check skipped" in err    # the human line went to stderr
 
 
 def test_json_withheld_alone_still_fails(monkeypatch, capsys):
-    baseline = {K_LIVE, K_HIDDEN, f"ERROR|{GROUP}|<pytest-harness>"}
+    baseline = {K_LIVE, K_HIDDEN, K_GROUP_HARNESS}
     rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], [GROUP], baseline, argv=["--json"])
     payload = json.loads(out)
     assert rc == 1 and payload["stale_baseline"] == [] and payload["new"] == []
+    assert payload["stale_withheld"] == [K_HIDDEN]
 
 
 def test_json_when_everything_reported(monkeypatch, capsys):

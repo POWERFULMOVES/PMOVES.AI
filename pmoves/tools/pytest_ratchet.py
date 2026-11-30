@@ -639,42 +639,59 @@ def _module_parts(text: str) -> List[str]:
     return [p for p in text.replace("/", ".").split(".") if p]
 
 
-def key_inside_unit(key: str, unit: str) -> bool:
-    """Could the unit labelled `unit` (a file or a directory) hold `key`?
+def _path_inside(path: str, unit: str) -> bool:
+    """`path` is the unit itself, or a file under the unit's directory."""
+    path = path.replace(chr(92), "/")
+    unit = unit.replace(chr(92), "/").rstrip("/")
+    return path == unit or path.startswith(unit + "/")
+
+
+def key_files(key: str, files) -> List[str]:
+    """Every discovered test file the key could have come from.
 
     Keys come in two shapes. Harness and abort keys carry a repo-relative path
-    (`ERROR|pmoves/tools/x.py|<internal-error>`). Test keys carry pytest's
-    dotted classname, which is relative to the ROOTDIR, not the repo root
-    (`services.semantic-cache.tests.test_cache.TestX` for a file under
-    `pmoves/`). The rootdir is an ancestor of the unit, so its rootdir-relative
-    form is a SUFFIX of the unit's parts: the key is inside the unit when it
-    starts with one. The suffix must be at least two parts long where the unit
-    has two, so a bare `tests` cannot claim every key in the repo.
+    (`ERROR|pmoves/tools/x.py|<internal-error>`), which names its file outright.
+    Test keys carry pytest's dotted classname, relative to the ROOTDIR rather
+    than the repo root (`services.semantic-cache.tests.test_cache.TestX` for
+    `pmoves/services/semantic-cache/tests/test_cache.py`), optionally followed
+    by class names. So a file is a candidate when some trailing run of its
+    path parts, ending at the module name, is a prefix of the key's parts.
+    Matching is on whole parts: `test_cache` never matches `test_cache_extra`.
     """
     parts = key.split("|")
     where = parts[1] if len(parts) >= 3 else key
-    unit = unit.replace(chr(92), "/").rstrip("/")
     if "/" in where:
-        return where == unit or where.startswith(unit + "/")
+        return [where]
     w = _module_parts(where)
-    u = _module_parts(unit)
-    floor = min(2, len(u))
-    for start in range(len(u)):
-        tail = u[start:]
-        if len(tail) < floor:
-            break
-        if w[:len(tail)] == tail:
-            return True
-    return False
+    found: List[str] = []
+    for f in files:
+        p = _module_parts(str(f))
+        for start in range(len(p)):
+            tail = p[start:]
+            if w[:len(tail)] == tail:
+                found.append(Path(f).as_posix())
+                break
+    return found
 
 
-def split_stale(candidates, units) -> Tuple[List[str], List[str]]:
+def split_stale(candidates, units, files) -> Tuple[List[str], List[str]]:
     """(stale, withheld): baselined keys that did not occur, split by whether a
-    unit that produced no report could be what hid them."""
+    unit that produced no report could be what hid them.
+
+    Withheld is a fail-OPEN direction -- a withheld key is not called stale --
+    so it is kept narrow. A key is withheld only when it resolves to at least
+    one discovered file AND every file it could resolve to lies inside a unit
+    that produced no report. An ambiguous key (one candidate inside, one
+    outside) is stale, and so is a key that resolves to no file at all (the
+    test file is gone, so the entry really is obsolete).
+    """
     stale: List[str] = []
     withheld: List[str] = []
     for k in sorted(candidates):
-        (withheld if any(key_inside_unit(k, u) for u in units) else stale).append(k)
+        homes = key_files(k, files) if units else []
+        hidden = bool(homes) and all(
+            any(_path_inside(h, u) for u in units) for h in homes)
+        (withheld if hidden else stale).append(k)
     return stale, withheld
 
 
@@ -757,7 +774,7 @@ def main() -> int:
     # (test_voice_relay_e2e.py, Merge Gate run 46310609839, "1 produced no
     # report"). A blanket skip would switch the stale check off for the whole
     # repo, permanently.
-    stale, withheld = split_stale(baseline - live, no_report_units)
+    stale, withheld = split_stale(baseline - live, no_report_units, files)
     stale_check_skipped = bool(no_report_units)
 
     if stale_check_skipped:
