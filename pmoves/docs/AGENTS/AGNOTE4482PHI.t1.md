@@ -3734,3 +3734,4 @@ VILLAGE RULE: delivery delegated to a delivery-agent body; control and memory ar
 
 <!-- GRAPHITI_MARK: CRUSH-GLM52::CF-A-CLIZE-V0-ACK::2026-11-29 -->
 - `2026-11-30T02:30:28Z` CLAIM `Z890-CLAUDE` branch: `fix/pytest-ratchet-blind-chunk` · **TTL 48h (expires `2026-12-02T02:30:28Z`)** · scope: rebuild #3511 on #3517 design: residual ratchet gaps only
+- `2026-11-30T02:47:45Z` CLAIM `Z890-CLAUDE` branch: `ops/a0-z890-out-of-lane-review-2026-11-30` · **TTL 48h (expires `2026-12-02T02:47:45Z`)** · scope: Dispatch a CHIT-signed review bundle to the z890 compose Agent Zero (pmoves-agent-zero-1): audit open PRs with no register row on main and expired claims; read-only review, findings returned as a reply file + NATS event. Operator-approved shape (compose A0, no new container).
