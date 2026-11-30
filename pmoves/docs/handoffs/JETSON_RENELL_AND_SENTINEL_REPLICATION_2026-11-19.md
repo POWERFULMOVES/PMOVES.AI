@@ -22,7 +22,7 @@ Sequenced per node, blue/green; NEVER parallel across the three JONS.
    (`jons-1/2/3`, `pmoves-jons-N`) to the target `pmoves-nemotron-N` identity
    in `pmoves/configs/node-vocabulary.yaml` + Tailscale alias so existing
    trails resolve during the transition. Interim only — remove after step 5.
-2. **Fresh enroll**: `make -C pmoves fleet-enroll ROLE=edge DEVICE=pmoves-nemotron-N`
+2. **Fresh enroll**: `make -C pmoves fleet-enroll ROLE=partner DEVICE=pmoves-nemotron-N`
    (new signing card row per AGNOTE-pmoves-rdna4.md policy: seed only when the
    agent_id starts emitting).
 3. **Verify green**: `make -C pmoves jetson-verify DEVICE=nemotron-N` — do not

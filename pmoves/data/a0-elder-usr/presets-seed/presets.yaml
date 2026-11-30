@@ -162,9 +162,9 @@
 - name: Fallback-4
   chat:
     provider: zai_primary
-    name: zai_primary/gpt-4o-mini
+    name: zai_primary/glm-5.3
     api_base: https://api.z.ai/api/coding/paas/v4
-    ctx_length: 32768
+    ctx_length: 128000
     ctx_history: 0.7
     vision: false
     max_embeds: 10
@@ -175,9 +175,9 @@
       think: false
   utility:
     provider: zai_primary
-    name: zai_primary/gpt-4o-mini
+    name: zai_primary/glm-5.3
     api_base: https://api.z.ai/api/coding/paas/v4
-    ctx_length: 32768
+    ctx_length: 128000
   embedding:
     provider: ollama
     name: qwen3-embedding:4b
