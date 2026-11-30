@@ -989,6 +989,30 @@ def test_sibling_module_with_a_shared_prefix_is_not_withheld():
     assert withheld == [K_HIDDEN] and stale == []
 
 
+CACHE_EXTRA_SAME_DIR = f"{GROUP}/test_cache_extra.py"
+
+
+def test_same_dir_sibling_file_with_a_shared_prefix_is_not_withheld_dotted():
+    """Dead unit .../tests/test_cache.py; stale key in .../tests/test_cache_extra."""
+    files = [*FILES, Path(CACHE_EXTRA_SAME_DIR)]
+    key = "FAIL|services.semantic-cache.tests.test_cache_extra.TestX|test_y"
+    assert pytest_ratchet.key_files(key, files) == [CACHE_EXTRA_SAME_DIR]
+    stale, withheld = pytest_ratchet.split_stale({key}, [CACHE], files)
+    assert withheld == [] and stale == [key]
+
+
+def test_same_dir_sibling_file_with_a_shared_prefix_is_not_withheld_path():
+    """Same, for a path-shaped key: `test_cache.py` is not a prefix of
+    `test_cache_extra.py` for matching purposes."""
+    files = [*FILES, Path(CACHE_EXTRA_SAME_DIR)]
+    key = f"ERROR|{CACHE_EXTRA_SAME_DIR}|<internal-error>"
+    stale, withheld = pytest_ratchet.split_stale({key}, [CACHE], files)
+    assert withheld == [] and stale == [key]
+    # control: the dead file's own path key IS withheld
+    own = f"ERROR|{CACHE}|<internal-error>"
+    assert pytest_ratchet.split_stale({own}, [CACHE], files) == ([], [own])
+
+
 def test_sibling_directory_with_a_shared_prefix_is_not_withheld():
     stale, withheld = pytest_ratchet.split_stale(
         {f"ERROR|{GROUP}-extra/test_x.py|<internal-error>"}, [GROUP], FILES)

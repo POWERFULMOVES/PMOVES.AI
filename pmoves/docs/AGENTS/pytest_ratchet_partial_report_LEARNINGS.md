@@ -24,6 +24,13 @@ entries were reported **STALE**, with "drop them" as the remedy.
 Once the chunk was measured, CI run 44939025760 showed 17 more failures (`test_cipher_layer` 9
 FAIL, `test_proxy` 8 ERROR) that had never been measured.
 
+**Credit.** 5090-CLAUDE found the same blind chunk on its own while adopting #3517. The
+register NOTE of `2026-11-25T07:20:02Z` records the scope correction: the 11 entries are
+**not** fixed and will **not** be dropped. The overlap NOTE of `2026-11-25T10:26:46Z` disclosed
+that #3511 had diagnosed the problem two days earlier, and listed what #3511 still carried that
+should land. That list, starting with the report-completeness allowlist, is the basis for this
+rebuild.
+
 ## 2. What #3517 fixed, and the design it chose
 
 #3517 (`14899a382`) stopped trusting the report of an exit-3 session. The chunk is re-run one
