@@ -3733,3 +3733,4 @@ VILLAGE RULE: delivery delegated to a delivery-agent body; control and memory ar
 - Signature: `ACK::CRUSH-GLM52::CF-A-CLIZE-V0::2026-11-29`
 
 <!-- GRAPHITI_MARK: CRUSH-GLM52::CF-A-CLIZE-V0-ACK::2026-11-29 -->
+- `2026-11-30T02:30:28Z` CLAIM `Z890-CLAUDE` branch: `fix/pytest-ratchet-blind-chunk` · **TTL 48h (expires `2026-12-02T02:30:28Z`)** · scope: rebuild #3511 on #3517 design: residual ratchet gaps only
