@@ -341,6 +341,11 @@ def run_pytest(files: List[Path], junit: Path,
         *[str(f) for f in files],
     ]
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1")
+    # PYTEST_ADDOPTS is read by pytest on top of the command line, and `-o
+    # addopts=` does not clear it. `-x`/`--maxfail` would stop the run early
+    # (exit 1, a partial report), and `-k`/`-m`/`--deselect` would shrink it
+    # with no trace in the report. Neither is the gate's to inherit.
+    env.pop("PYTEST_ADDOPTS", None)
     try:
         proc = subprocess.run(cmd, cwd=REPO_ROOT, env=env, text=True,
                               capture_output=True,
@@ -481,8 +486,19 @@ PYTEST_INTERRUPTED = 2
 PYTEST_USAGE_ERROR = 4
 # Line-anchored: pytest prints these at the start of a line; a test name or a
 # failure message that merely contains the words does not.
+#
+# ANY number of bangs, never a minimum. pytest centres the title in an
+# 80-column rule of `max((80 - len(title) - 2) // 2, 1)` bangs per side, so the
+# width depends on the REASON: `pytest.exit(reason)` with a reason of 50+
+# characters prints two bangs, and 52+ prints ONE. A `!{3,}` pattern read
+# that run's partial report as complete.
+#
+# `stopping after N failures` is the -x / --maxfail stop (exit 1). run_pytest()
+# never asks for it and strips PYTEST_ADDOPTS, but a conftest can still set
+# `config.option.maxfail`, and the report it leaves is partial all the same.
 _ABORT_BANNER = re.compile(
-    r"^(?:!{3,} .*\b(?:_pytest\.outcomes\.Exit|KeyboardInterrupt|Interrupted)\b"
+    r"^(?:!+ .*\b(?:_pytest\.outcomes\.Exit|KeyboardInterrupt|Interrupted)\b"
+    r"|!+ stopping after \d+ failures?\b"
     r"|INTERNALERROR>)", re.M)
 
 
@@ -647,50 +663,59 @@ def _path_inside(path: str, unit: str) -> bool:
 
 
 def key_files(key: str, files) -> List[str]:
-    """Every discovered test file the key could have come from.
+    """Every DISCOVERED test file the key could have come from.
 
     Keys come in two shapes. Harness and abort keys carry a repo-relative path
-    (`ERROR|pmoves/tools/x.py|<internal-error>`), which names its file outright.
-    Test keys carry pytest's dotted classname, relative to the ROOTDIR rather
-    than the repo root (`services.semantic-cache.tests.test_cache.TestX` for
+    (`ERROR|pmoves/tools/x.py|<internal-error>`, or a directory for a group's
+    harness key): that resolves to the discovered files at or under it. Test
+    keys carry pytest's dotted classname, relative to the ROOTDIR rather than
+    the repo root (`services.semantic-cache.tests.test_cache.TestX` for
     `pmoves/services/semantic-cache/tests/test_cache.py`), optionally followed
     by class names. So a file is a candidate when some trailing run of its
     path parts, ending at the module name, is a prefix of the key's parts.
     Matching is on whole parts: `test_cache` never matches `test_cache_extra`.
+
+    Only discovered files count, for both shapes: a key whose file is gone
+    resolves to nothing.
     """
     parts = key.split("|")
     where = parts[1] if len(parts) >= 3 else key
+    posix = [Path(f).as_posix() for f in files]
     if "/" in where:
-        return [where]
+        return [f for f in posix if _path_inside(f, where)]
     w = _module_parts(where)
     found: List[str] = []
-    for f in files:
-        p = _module_parts(str(f))
+    for f in posix:
+        p = _module_parts(f)
         for start in range(len(p)):
             tail = p[start:]
             if w[:len(tail)] == tail:
-                found.append(Path(f).as_posix())
+                found.append(f)
                 break
     return found
 
 
-def split_stale(candidates, units, files) -> Tuple[List[str], List[str]]:
+def split_stale(candidates, dead_files, files) -> Tuple[List[str], List[str]]:
     """(stale, withheld): baselined keys that did not occur, split by whether a
     unit that produced no report could be what hid them.
 
+    `dead_files` is the set of test files that sat in a unit with no report --
+    a dead chunk contributes ITS OWN file list, never its group directory
+    (`pmoves [4]` is 20 files, not all of `pmoves/`).
+
     Withheld is a fail-OPEN direction -- a withheld key is not called stale --
     so it is kept narrow. A key is withheld only when it resolves to at least
-    one discovered file AND every file it could resolve to lies inside a unit
-    that produced no report. An ambiguous key (one candidate inside, one
-    outside) is stale, and so is a key that resolves to no file at all (the
-    test file is gone, so the entry really is obsolete).
+    one discovered file AND every file it could resolve to is a dead file. An
+    ambiguous key (one candidate dead, one not) is stale, and so is a key that
+    resolves to no discovered file at all, path-shaped or dotted (the test
+    file is gone, so the entry really is obsolete).
     """
+    dead = {Path(f).as_posix() for f in dead_files}
     stale: List[str] = []
     withheld: List[str] = []
     for k in sorted(candidates):
-        homes = key_files(k, files) if units else []
-        hidden = bool(homes) and all(
-            any(_path_inside(h, u) for u in units) for h in homes)
+        homes = key_files(k, files) if dead else []
+        hidden = bool(homes) and all(h in dead for h in homes)
         (withheld if hidden else stale).append(k)
     return stale, withheld
 
@@ -714,7 +739,11 @@ def main() -> int:
     groups = group_files(files)
     findings: List[dict] = []
     dead_groups = 0
+    # Units with no report, by their OWN label (a chunk keeps its "[4]"), and
+    # the files each one held. The stale check is narrowed by FILE, so a dead
+    # chunk withholds keys from its own 20 files only, not its whole group.
     no_report_units: List[str] = []
+    dead_files: Set[str] = set()
     with tempfile.TemporaryDirectory() as tmp:
         for i, (group, gfiles) in enumerate(sorted(groups.items()), 1):
             sys.stderr.write("[%d/%d] %s (%d files)%s" % (i, len(groups), group, len(gfiles), chr(10)))
@@ -727,7 +756,10 @@ def main() -> int:
                 # visible and ratchetable, rather than being mistaken for
                 # "no failures here".
                 dead_groups += 1
-                no_report_units.append(label.split(" [")[0])
+                if label not in no_report_units:
+                    no_report_units.append(label)
+                scope = gfiles if label == group else [Path(label)]
+                dead_files.update(Path(f).as_posix() for f in scope)
                 findings.append({
                     "kind": "ERROR",
                     # Chunk suffix stripped: "[2]" is a positional label, so
@@ -774,14 +806,14 @@ def main() -> int:
     # (test_voice_relay_e2e.py, Merge Gate run 46310609839, "1 produced no
     # report"). A blanket skip would switch the stale check off for the whole
     # repo, permanently.
-    stale, withheld = split_stale(baseline - live, no_report_units, files)
-    stale_check_skipped = bool(no_report_units)
+    stale, withheld = split_stale(baseline - live, dead_files, files)
+    # NARROWED, not skipped: the check runs everywhere except the dead units'
+    # own files. In CI this prints on every run (the baselined hang).
+    stale_check_narrowed = bool(no_report_units)
 
-    if stale_check_skipped:
-        print(f"stale-baseline check skipped for {len(no_report_units)} unit(s) that"
-              f" produced no report; {len(withheld)} baselined"
-              f" entr{'y' if len(withheld) == 1 else 'ies'} inside them withheld:",
-              file=human)
+    if stale_check_narrowed:
+        print(f"stale check narrowed: {len(no_report_units)} unit(s) produced no"
+              f" report; {len(withheld)} withheld:", file=human)
         for label in no_report_units:
             print(f"  {label}", file=human)
 
@@ -792,7 +824,7 @@ def main() -> int:
             "baselined": len(findings) - len(new),
             "new": new,
             "stale_baseline": stale,
-            "stale_check_skipped": stale_check_skipped,
+            "stale_check_narrowed": stale_check_narrowed,
             "stale_withheld": withheld,
             "no_report_units": no_report_units,
         }, indent=2))
