@@ -461,11 +461,67 @@ def write_baseline(findings: List[dict]) -> None:
 # A partial report after exit 3 is therefore never taken at face value.
 PYTEST_INTERNAL_ERROR = 3
 
+# Exit 3 is not the only way a session ends early with a report on disk. A test
+# calling `pytest.exit(returncode=0)` (or 1) mid-session, and a KeyboardInterrupt
+# (exit 2, "Interrupted"), both make pytest write a JUnit report holding only
+# what ran before the stop -- and exit 0/1 is what a COMPLETE run returns too.
+# So trust is an ALLOWLIST: a report is read at face value only when the exit
+# code is one a completed session gives AND pytest printed no abort banner,
+# because pytest.exit() can pick any return code. Everything else that is not a
+# timeout takes the abort path above: isolated per file, the aborting file
+# recorded as an `<internal-error>` finding, never read as passing.
+#
+# A module-level pytest.exit() is NOT an abort under
+# --continue-on-collection-errors: pytest reports it as a collection error of
+# that one module and the rest of the session runs, with no banner.
+COMPLETE_EXIT_CODES = frozenset({0, 1, 5})   # passed / tests failed / none collected
+PYTEST_INTERRUPTED = 2
+# A usage error -- which is also what an unimportable conftest gives -- fails
+# the same way for every file, so isolating it per file would learn nothing.
+PYTEST_USAGE_ERROR = 4
+# Line-anchored: pytest prints these at the start of a line; a test name or a
+# failure message that merely contains the words does not.
+_ABORT_BANNER = re.compile(
+    r"^(?:!{3,} .*\b(?:_pytest\.outcomes\.Exit|KeyboardInterrupt|Interrupted)\b"
+    r"|INTERNALERROR>)", re.M)
 
-def _internal_error_finding(path: Path, output: str) -> dict:
+
+def report_is_complete(junit: Path, rc: int, output: str) -> bool:
+    """True only for a report written by a session that ran to completion."""
+    return (junit.is_file() and rc in COMPLETE_EXIT_CODES
+            and not _ABORT_BANNER.search(output or ""))
+
+
+def session_aborted(junit: Path, rc: int, output: str) -> bool:
+    """True for a session that stopped early rather than failing to start.
+
+    Exit 3 (INTERNALERROR) and exit 2 (interrupted) always count. So does an
+    abort banner under any exit code, and a report on disk under an exit code a
+    completed session does not give. A timeout is not an abort (it has its own
+    path), and neither is a usage error (the conftest/plugin failing for every
+    file alike).
+    """
+    if rc in (-1, PYTEST_USAGE_ERROR):
+        return False
+    if rc in (PYTEST_INTERNAL_ERROR, PYTEST_INTERRUPTED):
+        return True
+    if _ABORT_BANNER.search(output or ""):
+        return True
+    return junit.is_file() and rc not in COMPLETE_EXIT_CODES
+
+
+def _internal_error_finding(path: Path, output: str,
+                            rc: int = PYTEST_INTERNAL_ERROR) -> dict:
     """The abort itself, as a finding: visible, keyed on the file, ratchetable."""
     lines = [ln for ln in output.strip().splitlines() if ln.strip()]
-    detail = lines[-1].strip() if lines else "pytest exited 3 (INTERNALERROR)"
+    fallback = ("pytest exited 3 (INTERNALERROR)" if rc == PYTEST_INTERNAL_ERROR
+                else "pytest session aborted (exit %d)" % rc)
+    # Prefer the abort banner itself: after a pytest.exit() the last line is
+    # the summary ("1 passed in 0.1s"), which says nothing about the stop.
+    banners = [m.group(0) for m in re.finditer(
+        _ABORT_BANNER.pattern + r".*$", output or "", re.M)]
+    detail = (banners[-1].strip() if banners
+              else lines[-1].strip() if lines else fallback)
     return {
         "kind": "ERROR",
         "where": str(path).replace(chr(92), "/"),
@@ -484,9 +540,11 @@ def run_chunk_with_fallback(group: str, gfiles: List[Path], tmp: Path,
 
     A chunk is LOST two ways. A timed-out chunk is killed before pytest writes
     its JUnit report, so treating the timeout as one opaque "no report" discards
-    every result in the chunk. A chunk that pytest aborts with INTERNALERROR
-    (exit 3) DOES get a report, but a partial one, and reading it as complete
-    turns every uncollected test into a silent pass. Isolating per file narrows
+    every result in the chunk. A chunk that pytest aborts -- INTERNALERROR
+    (exit 3), an interrupt (exit 2), or pytest.exit() under any code, 0
+    included (see session_aborted) -- DOES get a report, but a partial one,
+    and reading it as complete turns every test after the stop into a silent
+    pass. Isolating per file narrows
     either loss to the file that actually hangs or aborts; an aborting file is
     recorded as an `<internal-error>` finding rather than as nothing.
 
@@ -496,17 +554,23 @@ def run_chunk_with_fallback(group: str, gfiles: List[Path], tmp: Path,
     """
     junit = tmp / f"report-{index}.xml"
     rc, output = run_pytest(gfiles, junit)
-    if junit.is_file() and rc != PYTEST_INTERNAL_ERROR:
+    # Trusted only when the session ran to completion: an allowed exit code AND
+    # no abort banner. A partial report from pytest.exit() or an interrupt
+    # returns 0/1/2 with a report on disk, and used to be read as the whole
+    # chunk. See COMPLETE_EXIT_CODES.
+    if report_is_complete(junit, rc, output):
         return parse_junit(junit), []
+    aborted_session = session_aborted(junit, rc, output)
 
-    if rc == PYTEST_INTERNAL_ERROR and len(gfiles) <= 1:
+    if aborted_session and len(gfiles) <= 1:
         # Nothing left to split. Keep whatever the partial report holds and
         # record the abort against the file, so it cannot read as passing.
-        sys.stderr.write("--- %s aborted pytest (exit 3) ---%s%s%s" % (
-            group, chr(10), output[-1500:], chr(10)))
-        return parse_junit(junit) + [_internal_error_finding(gfiles[0], output)], []
+        sys.stderr.write("--- %s aborted pytest (exit %d) ---%s%s%s" % (
+            group, rc, chr(10), output[-1500:], chr(10)))
+        return parse_junit(junit) + [
+            _internal_error_finding(gfiles[0], output, rc)], []
 
-    if rc not in (-1, PYTEST_INTERNAL_ERROR) or len(gfiles) <= 1:
+    if not (rc == -1 or aborted_session) or len(gfiles) <= 1:
         # Not a timeout or an abort (unimportable conftest, usage error, crash),
         # or nothing left to split. Per-file isolation cannot help either case.
         sys.stderr.write("--- no report for %s (exit %d) ---%s%s%s" % (
@@ -517,7 +581,7 @@ def run_chunk_with_fallback(group: str, gfiles: List[Path], tmp: Path,
     # declared-slow file can consume more than the flat default on its own,
     # so the pass must be able to afford it.
     pass_budget = fallback_budget_seconds(gfiles)
-    reason = "timed out" if rc == -1 else "aborted pytest (exit 3)"
+    reason = "timed out" if rc == -1 else "aborted pytest (exit %d)" % rc
     sys.stderr.write(
         "--- %s %s; isolating %d files (budget %ds) ---%s" % (
             group, reason, len(gfiles), pass_budget, chr(10)))
@@ -543,16 +607,16 @@ def run_chunk_with_fallback(group: str, gfiles: List[Path], tmp: Path,
         label = str(f).replace(chr(92), "/")
         if sub.is_file():
             findings.extend(parse_junit(sub))
-        if frc == PYTEST_INTERNAL_ERROR:
+        if session_aborted(sub, frc, foutput):
             # The report (if any) holds what was collected before the abort;
             # the abort itself is the finding. Not a dead label: we know
             # exactly which file did it and why.
-            sys.stderr.write("---   %s aborted pytest (exit 3) ---%s%s%s" % (
-                label, chr(10), foutput[-600:], chr(10)))
-            findings.append(_internal_error_finding(f, foutput))
+            sys.stderr.write("---   %s aborted pytest (exit %d) ---%s%s%s" % (
+                label, frc, chr(10), foutput[-600:], chr(10)))
+            findings.append(_internal_error_finding(f, foutput, frc))
             aborted.append(label)
             continue
-        if sub.is_file():
+        if report_is_complete(sub, frc, foutput):
             continue
         sys.stderr.write("---   no report for %s (exit %d) ---%s%s%s" % (
             label, frc, chr(10), foutput[-600:], chr(10)))
@@ -567,6 +631,51 @@ def run_chunk_with_fallback(group: str, gfiles: List[Path], tmp: Path,
                 group, chr(10)))
         return [], [group]
     return findings, dead
+
+
+def _module_parts(text: str) -> List[str]:
+    """`a/b/test_x.py` and `a.b.test_x` both -> ["a", "b", "test_x"]."""
+    text = text.replace(chr(92), "/").removesuffix(".py")
+    return [p for p in text.replace("/", ".").split(".") if p]
+
+
+def key_inside_unit(key: str, unit: str) -> bool:
+    """Could the unit labelled `unit` (a file or a directory) hold `key`?
+
+    Keys come in two shapes. Harness and abort keys carry a repo-relative path
+    (`ERROR|pmoves/tools/x.py|<internal-error>`). Test keys carry pytest's
+    dotted classname, which is relative to the ROOTDIR, not the repo root
+    (`services.semantic-cache.tests.test_cache.TestX` for a file under
+    `pmoves/`). The rootdir is an ancestor of the unit, so its rootdir-relative
+    form is a SUFFIX of the unit's parts: the key is inside the unit when it
+    starts with one. The suffix must be at least two parts long where the unit
+    has two, so a bare `tests` cannot claim every key in the repo.
+    """
+    parts = key.split("|")
+    where = parts[1] if len(parts) >= 3 else key
+    unit = unit.replace(chr(92), "/").rstrip("/")
+    if "/" in where:
+        return where == unit or where.startswith(unit + "/")
+    w = _module_parts(where)
+    u = _module_parts(unit)
+    floor = min(2, len(u))
+    for start in range(len(u)):
+        tail = u[start:]
+        if len(tail) < floor:
+            break
+        if w[:len(tail)] == tail:
+            return True
+    return False
+
+
+def split_stale(candidates, units) -> Tuple[List[str], List[str]]:
+    """(stale, withheld): baselined keys that did not occur, split by whether a
+    unit that produced no report could be what hid them."""
+    stale: List[str] = []
+    withheld: List[str] = []
+    for k in sorted(candidates):
+        (withheld if any(key_inside_unit(k, u) for u in units) else stale).append(k)
+    return stale, withheld
 
 
 def main() -> int:
@@ -588,6 +697,7 @@ def main() -> int:
     groups = group_files(files)
     findings: List[dict] = []
     dead_groups = 0
+    no_report_units: List[str] = []
     with tempfile.TemporaryDirectory() as tmp:
         for i, (group, gfiles) in enumerate(sorted(groups.items()), 1):
             sys.stderr.write("[%d/%d] %s (%d files)%s" % (i, len(groups), group, len(gfiles), chr(10)))
@@ -600,6 +710,7 @@ def main() -> int:
                 # visible and ratchetable, rather than being mistaken for
                 # "no failures here".
                 dead_groups += 1
+                no_report_units.append(label.split(" [")[0])
                 findings.append({
                     "kind": "ERROR",
                     # Chunk suffix stripped: "[2]" is a positional label, so
@@ -617,10 +728,15 @@ def main() -> int:
         (" (%d produced no report)" % dead_groups) if dead_groups else "",
         chr(10)))
 
+    # Under --json, stdout carries exactly one JSON document; every
+    # human-readable line goes to stderr.
+    human = sys.stderr if args.json else sys.stdout
+
     if args.write_baseline:
         write_baseline(findings)
         n = len({_key(f) for f in findings})
-        print(f"Baseline written: {n} entries -> {BASELINE.relative_to(REPO_ROOT)}")
+        print(f"Baseline written: {n} entries -> {BASELINE.relative_to(REPO_ROOT)}",
+              file=human)
         return 0
 
     baseline = load_baseline()
@@ -629,7 +745,28 @@ def main() -> int:
     # A baselined entry that no longer occurs was FIXED. Leaving it would let
     # the same breakage return silently, which contradicts the count-only-down
     # claim this ratchet makes.
-    stale = sorted(baseline - live)
+    #
+    # Not trusted inside a unit that produced no report: a baselined failure in
+    # that unit is missing from `live` because nothing measured it, not because
+    # it was fixed, and "drop it" would re-blind the gate the moment the unit
+    # reports again. Those keys are WITHHELD from the stale list -- and still
+    # fail the gate, exactly as they did when they were reported stale, but
+    # with the honest instruction (make the unit report) instead of "delete".
+    #
+    # Scoped, not blanket: CI has a baselined hang on every run on record
+    # (test_voice_relay_e2e.py, Merge Gate run 46310609839, "1 produced no
+    # report"). A blanket skip would switch the stale check off for the whole
+    # repo, permanently.
+    stale, withheld = split_stale(baseline - live, no_report_units)
+    stale_check_skipped = bool(no_report_units)
+
+    if stale_check_skipped:
+        print(f"stale-baseline check skipped for {len(no_report_units)} unit(s) that"
+              f" produced no report; {len(withheld)} baselined"
+              f" entr{'y' if len(withheld) == 1 else 'ies'} inside them withheld:",
+              file=human)
+        for label in no_report_units:
+            print(f"  {label}", file=human)
 
     if args.json:
         print(json.dumps({
@@ -638,8 +775,11 @@ def main() -> int:
             "baselined": len(findings) - len(new),
             "new": new,
             "stale_baseline": stale,
+            "stale_check_skipped": stale_check_skipped,
+            "stale_withheld": withheld,
+            "no_report_units": no_report_units,
         }, indent=2))
-        return 1 if (new or stale) else 0
+        return 1 if (new or stale or withheld) else 0
 
     by_kind: Dict[str, int] = {}
     for f in findings:
@@ -677,7 +817,15 @@ def main() -> int:
         print("\nThese were fixed. Drop them so the same breakage cannot return silently:")
         print("  make -C pmoves python-tests-baseline   (CI only — see note above)")
 
-    if not new and not stale:
+    if withheld:
+        print(f"\nUNCONFIRMED — {len(withheld)} baselined entr{'y' if len(withheld) == 1 else 'ies'}"
+              " did not occur, but sit inside a unit that produced no report:")
+        for k in withheld:
+            print(f"  {k}")
+        print("\nDo NOT drop these: nothing measured them. Make the unit report"
+              " (fix the hang / abort above), then re-run.")
+
+    if not new and not stale and not withheld:
         print("PASS — no failures outside the baseline, no stale entries.")
         return 0
     return 1
