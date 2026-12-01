@@ -242,7 +242,7 @@ root:
           action:
             type: shell
             target: "curl"
-            args: ["-s", "http://100.90.223.15:8130/healthz"]
-            expect: "HTTP 200 (the 5090 bridge should be reachable on its Tailscale IP from any fleet node)"
+            args: ["-s", "http://pmoves-5090:8130/healthz"]
+            expect: "HTTP 200 (the 5090 bridge should be reachable by its MagicDNS name from any fleet node; the old literal 100.x was retired from the tailnet, which is why addresses are never the contract)"
           context: "Tailscale provides the WAN path; cross-node room routing requires the bridge to be reachable on the tailnet"
           agent_hint: codex

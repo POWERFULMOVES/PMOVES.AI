@@ -154,6 +154,42 @@ gh workflow run sync-secrets-local.yml --repo POWERFULMOVES/PMOVES.AI \
 4. **If Pattern C:** N/A until Longbow.
 5. **Verify** with `make -C pmoves secrets-audit` and a service smoke check that reads a synced secret.
 
+## Operator runbook — move a node's stack to a new checkout
+
+The bundle carries the fleet's secrets, not the node's own. Since #3498 the
+Supabase JWT secret and DB password are **node-sovereign**: they never ship in
+any pattern above, so a fresh checkout's `ensure-env-shared` invents new ones.
+The database volume (`pmoves_supabase-db-data`, named, so it survives the move)
+still holds the old ones, and Postgres role passwords are fixed at volume init.
+Recreating Supabase from the new checkout without carrying them locks every
+service out of its own data. Measured on the 4090 move off OneDrive to
+`C:\dev` (2026-11-30): JWT secret, DB password, anon and service key all
+mismatched the running stack after a clean funnel.
+
+Order, with the OLD stack still running (the live values are the referee):
+
+1. In the new checkout: `git submodule update --init PMOVES-supabase` (Kong's
+   declarative config and entrypoint are bind-mounted from it; a missing source
+   becomes an empty directory on Docker Desktop, not an error).
+2. `make -C pmoves secrets-funnel-from-prod` (or `secrets-funnel-sync-from-bundle`
+   if the producer artifact expired; `secrets-pull` self-dispatches a new run).
+3. **Operator:** `make -C pmoves secrets-node-carry FROM=<old checkout>/pmoves DRY_RUN=1`,
+   then without `DRY_RUN`. It carries only the values the RUNNING PostgREST and
+   db verify with, writes `JWT_SECRET` and `SUPABASE_JWT_SECRET` to one value,
+   never prints a value, and writes nothing if either group fails to match.
+   It reads zero-access env files, so an agent cannot run it for you.
+4. `make -C pmoves secrets-funnel-sync-from-bundle` again: `fill_self_generated`
+   re-mints anon/service_role under the carried secret (expired ones too), then
+   `make -C pmoves supa-env-fix-tier-ui`.
+5. Verify `SUPABASE_SECRET_KEY` / `SUPABASE_PUBLISHABLE_KEY` are EMPTY in the new
+   env (a populated pair is the duplicate-credential Kong crash loop, #2593/#2595),
+   then recreate Supabase and cipher from the new checkout and run
+   `make -C pmoves cipher-auth-check CONTAINER=1 PROBE=1`.
+6. Only then mint per-agent tokens (`make -C pmoves cipher-token-provision AGENT=<card id>`).
+
+The compose project name comes from the `pmoves/` directory, so the named
+volumes are reused; nothing in this runbook copies or deletes volume data.
+
 ---
 
 ## See also

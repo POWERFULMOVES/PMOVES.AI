@@ -15,6 +15,7 @@ Read-only: it never pulls or writes and prints key names only, so it is safe in 
 | Local export, or no bundle (Pattern A producer node) | `make -C pmoves secrets-funnel` | Re-exports `env.shared` into the bundle, then materializes tiers |
 | CI-pulled, producer artifact still alive (Pattern B consumer) | `make -C pmoves secrets-funnel-from-prod` | `secrets-pull` + `secrets-funnel-sync-from-bundle`, then refreshes `local.env` and force-hydrates `env.shared` |
 | CI-pulled, artifact expired (Pattern B consumer) | `make -C pmoves secrets-funnel-sync-from-bundle` | Regenerates tiers from the bundle already installed; skips `chit-export` |
+| Stack moving to a NEW checkout (any pattern) | the funnel above, then operator-run `make -C pmoves secrets-node-carry FROM=<old>/pmoves`, then `secrets-funnel-sync-from-bundle` | The bundle never carries the node-sovereign Supabase JWT secret / DB password (#3498); without the carry the new checkout invents fresh ones and Supabase is locked out of its volume. Runbook: `SECRETS_DISTRIBUTION_PATTERNS.md` § move a node's stack |
 
 **Do not run `secrets-funnel` on a node that holds a CI-pulled bundle.** Its `secrets-funnel-sync` step depends on `chit-export`, and `chit-export` writes the same path `secrets-pull` installs to. A local export is a strict subset of the CI bundle: prod-only keys never live in `env.shared`. The guard in `pmoves/mk/codex.mk` (`chit-export`, via `scripts/chit_export_guarded.sh`) now refuses to overwrite a CI-pulled bundle, so the plain funnel fails on such a node rather than silently dropping keys. `CHIT_EXPORT_FORCE=1` overrides that guard; do not set it to make the funnel pass.
 
@@ -91,6 +92,7 @@ Execute the following steps:
 - Never run `docker compose up` directly (bypasses COMPOSE_ENV_FILES injection)
 - Never copy secrets between tier files manually (use the manifest's `targets` to route keys)
 - Never run `secrets-funnel` on a node holding a CI-pulled bundle (see Step 0)
+- Never recreate Supabase from a new checkout before `secrets-node-carry` (see Step 0): the funnel cannot know the node's own JWT secret or DB password
 
 ## Notes
 
