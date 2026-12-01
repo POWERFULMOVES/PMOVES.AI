@@ -1180,7 +1180,8 @@ def test_json_write_baseline_emits_one_json_document(monkeypatch, capsys, tmp_pa
                          argv=["--json", "--write-baseline"])
     assert rc == 0
     payload = json.loads(out)                       # the WHOLE stdout: one document
-    assert payload == {"baseline_written": 2, "path": "kf.yaml"}
+    assert payload == {"kind": "baseline_written", "rc": 0,
+                       "baseline_written": 2, "path": "kf.yaml"}
     assert "Baseline written" in err and "Baseline written" not in out
     assert (tmp_path / "kf.yaml").is_file()
 
@@ -1192,6 +1193,7 @@ def test_json_early_return_with_no_files_emits_one_json_document(monkeypatch, ca
     captured = capsys.readouterr()
     assert rc == 2
     payload = json.loads(captured.out)              # the WHOLE stdout: one document
+    assert payload["kind"] == "error" and payload["rc"] == rc == 2
     assert payload["test_files"] == 0
     assert payload["error"] == "no test files discovered"
     assert "no test_*.py discovered" in captured.err
@@ -1208,9 +1210,14 @@ def test_text_mode_early_return_with_no_files_prints_no_json(monkeypatch, capsys
 # ── banner width, PYTEST_ADDOPTS, and the per-file trust check ──────────────
 
 def _pytest_rule(title, fullwidth=80):
-    """pytest's TerminalWriter.sep() for a `!` rule, as of pytest 8/9."""
+    """pytest's TerminalWriter.sep("!", title), transcribed from pytest 9.2.0
+    `_pytest/_io/terminalwriter.py` -- including the extra trailing bang it
+    appends when one more still fits, so the right side is N or N+1."""
     n = max((fullwidth - len(title) - 2) // 2, 1)
-    return "!" * n + " " + title + " " + "!" * n
+    line = "!" * n + " " + title + " " + "!" * n
+    if len(line) + 1 <= fullwidth:
+        line += "!"
+    return line
 
 
 def test_exit_banner_matches_at_every_reason_length():
@@ -1219,7 +1226,7 @@ def test_exit_banner_matches_at_every_reason_length():
     for n in (1, 49, 50, 51, 52, 60, 120):
         title = "_pytest.outcomes.Exit: " + "r" * n
         line = _pytest_rule(title)
-        assert pytest_ratchet._ABORT_BANNER.search("1 passed\n" + line), n
+        assert pytest_ratchet.abort_banners("1 passed\n" + line) == [line], n
     assert _pytest_rule("_pytest.outcomes.Exit: " + "r" * 49).startswith("!!! ")
     assert _pytest_rule("_pytest.outcomes.Exit: " + "r" * 50).startswith("!! ")
     assert _pytest_rule("_pytest.outcomes.Exit: " + "r" * 52).startswith("! ")
@@ -1300,3 +1307,196 @@ def test_per_file_report_under_a_usage_error_is_not_trusted(monkeypatch, tmp_pat
     findings, dead = _run_fallback(monkeypatch, tmp_path, ["a.py", "bad.py"], fake)
     assert dead == ["bad.py"]
     assert _internal_errors(findings) == []
+
+
+# ── --json: one envelope for every document (review nit N1 on #3511) ───────
+#
+# Three paths print a --json document and their payloads differ. Each one now
+# also carries `kind` and `rc` (the exit code main() returns), so a consumer
+# branches on `kind` rather than on which keys happen to be present. Additive:
+# the old keys are all still there.
+
+def test_every_json_document_carries_kind_and_rc(monkeypatch, capsys, tmp_path):
+    docs = []
+    # report, passing
+    rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], [], {K_LIVE}, argv=["--json"])
+    docs.append((rc, json.loads(out), "report", 0))
+    # report, failing (a new finding)
+    rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL, F_ERR], [], {K_LIVE}, argv=["--json"])
+    docs.append((rc, json.loads(out), "report", 1))
+    # --write-baseline
+    monkeypatch.setattr(pytest_ratchet, "BASELINE", tmp_path / "kf.yaml")
+    monkeypatch.setattr(pytest_ratchet, "REPO_ROOT", tmp_path)
+    rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], [], set(),
+                       argv=["--json", "--write-baseline"])
+    docs.append((rc, json.loads(out), "baseline_written", 0))
+    # no test files
+    monkeypatch.setattr(pytest_ratchet, "discover_test_files", lambda: [])
+    monkeypatch.setattr(sys, "argv", ["pytest_ratchet.py", "--json"])
+    rc = pytest_ratchet.main()
+    docs.append((rc, json.loads(capsys.readouterr().out), "error", 2))
+
+    for rc, payload, kind, want_rc in docs:
+        assert payload["kind"] == kind, payload
+        assert payload["kind"] in pytest_ratchet.JSON_KINDS
+        assert payload["rc"] == rc == want_rc, payload
+    # additive: each document still carries its pre-envelope keys
+    assert {"test_files", "total", "new", "stale_baseline"} <= set(docs[0][1])
+    assert {"baseline_written", "path"} <= set(docs[2][1])
+    assert {"test_files", "error"} <= set(docs[3][1])
+
+
+def test_an_unknown_json_kind_is_refused():
+    try:
+        pytest_ratchet._emit_json("partial", 0, {})
+    except ValueError:
+        return
+    raise AssertionError("_emit_json accepted a kind outside JSON_KINDS")
+
+
+# ── the abort banner, validated against pytest's own sep() (nit N2) ────────
+#
+# The review suggested anchoring on pytest's symmetric trailing bangs to drop
+# the false positive `! note: Interrupted handler registered`. Read against
+# pytest 9.2.0's TerminalWriter.sep(), a SAME-LINE anchor is fail-open: the
+# title is written raw, so a multi-line reason puts the closing bangs on a
+# later physical line. abort_banners() pairs the opening run with a closing
+# run of N or N+1 bangs on that line or a later one. These run REAL pytest
+# through run_pytest() so the banner checked is the banner pytest prints.
+
+import pytest  # noqa: E402
+
+_EXIT_PREFIX = "_pytest.outcomes.Exit: "
+
+
+def _real_run(tmp_path, test_src, conftest=None):
+    if conftest is not None:
+        (tmp_path / "conftest.py").write_text(conftest, encoding="utf-8")
+    test = tmp_path / "test_banner.py"
+    test.write_text(test_src, encoding="utf-8")
+    junit = tmp_path / "r.xml"
+    rc, out = pytest_ratchet.run_pytest([test], junit, timeout=120)
+    return rc, out, junit
+
+
+def _fullwidth(columns=80):
+    # sep() takes one column off on Windows (see terminalwriter.py).
+    return columns - (1 if sys.platform == "win32" else 0)
+
+
+@pytest.mark.parametrize("title_len, columns", [
+    (24, 80),     # short: a wide rule
+    (50, 80),     # ~50
+    (52, 80),     # ~52
+    (77, 80),     # one bang a side; the extra trailing bang no longer fits
+    (123, 80),    # wider than the terminal: floored at ONE bang each side
+    (123, 200),   # $COLUMNS is honoured: the same title, a wide rule
+])
+def test_real_exit_banner_is_detected_at_every_title_width(
+        tmp_path, monkeypatch, title_len, columns):
+    if columns == 80:
+        monkeypatch.delenv("COLUMNS", raising=False)
+    else:
+        monkeypatch.setenv("COLUMNS", str(columns))
+    reason = "r" * (title_len - len(_EXIT_PREFIX))
+    rc, out, junit = _real_run(
+        tmp_path,
+        "import pytest\n"
+        "def test_one():\n    pass\n"
+        f"def test_two():\n    pytest.exit({reason!r}, returncode=0)\n"
+        "def test_three():\n    assert False\n")
+    assert rc == 0 and junit.is_file(), out
+    expected = _pytest_rule(_EXIT_PREFIX + reason, _fullwidth(columns))
+    # the transcription of sep() is exactly what pytest printed
+    assert pytest_ratchet.abort_banners(out) == [expected], out
+    lead = len(expected) - len(expected.lstrip("!"))
+    trail = len(expected) - len(expected.rstrip("!"))
+    assert lead >= 1 and trail in (lead, lead + 1)
+    assert not pytest_ratchet.report_is_complete(junit, rc, out), out
+
+
+def test_real_multiline_exit_reason_is_detected(tmp_path, monkeypatch):
+    """The case a same-line anchor would read as COMPLETE: rc 0, a report on
+    disk, and an opening line with no trailing bang at all."""
+    monkeypatch.delenv("COLUMNS", raising=False)
+    rc, out, junit = _real_run(
+        tmp_path,
+        "import pytest\n"
+        "def test_one():\n    pass\n"
+        "def test_two():\n    pytest.exit('first line\\nsecond line', returncode=0)\n"
+        "def test_three():\n    assert False\n")
+    assert rc == 0 and junit.is_file(), out
+    opening = [ln for ln in out.splitlines() if ln.startswith("!")]
+    assert len(opening) == 1 and not opening[0].rstrip().endswith("!"), out
+    assert any(ln.startswith("second line !") for ln in out.splitlines()), out
+    assert pytest_ratchet.abort_banners(out) == opening
+    assert not pytest_ratchet.report_is_complete(junit, rc, out), out
+    detail = pytest_ratchet._internal_error_finding(Path("x.py"), out, rc)["detail"]
+    assert detail.endswith(_EXIT_PREFIX + "first line"), detail
+
+
+@pytest.mark.parametrize("reason", ["custom plugin stop", "stop\\nhere"])
+def test_real_custom_shouldfail_stop_is_not_trusted(tmp_path, monkeypatch, reason):
+    """`session.shouldfail` is not only maxfail's "stopping after N failures":
+    any plugin may set it to any text. The session stops (exit 1, a partial
+    report) and the banner names no keyword the old pattern knew."""
+    monkeypatch.delenv("COLUMNS", raising=False)
+    rc, out, junit = _real_run(
+        tmp_path,
+        "def test_a():\n    pass\ndef test_b():\n    pass\n",
+        conftest=(
+            "import pytest\n"
+            "@pytest.hookimpl(trylast=True)\n"
+            "def pytest_runtest_teardown(item, nextitem):\n"
+            f"    item.session.shouldfail = '{reason}'\n"))
+    assert rc == 1 and junit.is_file(), out
+    assert 'tests="1"' in junit.read_text(encoding="utf-8")   # test_b never ran
+    assert pytest_ratchet.abort_banners(out), out
+    assert not pytest_ratchet.report_is_complete(junit, rc, out), out
+    assert pytest_ratchet.session_aborted(junit, rc, out)
+
+
+def test_real_run_pins_colour_off_whatever_the_shell_says(tmp_path, monkeypatch):
+    """PY_COLORS=1 / FORCE_COLOR=1 in the caller's shell made maxfail's red
+    banner start with ESC[31m, and that partial report read as complete."""
+    monkeypatch.setenv("PY_COLORS", "1")
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    rc, out, junit = _real_run(
+        tmp_path,
+        "def test_a():\n    assert False\ndef test_b():\n    assert False\n",
+        conftest="def pytest_configure(config):\n    config.option.maxfail = 1\n")
+    assert rc == 1 and junit.is_file(), out
+    assert "\x1b[" not in out, out
+    assert not pytest_ratchet.report_is_complete(junit, rc, out), out
+    assert os.environ["PY_COLORS"] == "1"          # the caller's env is untouched
+
+
+def test_a_coloured_banner_is_still_a_banner(tmp_path):
+    """The second wall: if colour gets through anyway, it is stripped."""
+    junit = _report(tmp_path)
+    rule = _pytest_rule("stopping after 1 failures")
+    out = "\x1b[31mF\x1b[0m\n\x1b[31m" + rule + "\x1b[0m\n1 failed in 0.1s\n"
+    assert pytest_ratchet.abort_banners(out) == [rule]
+    assert not pytest_ratchet.report_is_complete(junit, 1, out)
+
+
+def test_a_bang_prefixed_line_without_a_closing_rule_is_not_a_banner(tmp_path):
+    """The review's example. The old keyword pattern matched it (fail-closed,
+    but a spurious red); sep() never draws a rule without its closing bangs."""
+    junit = _report(tmp_path)
+    out = ("! note: Interrupted handler registered\n"
+           "!! KeyboardInterrupt handler installed\n"
+           ".\n1 passed in 0.1s\n")
+    assert pytest_ratchet.abort_banners(out) == []
+    assert pytest_ratchet.report_is_complete(junit, 0, out)
+
+
+def test_the_accepted_false_positive_fails_closed(tmp_path):
+    """Pinned on purpose: pairing an opening line with a LATER closing rule is
+    what catches a multi-line reason, and its price is that a stray `! x`
+    followed by a line ending ` !` also pairs. That direction is a spurious
+    red (the chunk is isolated), never a false pass."""
+    junit = _report(tmp_path)
+    out = "! note: retrying\nall done !\n1 passed in 0.1s\n"
+    assert pytest_ratchet.abort_banners(out) == ["! note: retrying"]
+    assert not pytest_ratchet.report_is_complete(junit, 0, out)

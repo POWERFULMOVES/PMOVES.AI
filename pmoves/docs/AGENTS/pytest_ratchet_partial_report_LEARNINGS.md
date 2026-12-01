@@ -54,9 +54,11 @@ baselinable. The original #3511 design was an unbaselinable UNMEASURED kind. The
   Anything else that is not a timeout or a usage error goes through #3517's isolation path.
   A module-level `pytest.exit()` is still a trusted collection error: it prints no banner, and
   the rest of the session runs.
-  - **Any number of bangs.** The banner is matched with `!+`, never `!{3,}`. pytest centres the
-    title in `max((80 - len(title) - 2) // 2, 1)` bangs per side. A `pytest.exit()` reason of 50
-    or more characters prints two bangs, and 52 or more prints one.
+  - **Any number of bangs.** The banner is matched with `!+`, never `!{3,}`. pytest puts
+    `max((fullwidth - len(title) - 2) // 2, 1)` bangs before the title. A `pytest.exit()` reason
+    of 50 or more characters prints two leading bangs at 80 columns, and 52 or more prints one.
+    The reason is counted without the 23-character `_pytest.outcomes.Exit: ` prefix. See §6 for
+    the exact geometry, which includes the trailing side and the width.
   - **-x / --maxfail.** `stopping after N failures` (exit 1) counts as an abort.
   - **PYTEST_ADDOPTS is stripped** from the subprocess env. `-o addopts=` does not clear it, so
     `-x` or `-k` from the caller's shell would otherwise stop or shrink the run without leaving
@@ -83,6 +85,16 @@ baselinable. The original #3511 design was an unbaselinable UNMEASURED kind. The
 - **(c) JSON purity.** Under `--json`, every human-readable line goes to stderr. That includes
   the narrowing notice, "Baseline written", and the early return when no test files are
   discovered. The tests `json.loads` the whole stdout.
+  - **One envelope (follow-up, §6).** Each of the three documents carries `kind` and `rc`:
+
+    | `kind` | `rc` | When | Other keys |
+    |---|---|---|---|
+    | `report` | 0 or 1 | the gate ran | `test_files`, `total`, `baselined`, `new`, `stale_baseline`, `stale_check_narrowed`, `stale_withheld`, `no_report_units` |
+    | `error` | 2 | no `test_*.py` discovered | `test_files` (0), `error` |
+    | `baseline_written` | 0 | `--write-baseline` | `baseline_written` (entry count), `path` |
+
+    `rc` is the exit code the process returns. Branch on `kind`. Every key a document carried
+    before the envelope is still there, so the change is additive.
 
 ## 4. Provenance
 
@@ -112,3 +124,50 @@ baselinable. The original #3511 design was an unbaselinable UNMEASURED kind. The
 - **Exit codes cannot be trusted on their own.** `pytest.exit()` chooses its own return code, so
   rc 0 can mean "stopped early". Pair the code with the banner the session actually printed, and
   test it against a real pytest subprocess, not only a fake.
+
+## 6. Follow-up: review nits on #3511 (branch `fix/pytest-ratchet-json-envelope-banner`)
+
+The independent review approved #3511 with two P3 nits. Both were checked against pytest's
+source before any edit. The version checked is pytest 9.2.0, which is what CI's unpinned
+`pip install -r .github/requirements-tests.txt` resolved in Merge Gate run 46582963108.
+
+- **N1 (three `--json` shapes).** No program consumes `--json` today. The only caller is the
+  human-facing `make -C pmoves python-tests-json`. The envelope in §3(c) was added anyway, so
+  the first consumer does not have to probe for keys.
+- **N2 (the banner pattern was broad).** The review suggested anchoring on pytest's symmetric
+  trailing bangs. **Implemented as suggested, that would fail open.** Each point below is from
+  the source, and each was confirmed with a real run through `run_pytest()`:
+  - Every `!` banner is one `TerminalWriter.sep("!", title)` call. It writes
+    `"!"*N + " " + title + " " + "!"*N` and adds one more `!` if that still fits, so the
+    trailing side has N or N+1 bangs. N is `max((fullwidth - len(title) - 2) // 2, 1)`. A title
+    wider than the terminal therefore gets one bang on each side, never zero. `fullwidth` is
+    `$COLUMNS`, or 80 when stdout is a pipe (any value under 40 also becomes 80). On Windows it
+    is one less.
+  - **The title is written raw.** A multi-line reason such as `pytest.exit("a\nb",
+    returncode=0)` puts the opening bangs on the first physical line and the closing bangs on the
+    last. Measured result: rc 0, and the first line is
+    `!!!!!!!!!!!!!!!! _pytest.outcomes.Exit: first line` with no trailing bang. An anchor that
+    requires the closing bangs on the same line reads that partial report as complete.
+  - **Fix.** `abort_banners()` matches the shape. A line that opens with N bangs and a space
+    counts as a banner only if a closing run of N or N+1 bangs, after a space, ends that line or
+    a later one. This catches every form `sep()` can draw. The review's lone
+    `! note: Interrupted handler registered` no longer matches. One false positive remains: a
+    stray `! x` line followed later by a line ending in ` !`. It is pinned by a test, and it
+    fails closed.
+- **Two fail-open gaps found during the check, both closed here:**
+  - **Custom `session.shouldfail`.** `shouldfail` is not only maxfail's message. Any plugin can
+    set it to any text, which stops the session with exit 1 and leaves a partial report. Its
+    banner contains none of the old keywords (Exit / KeyboardInterrupt / Interrupted /
+    "stopping after"). Measured: `tests="1"` out of 2, and the report was trusted. Matching on
+    shape closes this.
+  - **Colour.** maxfail and shouldfail banners are drawn with `red=True`. If the caller's shell
+    has `PY_COLORS=1` or `FORCE_COLOR=1`, each banner starts with `ESC[31m` and the `^!` anchor
+    misses it. Measured: a maxfail stop was trusted. `run_pytest()` now pins `PY_COLORS=0`
+    (pytest reads it before `FORCE_COLOR`), and `abort_banners()` strips ANSI escapes as well.
+    CI sets neither variable today.
+- `Interrupted: N errors during collection` never appears under
+  `--continue-on-collection-errors` (`_pytest/main.py`, `pytest_runtestloop`). If it did, it
+  would be exit 2, which is already untrusted by exit code alone.
+- **Learning: a reviewer's tightening is a spec too, and it needs checking against the source.**
+  "Anchor to the symmetric bangs" sounded strictly safer than the pattern it replaced. Checked
+  against `sep()`, it opened a false-pass path that the broad pattern had kept closed.
