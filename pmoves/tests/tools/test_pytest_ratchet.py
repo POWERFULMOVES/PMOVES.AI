@@ -898,6 +898,22 @@ def test_usage_error_with_a_report_stays_a_dead_group(monkeypatch, tmp_path):
     assert len(fake.calls) == 1
 
 
+def _pinned_report(tmp_path):
+    """Root the child pytest at tmp_path; return the JUnit path to write.
+
+    Without an ini, rootdir stays at the repo root (run_pytest's cwd), and the
+    confcutdir defaults to it (`_pytest/config/__init__.py`, 9.2.0). When the
+    repo and %TEMP% sit on different drives, every ancestor of tmp_path then
+    passes `_is_in_confcutdir`, so collection (`_pytest/main.py`, the
+    argpath.parents loop) scans the SHARED system Temp folder -- and another
+    process deleting a `.tmpXXXX` mid-scan turned into a FileNotFoundError
+    collection error: 4 of 20 local loops. With a `pytest.ini` here,
+    locate_config() finds it first, rootdir and confcutdir become tmp_path,
+    and the `-o` overrides run_pytest passes still apply on top of it."""
+    (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    return tmp_path / "r.xml"
+
+
 def test_real_pytest_exit_0_leaves_a_report_that_is_not_trusted(tmp_path):
     """Against a REAL pytest, with the flags run_pytest() passes: the banner the
     regex keys on is what pytest actually prints, and the report really is on
@@ -908,7 +924,7 @@ def test_real_pytest_exit_0_leaves_a_report_that_is_not_trusted(tmp_path):
         "def test_one():\n    pass\n"
         "def test_two():\n    pytest.exit('stop here', returncode=0)\n"
         "def test_three():\n    assert False\n", encoding="utf-8")
-    junit = tmp_path / "r.xml"
+    junit = _pinned_report(tmp_path)
     rc, out = pytest_ratchet.run_pytest([test], junit, timeout=120)
     assert rc == 0 and junit.is_file(), out
     assert not pytest_ratchet.report_is_complete(junit, rc, out), out
@@ -920,7 +936,7 @@ def test_real_module_level_exit_is_a_trusted_collection_error(tmp_path):
         "import pytest\npytest.exit('module level', returncode=0)\n", encoding="utf-8")
     (tmp_path / "test_fails.py").write_text(
         "def test_f():\n    assert False\n", encoding="utf-8")
-    junit = tmp_path / "r.xml"
+    junit = _pinned_report(tmp_path)
     rc, out = pytest_ratchet.run_pytest(
         [tmp_path / "test_mod_exit.py", tmp_path / "test_fails.py"], junit, timeout=120)
     assert rc == 1, out
@@ -1210,8 +1226,9 @@ def test_text_mode_early_return_with_no_files_prints_no_json(monkeypatch, capsys
 # ── banner width, PYTEST_ADDOPTS, and the per-file trust check ──────────────
 
 def _pytest_rule(title, fullwidth=80):
-    """pytest's TerminalWriter.sep("!", title), transcribed from pytest 9.2.0
-    `_pytest/_io/terminalwriter.py` -- including the extra trailing bang it
+    """pytest's TerminalWriter.sep("!", title), from `_pytest/_io/terminalwriter.py`
+    -- verified against 9.2.0 (CI installs pytest unpinned; the real-pytest
+    tests below detect drift) -- including the extra trailing bang it
     appends when one more still fits, so the right side is N or N+1."""
     n = max((fullwidth - len(title) - 2) // 2, 1)
     line = "!" * n + " " + title + " " + "!" * n
@@ -1248,7 +1265,7 @@ def test_real_long_exit_reason_with_returncode_0_is_not_trusted(tmp_path):
         "def test_one():\n    pass\n"
         f"def test_two():\n    pytest.exit({reason!r}, returncode=0)\n"
         "def test_three():\n    assert False\n", encoding="utf-8")
-    junit = tmp_path / "r.xml"
+    junit = _pinned_report(tmp_path)
     rc, out = pytest_ratchet.run_pytest([test], junit, timeout=120)
     assert rc == 0 and junit.is_file(), out
     assert any(ln.startswith("! _pytest.outcomes.Exit") for ln in out.splitlines()), out
@@ -1260,7 +1277,7 @@ def test_real_pytest_addopts_x_does_not_shrink_the_run(tmp_path, monkeypatch):
         (tmp_path / f"test_f{i}.py").write_text(
             "def test_f():\n    assert False\n", encoding="utf-8")
     monkeypatch.setenv("PYTEST_ADDOPTS", "-x -k f0")
-    junit = tmp_path / "r.xml"
+    junit = _pinned_report(tmp_path)
     rc, out = pytest_ratchet.run_pytest(sorted(tmp_path.glob("test_f*.py")), junit,
                                         timeout=120)
     assert rc == 1, out
@@ -1275,7 +1292,7 @@ def test_real_conftest_maxfail_stop_is_not_trusted(tmp_path):
     for i in range(2):
         (tmp_path / f"test_m{i}.py").write_text(
             "def test_m():\n    assert False\n", encoding="utf-8")
-    junit = tmp_path / "r.xml"
+    junit = _pinned_report(tmp_path)
     rc, out = pytest_ratchet.run_pytest(sorted(tmp_path.glob("test_m*.py")), junit,
                                         timeout=120)
     assert rc == 1 and junit.is_file(), out
@@ -1292,7 +1309,7 @@ def test_real_shouldstop_rc2_is_still_an_abort(tmp_path):
         encoding="utf-8")
     test = tmp_path / "test_s.py"
     test.write_text("def test_a():\n    pass\ndef test_b():\n    pass\n", encoding="utf-8")
-    junit = tmp_path / "r.xml"
+    junit = _pinned_report(tmp_path)
     rc, out = pytest_ratchet.run_pytest([test], junit, timeout=120)
     assert rc == 2, out
     assert not pytest_ratchet.report_is_complete(junit, rc, out), out
@@ -1374,7 +1391,7 @@ def _real_run(tmp_path, test_src, conftest=None):
         (tmp_path / "conftest.py").write_text(conftest, encoding="utf-8")
     test = tmp_path / "test_banner.py"
     test.write_text(test_src, encoding="utf-8")
-    junit = tmp_path / "r.xml"
+    junit = _pinned_report(tmp_path)
     rc, out = pytest_ratchet.run_pytest([test], junit, timeout=120)
     return rc, out, junit
 
@@ -1500,3 +1517,150 @@ def test_the_accepted_false_positive_fails_closed(tmp_path):
     out = "! note: retrying\nall done !\n1 passed in 0.1s\n"
     assert pytest_ratchet.abort_banners(out) == ["! note: retrying"]
     assert not pytest_ratchet.report_is_complete(junit, 0, out)
+
+
+# ── review of #3551: P2 flake, P3-A late exit, P3-B --json scope, P3-E ─────
+
+def test_the_pinned_ini_does_not_override_the_ratchets_own_options(tmp_path):
+    """_pinned_report() drops a pytest.ini into the run. The `-o` overrides
+    run_pytest passes must still win over it (`_pytest/config/findpaths.py`:
+    override_ini is applied to inicfg last), or the pinning would quietly
+    change what the ratchet measures."""
+    junit = _pinned_report(tmp_path)
+    (tmp_path / "pytest.ini").write_text(
+        "[pytest]\naddopts = -x -k nothing\nasyncio_mode = strict\n", encoding="utf-8")
+    test = tmp_path / "test_opts.py"
+    test.write_text(
+        "def test_a():\n    assert False\n"
+        "def test_b():\n    assert False\n"
+        "async def test_c():\n    pass\n", encoding="utf-8")
+    rc, out = pytest_ratchet.run_pytest([test], junit, timeout=120)
+    assert rc == 1, out
+    xml = junit.read_text(encoding="utf-8")
+    assert 'tests="3"' in xml and 'failures="2"' in xml, xml   # no -x, no -k
+    assert 'skipped="0"' in xml, xml       # asyncio_mode=auto ran the async test
+    assert pytest_ratchet.report_is_complete(junit, rc, out), out
+
+
+def test_real_exit_from_sessionfinish_is_not_trusted(tmp_path, monkeypatch):
+    """No `!` rule at all: wrap_session writes `Exit: late` to STDERR and
+    returns the exit's own code. Before this, rc 1 with one of three cases in
+    the report and no banner was read as a complete run."""
+    monkeypatch.delenv("COLUMNS", raising=False)
+    rc, out, junit = _real_run(
+        tmp_path,
+        "def test_a():\n    assert 0\ndef test_b():\n    assert 0\n"
+        "def test_c():\n    assert 0\n",
+        conftest=(
+            "import pytest\n"
+            "def pytest_configure(config):\n    config.option.maxfail = 1\n"
+            "@pytest.hookimpl(trylast=True)\n"
+            "def pytest_sessionfinish(session, exitstatus):\n"
+            "    pytest.exit('late', returncode=1)\n"))
+    assert rc == 1 and junit.is_file(), out
+    assert 'tests="1"' in junit.read_text(encoding="utf-8")
+    assert not any(ln.startswith("!") for ln in out.splitlines()), out
+    assert pytest_ratchet.abort_banners(out) == ["Exit: late"], out
+    assert not pytest_ratchet.report_is_complete(junit, rc, out), out
+    assert pytest_ratchet.session_aborted(junit, rc, out)
+
+
+def test_exit_word_mid_line_is_not_the_wrap_session_report(tmp_path):
+    junit = _report(tmp_path)
+    out = "ERROR test_c.py - _pytest.outcomes.Exit: module level\n1 error in 0.1s\n"
+    assert pytest_ratchet.abort_banners(out) == []
+    assert pytest_ratchet.report_is_complete(junit, 1, out)
+
+
+@pytest.mark.parametrize("argv", [["--json", "--bogus"], ["--js", "--bogus"],
+                                  ["--json=yes"]])
+def test_json_bad_flag_still_emits_one_json_document(monkeypatch, capsys, argv):
+    monkeypatch.setattr(sys, "argv", ["pytest_ratchet.py", *argv])
+    rc = pytest_ratchet.main()
+    captured = capsys.readouterr()
+    assert rc == 2
+    payload = json.loads(captured.out)              # the WHOLE stdout
+    assert payload["kind"] == "error" and payload["rc"] == 2, payload
+    assert "usage:" in captured.err                 # argparse's own message, on stderr
+
+
+def test_text_mode_bad_flag_is_argparses_usual_exit(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["pytest_ratchet.py", "--bogus"])
+    try:
+        pytest_ratchet.main()
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:
+        raise AssertionError("a bad flag without --json must still exit 2")
+    assert capsys.readouterr().out == ""
+
+
+def _malformed_junit_gate(monkeypatch, argv):
+    def fake_run(files, junit, timeout=None):
+        junit.write_text("<testsuites><testsuite", encoding="utf-8")   # truncated
+        return 0, "1 passed in 0.1s"
+    monkeypatch.setattr(pytest_ratchet, "discover_test_files", lambda: [Path("t.py")])
+    monkeypatch.setattr(pytest_ratchet, "group_files", lambda fs: {"g": list(fs)})
+    monkeypatch.setattr(pytest_ratchet, "run_pytest", fake_run)
+    monkeypatch.setattr(pytest_ratchet, "load_baseline", lambda: set())
+    monkeypatch.setattr(sys, "argv", ["pytest_ratchet.py", *argv])
+    return pytest_ratchet.main()
+
+
+def test_json_uncaught_exception_still_emits_one_json_document(monkeypatch, capsys):
+    rc = _malformed_junit_gate(monkeypatch, ["--json"])
+    captured = capsys.readouterr()
+    assert rc == 2
+    payload = json.loads(captured.out)
+    assert payload["kind"] == "error" and payload["rc"] == 2, payload
+    assert payload["error"].startswith("ParseError: "), payload
+    assert "Traceback (most recent call last)" in captured.err
+
+
+def test_text_mode_uncaught_exception_still_raises(monkeypatch, capsys):
+    import xml.etree.ElementTree as ET
+    try:
+        _malformed_junit_gate(monkeypatch, [])
+    except ET.ParseError:
+        pass
+    else:
+        raise AssertionError("text mode must not swallow the exception")
+    assert "{" not in capsys.readouterr().out
+
+
+def _abort_banners_reference(output):
+    """The pre-P3-E implementation (forward pass, `closing[i + 1:]` slice), with
+    the P3-A `Exit: ` line added, kept verbatim as the equality oracle."""
+    lines = pytest_ratchet._ANSI_ESCAPE.sub("", output or "").split(chr(10))
+    closing = []
+    for line in lines:
+        m = pytest_ratchet._RULE_CLOSE.search(line)
+        closing.append(len(m.group(1)) if m else 0)
+    banners = []
+    for i, line in enumerate(lines):
+        if line.startswith(("INTERNALERROR>", "Exit: ")):
+            banners.append(line)
+            continue
+        opened = pytest_ratchet._RULE_OPEN.match(line)
+        if not opened:
+            continue
+        n = len(opened.group(1))
+        same_line = pytest_ratchet._RULE_CLOSE.search(line, opened.end())
+        if same_line and len(same_line.group(1)) in (n, n + 1):
+            banners.append(line)
+        elif any(c in (n, n + 1) for c in closing[i + 1:]):
+            banners.append(line)
+    return banners
+
+
+def test_the_backward_pass_matches_the_forward_reference():
+    import random
+    rng = random.Random(3551)
+    tokens = ["!", "!!", "!!!", "!!!!", " ", "  ", "x", "title", "\n", "\n",
+              "Exit: ", "INTERNALERROR>", "\x1b[31m", "\x1b[0m"]
+    for _ in range(5000):
+        out = "".join(rng.choice(tokens) for _ in range(rng.randint(0, 40)))
+        assert pytest_ratchet.abort_banners(out) == _abort_banners_reference(out), repr(out)
+    for t in range(1, 130):          # and every real sep() width
+        rule = _pytest_rule("r" * t)
+        assert pytest_ratchet.abort_banners(rule) == _abort_banners_reference(rule) == [rule]

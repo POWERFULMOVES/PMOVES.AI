@@ -489,8 +489,9 @@ PYTEST_INTERRUPTED = 2
 # A usage error -- which is also what an unimportable conftest gives -- fails
 # the same way for every file, so isolating it per file would learn nothing.
 PYTEST_USAGE_ERROR = 4
-# What an abort banner IS, from pytest's own source (pytest 9.2.0, the version
-# CI installs). Every `!` banner is one call, `TerminalWriter.sep("!", title)`
+# What an abort banner IS, from pytest's own source -- verified against pytest
+# 9.2.0 (CI installs pytest UNPINNED; the real-pytest tests in
+# test_pytest_ratchet.py are what detect drift in a later release). Every `!` banner is one call, `TerminalWriter.sep("!", title)`
 # (`_pytest/_io/terminalwriter.py`), from one of four sites in
 # `_pytest/terminal.py`: `session.shouldfail` (maxfail's "stopping after N
 # failures", or ANY text a plugin sets), `session.shouldstop`, the
@@ -505,8 +506,8 @@ PYTEST_USAGE_ERROR = 4
 # fullwidth is $COLUMNS, else 80 for a pipe (anything under 40 also becomes
 # 80), minus 1 on Windows. That is why the bang count is never a minimum: a
 # `pytest.exit()` reason of 50+ characters prints two leading bangs at 80
-# columns, and 52+ prints ONE. A `!{3,}` pattern read that run's partial report
-# as complete.
+# columns, and 52+ prints ONE (on Windows, where sep() subtracts 1, 51 already
+# prints one). A `!{3,}` pattern read that run's partial report as complete.
 #
 # Matching the banner by SHAPE rather than by keyword, because the keywords
 # were incomplete: a plugin that sets `session.shouldfail = "<anything>"` stops
@@ -531,37 +532,52 @@ PYTEST_USAGE_ERROR = 4
 # `red=True`; with PY_COLORS=1 or FORCE_COLOR=1 inherited from the caller's
 # shell they begin with ESC[31m, and a `^!` anchor misses them. run_pytest()
 # also pins PY_COLORS=0, so this is a second wall, not the only one.
+#
+# One abort draws NO rule at all. A pytest.exit() raised from
+# pytest_sessionfinish (or before the session starts) is caught in
+# `_pytest/main.py` wrap_session, which writes `f"{type(exc).__name__}: {exc}"`
+# -- i.e. `Exit: <reason>` -- straight to STDERR (main.py:346, :357, :373 in
+# 9.2.0) and returns the exit's own code. Measured: a conftest that sets
+# maxfail=1 and exits from a trylast sessionfinish hook gives rc 1, one of
+# three cases in the report, no `!` rule, and `Exit: late` on stderr. The
+# terminal summary that would have drawn maxfail's banner never runs. Only
+# `Exit` is ever written there; run_pytest() returns stdout + stderr, so the
+# line is visible here.
 _ANSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _RULE_OPEN = re.compile(r"(!+) ")
 _RULE_CLOSE = re.compile(r" (!+)$")
+_WRAP_SESSION_EXIT = "Exit: "
 
 
 def abort_banners(output: str) -> List[str]:
     """Every abort banner in pytest's output, first physical line of each.
 
-    An `INTERNALERROR>` line, or a `!` rule as TerminalWriter.sep() draws it:
-    an opening run of N bangs and a space at the start of a line, closed by a
-    space and N or N+1 bangs at the end of that line or a later one.
+    An `INTERNALERROR>` line, an `Exit: ` line (wrap_session's stderr report),
+    or a `!` rule as TerminalWriter.sep() draws it: an opening run of N bangs
+    and a space at the start of a line, closed by a space and N or N+1 bangs
+    at the end of that line or a later one.
+
+    One backward pass: `after` holds the closing-run lengths of every line
+    below the current one, so pairing is a set lookup rather than a rescan.
     """
     lines = _ANSI_ESCAPE.sub("", output or "").split(chr(10))
-    closing = []
-    for line in lines:
-        m = _RULE_CLOSE.search(line)
-        closing.append(len(m.group(1)) if m else 0)
     banners: List[str] = []
-    for i, line in enumerate(lines):
-        if line.startswith("INTERNALERROR>"):
+    after: Set[int] = set()
+    for line in reversed(lines):
+        closed = _RULE_CLOSE.search(line)
+        if line.startswith(("INTERNALERROR>", _WRAP_SESSION_EXIT)):
             banners.append(line)
-            continue
-        opened = _RULE_OPEN.match(line)
-        if not opened:
-            continue
-        n = len(opened.group(1))
-        same_line = _RULE_CLOSE.search(line, opened.end())
-        if same_line and len(same_line.group(1)) in (n, n + 1):
-            banners.append(line)
-        elif any(c in (n, n + 1) for c in closing[i + 1:]):
-            banners.append(line)
+        else:
+            opened = _RULE_OPEN.match(line)
+            if opened:
+                n = len(opened.group(1))
+                same_line = _RULE_CLOSE.search(line, opened.end())
+                if (same_line and len(same_line.group(1)) in (n, n + 1)) \
+                        or n in after or n + 1 in after:
+                    banners.append(line)
+        if closed:
+            after.add(len(closed.group(1)))
+    banners.reverse()
     return banners
 
 
@@ -798,17 +814,50 @@ def _emit_json(kind: str, rc: int, payload: dict) -> None:
     print(json.dumps({"kind": kind, "rc": rc, **payload}, indent=2))
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--json", action="store_true")
-    ap.add_argument("--write-baseline", action="store_true")
-    args = ap.parse_args()
+def _asked_for_json(argv: List[str]) -> bool:
+    """Whether argv requests --json, by argparse's own rule (a unique prefix
+    of a long option counts), WITHOUT parsing -- so it can be answered on the
+    very path where parsing failed."""
+    opts = [a.split("=", 1)[0] for a in argv]     # `--json=x` still asked
+    return any(o == "--json" or (len(o) > 2 and "--json".startswith(o))
+               for o in opts)
 
+
+def main() -> int:
+    """--json promises exactly one JSON document on stdout on EVERY path. The
+    gate's own paths keep it in _run(); this wrapper keeps it on the two paths
+    that never reach them -- an argument error, and an uncaught exception.
+    Either becomes `kind: "error"`, rc 2, with the detail on stderr as before.
+    `--help` is the one exception: it is an explicit request for prose."""
     try:
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
+    argv = sys.argv[1:]
+    want_json = _asked_for_json(argv)
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write-baseline", action="store_true")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as exc:
+        # argparse has already written its usage error to stderr.
+        if not want_json or exc.code in (0, None):
+            raise
+        _emit_json("error", 2, {"error": "invalid arguments: " + " ".join(argv)})
+        return 2
+    try:
+        return _run(args)
+    except Exception as exc:
+        if not args.json:
+            raise
+        import traceback
+        traceback.print_exc(file=sys.stderr)
+        _emit_json("error", 2, {"error": f"{type(exc).__name__}: {exc}"})
+        return 2
 
+
+def _run(args) -> int:
     files = discover_test_files()
     if not files:
         print("ERROR: no test_*.py discovered — wrong repo root?", file=sys.stderr)

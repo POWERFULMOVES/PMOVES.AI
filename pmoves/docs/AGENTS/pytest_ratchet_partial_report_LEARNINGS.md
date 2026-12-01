@@ -57,7 +57,8 @@ baselinable. The original #3511 design was an unbaselinable UNMEASURED kind. The
   - **Any number of bangs.** The banner is matched with `!+`, never `!{3,}`. pytest puts
     `max((fullwidth - len(title) - 2) // 2, 1)` bangs before the title. A `pytest.exit()` reason
     of 50 or more characters prints two leading bangs at 80 columns, and 52 or more prints one.
-    The reason is counted without the 23-character `_pytest.outcomes.Exit: ` prefix. See §6 for
+    On Windows, where `sep()` subtracts one column, 51 already prints one. The reason is counted
+    without the 23-character `_pytest.outcomes.Exit: ` prefix. See §6 for
     the exact geometry, which includes the trailing side and the width.
   - **-x / --maxfail.** `stopping after N failures` (exit 1) counts as an abort.
   - **PYTEST_ADDOPTS is stripped** from the subprocess env. `-o addopts=` does not clear it, so
@@ -171,3 +172,42 @@ source before any edit. The version checked is pytest 9.2.0, which is what CI's 
 - **Learning: a reviewer's tightening is a spec too, and it needs checking against the source.**
   "Anchor to the symmetric bangs" sounded strictly safer than the pattern it replaced. Checked
   against `sep()`, it opened a false-pass path that the broad pattern had kept closed.
+
+## 7. Review of #3551 (APPROVE-WITH-NITS, no P1)
+
+The review fuzzed pytest 9.2.0's real `sep()` with 580k renders and found no false negatives in
+`abort_banners()`. Each nit was checked against the 9.2.0 source before any change.
+
+- **P2: the real-pytest tests were flaky on Windows.** A loop of 20 runs gave 4 failures on
+  this host. Each failure was a child collection `FileNotFoundError` on a transient
+  `%TEMP%\.tmpXXXX`. The cause has three parts:
+  - With no ini file, rootdir stays at the repo root (the `cwd` of `run_pytest`).
+  - confcutdir defaults to rootdir (`config/__init__.py`). With the repo on `D:` and `%TEMP%`
+    on `C:`, every ancestor of `tmp_path` passes `_is_in_confcutdir`.
+  - So the `argpath.parents` loop in `main.py` collects the shared Temp folder, and another
+    process can delete a file there mid-scan.
+
+  **Fix.** A `[pytest]` ini is written into `tmp_path` for every real-pytest test: the six from
+  #3511 and the newer ones that go through `_real_run`. `locate_config` now finds the ini
+  first, rootdir and confcutdir become `tmp_path`, and the `-o` overrides still apply on top
+  (a test pins this). Result after the fix: 0 failures in 20. Wall time for the file dropped
+  from about 20s to about 9s.
+- **P3-A: an exit with no banner.** If `pytest.exit()` is raised from `pytest_sessionfinish`
+  (or before the session starts), `wrap_session` writes `Exit: <reason>` to **stderr**
+  (`main.py:346/357/373`) and returns the exit's own code. The terminal summary, which would
+  have drawn maxfail's banner, never runs. Measured: rc 1, 1 of 3 cases in the report, no `!`
+  rule, and the report was trusted. `abort_banners()` now also matches a line that starts with
+  `Exit: `. That is the only type name written at those three sites. `run_pytest()` already
+  returns stdout plus stderr.
+- **P3-B: `--json` on every path.** An argument error and an uncaught exception now each emit
+  `kind: "error"`, rc 2. argparse's usage message and the traceback still go to stderr.
+  Detecting `--json` follows argparse's prefix rule, so `--js` and `--json=x` count. `--help`
+  is the one path left as prose.
+- **P3-C / P3-D.** The comments now say "verified against 9.2.0" (CI installs pytest unpinned,
+  and the real-pytest tests catch drift) and note the Windows 51-character case.
+- **P3-E.** `abort_banners()` is now a single backward pass with a set of closing-run lengths.
+  Its behaviour is unchanged: it is checked for equality against the old forward
+  implementation on 5000 seeded random inputs and on every `sep()` width.
+- **Colour env in the repo.** `pmoves/tools/agent_terminal_theme.py` and `botz_cli.py`, and
+  their tests, read only `NO_COLOR` / `FORCE_COLOR`, not `PY_COLORS`. The `PY_COLORS=0` pin
+  only reaches pytest's own terminal.
