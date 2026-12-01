@@ -11,7 +11,6 @@ import os
 import signal
 import sys
 from typing import Any
-from urllib.parse import urlparse, urlunparse
 
 import structlog
 from aiohttp import web
@@ -36,6 +35,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from pmoves.services.vllm_orchestrator import VLLMOrchestrator  # noqa: E402
+from pmoves.services.common.nats_client import redact_url as _redact_url  # noqa: E402
 
 
 # Configure structured logging
@@ -58,14 +58,6 @@ structlog.configure(
 )
 
 logger = structlog.get_logger(__name__)
-
-
-def _redact_url(url: str) -> str:
-    p = urlparse(url)
-    if not p.username:
-        return url
-    netloc = p.hostname + (f":{p.port}" if p.port else "")
-    return urlunparse(p._replace(netloc=netloc))
 
 
 # Configuration from environment

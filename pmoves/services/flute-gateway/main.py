@@ -24,7 +24,6 @@ import wave
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
-from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
 
 import httpx
@@ -34,6 +33,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from services.common.env import get_secret
+from services.common.nats_client import redact_url
 from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
 
 # Geometry-bus bridge (#1397): wraps voice events into signed CGP v0.2 packets
@@ -128,25 +128,8 @@ def _build_nats_url() -> str:
     return f"nats://{host}:{port}"
 
 
-def _redact_url_password(url: str) -> str:
-    try:
-        split = urlsplit(url)
-    except Exception:
-        return url
-    if not split.netloc:
-        return url
-    host = split.hostname or ""
-    port = f":{split.port}" if split.port else ""
-    user = split.username
-    if user:
-        netloc = f"{user}:<redacted>@{host}{port}"
-    else:
-        netloc = f"{host}{port}"
-    return urlunsplit((split.scheme, netloc, split.path, split.query, split.fragment))
-
-
 NATS_URL = _build_nats_url()
-NATS_URL_REDACTED = _redact_url_password(NATS_URL)
+NATS_URL_REDACTED = redact_url(NATS_URL)
 SUPABASE_URL = os.getenv("SUPABASE_URL", "http://localhost:3010")
 SUPABASE_KEY = get_secret("SUPABASE_SERVICE_ROLE_KEY", "")
 # Ultimate-TTS-Studio: native Pinokio at 7860, Docker at 7861.

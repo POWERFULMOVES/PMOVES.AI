@@ -26,7 +26,10 @@ def test_redact_url_with_password():
     url = "nats://nats:secret123@nats:4222"
     redacted = _redact_url(url)
     assert "secret123" not in redacted
-    assert "***" in redacted
+    # Unified with services/common/nats_client.redact_url: userinfo is
+    # stripped, not masked, so no "@" (and no username) survives.
+    assert redacted == "nats://nats:4222"
+    assert "@" not in redacted
 
 def test_redact_url_no_password():
     url = "nats://nats:4222"

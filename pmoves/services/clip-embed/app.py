@@ -19,17 +19,57 @@ from embedder import ClipHFModel, Embedder
 logger = logging.getLogger("clip-embed")
 
 
-def _redact_url(url: str | None) -> str:
+# NATS URL redaction -- a FAITHFUL COPY of
+# pmoves/services/common/nats_client.py::redact_url and its _strip_userinfo
+# helper. This service's image does not ship services/common, so importing the
+# shared function would fail at runtime. Do not edit this copy on its own:
+# pmoves/tests/test_common/test_redactor_parity.py fails if it drifts from the
+# shared function.
+_REDACTED = "<redacted>"
+_ASSUMED_SCHEME = "nats://"
+
+
+def _strip_userinfo(url: str) -> str:
+    parts = urlsplit(url)
+    if not parts.netloc or "@" not in parts.netloc:
+        return url
+    host = parts.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    netloc = host
+    if parts.port is not None:
+        netloc = f"{netloc}:{parts.port}"
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
+def _redact_url(url: str) -> str:
+    """Return *url* with userinfo removed, safe to log or return from an endpoint.
+
+    Empty/None pass through unchanged. A scheme-less value such as
+    ``user:pass@nats:4222`` is redacted as if it were ``nats://...`` (nats-py
+    prepends that scheme and connects with the embedded credentials) and is
+    returned without the added scheme. Anything that still carries an ``@``
+    after redaction -- a password containing an unescaped ``/``, ``?`` or ``#``,
+    a comma-separated server list, an unparseable port -- is returned as
+    ``<redacted>`` rather than risk echoing a credential.
+    """
     if not url:
-        return "<unset>"
+        return url
     try:
-        p = urlsplit(url)
-        if p.username or p.password:
-            netloc = (p.hostname or "") + (f":{p.port}" if p.port else "")
-            return urlunsplit((p.scheme, netloc, p.path, p.query, p.fragment))
+        if "://" in url:
+            result = _strip_userinfo(url)
+        elif "@" not in url:
+            return url
+        else:
+            result = _strip_userinfo(f"{_ASSUMED_SCHEME}{url}")
+            if not result.startswith(_ASSUMED_SCHEME):
+                return _REDACTED
+            result = result[len(_ASSUMED_SCHEME):]
+        if "@" in url and "@" in result:
+            return _REDACTED
+        return result
     except Exception:
-        return "<redacted>"
-    return url
+        return _REDACTED
 
 
 REQUESTS = Counter("clip_embed_requests_total", "Total requests", ["endpoint"])

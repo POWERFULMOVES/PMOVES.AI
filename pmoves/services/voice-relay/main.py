@@ -13,7 +13,6 @@ import contextlib
 import json
 import logging
 import os
-import re
 from datetime import datetime, timezone
 
 from fastapi import FastAPI
@@ -34,11 +33,21 @@ except ImportError:
     def get_secret(key: str, default: str | None = None) -> str | None:
         return os.environ.get(key, default)
 
+# Shared NATS URL redactor. The fallback fails CLOSED: anything that could
+# carry userinfo is replaced outright, never passed through.
+try:
+    from services.common.nats_client import redact_url as _redact_url
+except ImportError:
+    def _redact_url(url: str) -> str:
+        if url and "@" in url:
+            return "<redacted>"
+        return url
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
 NATS_URL = get_secret("NATS_URL", "nats://nats:4222") or "nats://nats:4222"
-NATS_URL_REDACTED = re.sub(r"://[^@]+@", "://***@", NATS_URL)
+NATS_URL_REDACTED = _redact_url(NATS_URL)
 INPUT_SUBJECT = os.getenv("VOICE_RELAY_INPUT_SUBJECT", "agentzero.task.result.v1")
 OUTPUT_SUBJECT = os.getenv("VOICE_RELAY_OUTPUT_SUBJECT", "voice.agent.response.v1")
 JETSTREAM_ENABLED = os.getenv("VOICE_RELAY_JETSTREAM", "true").lower() in ("true", "1", "yes")

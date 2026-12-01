@@ -20,7 +20,7 @@ import logging
 import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlsplit, urlunsplit
 
 try:
     import nats
@@ -32,12 +32,57 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 
-def _redact_url(url: str) -> str:
-    p = urlparse(url)
-    if not p.username:
+# NATS URL redaction -- a FAITHFUL COPY of
+# pmoves/services/common/nats_client.py::redact_url and its _strip_userinfo
+# helper. This service's image does not ship services/common, so importing the
+# shared function would fail at runtime. Do not edit this copy on its own:
+# pmoves/tests/test_common/test_redactor_parity.py fails if it drifts from the
+# shared function.
+_REDACTED = "<redacted>"
+_ASSUMED_SCHEME = "nats://"
+
+
+def _strip_userinfo(url: str) -> str:
+    parts = urlsplit(url)
+    if not parts.netloc or "@" not in parts.netloc:
         return url
-    netloc = p.hostname + (f":{p.port}" if p.port else "")
-    return urlunparse(p._replace(netloc=netloc))
+    host = parts.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    netloc = host
+    if parts.port is not None:
+        netloc = f"{netloc}:{parts.port}"
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
+def _redact_url(url: str) -> str:
+    """Return *url* with userinfo removed, safe to log or return from an endpoint.
+
+    Empty/None pass through unchanged. A scheme-less value such as
+    ``user:pass@nats:4222`` is redacted as if it were ``nats://...`` (nats-py
+    prepends that scheme and connects with the embedded credentials) and is
+    returned without the added scheme. Anything that still carries an ``@``
+    after redaction -- a password containing an unescaped ``/``, ``?`` or ``#``,
+    a comma-separated server list, an unparseable port -- is returned as
+    ``<redacted>`` rather than risk echoing a credential.
+    """
+    if not url:
+        return url
+    try:
+        if "://" in url:
+            result = _strip_userinfo(url)
+        elif "@" not in url:
+            return url
+        else:
+            result = _strip_userinfo(f"{_ASSUMED_SCHEME}{url}")
+            if not result.startswith(_ASSUMED_SCHEME):
+                return _REDACTED
+            result = result[len(_ASSUMED_SCHEME):]
+        if "@" in url and "@" in result:
+            return _REDACTED
+        return result
+    except Exception:
+        return _REDACTED
 
 
 # Configuration
