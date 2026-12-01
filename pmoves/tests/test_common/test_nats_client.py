@@ -88,15 +88,55 @@ def test_nats_connection_config_custom():
     assert kwargs["error_cb"] is cb
 
 
-def test_redact_url_strips_userinfo():
-    """NATS credentials are not emitted in connection logs."""
+_REDACT_CASES = [
+    # (input, exact expected output)
+    # Empty / None pass through untouched.
+    ("", ""),
+    (None, None),
+    # Credential-free values are unchanged.
+    ("nats://nats.example:4222", "nats://nats.example:4222"),
+    ("nats:4222", "nats:4222"),
+    ("localhost", "localhost"),
+    # Well-formed userinfo is stripped, scheme/port/path kept.
+    ("nats://pmoves:secret@nats.example:4222", "nats://nats.example:4222"),
+    ("nats://u:p@host:4222", "nats://host:4222"),
+    ("nats://tok@host", "nats://host"),
+    ("tls://u:p@h:4443", "tls://h:4443"),
+    ("ws://u:p@h:80/path", "ws://h:80/path"),
+    ("wss://u:p@h", "wss://h"),
+    ("nats://u:p%40x@host:4222", "nats://host:4222"),
+    ("nats://u:p@x@host:4222", "nats://host:4222"),
+    ("nats://u:p@[::1]:4222", "nats://[::1]:4222"),
+    ("NATS://U:P@Host:4222", "nats://host:4222"),
+    # Scheme-less: nats-py prepends nats:// and connects with these creds.
+    ("svc-user:s3cr3t@nats:4222", "nats:4222"),
+    ("tok@nats:4222", "nats:4222"),
+    ("u:p@[::1]:4222", "[::1]:4222"),
+    # Malformed shapes where userinfo would survive -> fail closed.
+    ("nats://u:pa/ss@host:4222", "<redacted>"),
+    ("nats://u:pa#ss@host:4222", "<redacted>"),
+    ("nats://u:pa?ss@host:4222", "<redacted>"),
+    ("nats://a:4222,nats://u:p@b:4222", "<redacted>"),
+    ("nats://u:p@host:notaport", "<redacted>"),
+    ("svc-user:s3cr3t@nats:notaport", "<redacted>"),
+]
+
+# Fragments that must never appear in the redacted output.
+_SECRET_FRAGMENTS = ("secret", "s3cr3t", "svc-user", "pa/ss", "pa#ss", "pa?ss", "p%40x", "tok@", "u:p", "U:P")
+
+
+@pytest.mark.parametrize("raw,expected", _REDACT_CASES, ids=lambda v: repr(v))
+def test_redact_url_shapes(raw, expected):
+    """NATS credentials are not emitted in connection logs or endpoint bodies."""
     from pmoves.services.common import nats_client as nc_mod
 
-    assert (
-        nc_mod._redact_url("nats://pmoves:secret@nats.example:4222")
-        == "nats://nats.example:4222"
-    )
-    assert nc_mod._redact_url("nats://nats.example:4222") == "nats://nats.example:4222"
+    out = nc_mod.redact_url(raw)
+    assert out == expected
+    if raw and "@" in raw:
+        assert "@" not in out
+        for fragment in _SECRET_FRAGMENTS:
+            if fragment in raw:
+                assert fragment not in out, (raw, out, fragment)
 
 
 def test_redact_url_public_name_and_private_alias_are_one_function():
