@@ -80,47 +80,65 @@ _A2A_ENABLED = os.environ.get("A2A_ENABLED", "true").lower() in ("true", "1", "y
 # Runtime flags whose values are safe to display. These are the flags upstream
 # Agent Zero's argparse defines (helpers/runtime.py: --port, --host,
 # --cloudflare_tunnel, --development) plus the ones it reads via get_arg
-# (dockerized, tunnel_api_port). Upstream also accepts ANY other `--key=value`
-# into its args dict, so a denylist of "secret-looking" names cannot be
-# complete; everything not listed here has its value masked.
+# (dockerized, tunnel_api_port). Names match EXACTLY as A0 stores them: its
+# runtime.initialize() keeps `key.lstrip("-")` unchanged and argparse names
+# are exact, so `--tunnel-api-port` / `--PORT` are not these flags. Upstream
+# also accepts ANY other `--key=value` into its args dict, so a denylist of
+# "secret-looking" names cannot be complete; everything else is masked.
 _SAFE_RUNTIME_FLAGS = frozenset(
     {"port", "host", "dockerized", "development", "cloudflare_tunnel", "tunnel_api_port"}
 )
 _REDACTED_ARG = "<redacted>"
 
 
-def _flag_name(token: str) -> str:
-    return token.split("=", 1)[0].lstrip("-").replace("-", "_").lower()
+def _is_flag(token: str) -> bool:
+    return token.startswith("-") and len(token) > 1
+
+
+def _is_safe_flag(token: str) -> bool:
+    if not token.startswith("--"):
+        return False
+    return token.split("=", 1)[0].lstrip("-") in _SAFE_RUNTIME_FLAGS
 
 
 def redact_runtime_args(args: Iterable[str]) -> List[str]:
     """Return *args* safe to log or return from an unauthenticated endpoint.
 
-    Fail-closed: ``--safe=v`` is kept, ``--other=v`` becomes
-    ``--other=<redacted>``, the token after a bare unsafe flag is masked even
-    if it starts with ``-``, the token after a bare safe flag is kept unless it
-    is itself a flag, and any stray positional is masked. Display only -- the
+    Fail-closed. Only ``--name`` / ``--name=v`` with *name* exactly in
+    ``_SAFE_RUNTIME_FLAGS`` is shown verbatim. ``--other=v`` becomes
+    ``--other=<redacted>``; any other flag-shaped token (a bare ``--other``,
+    single-dash forms such as ``-kVALUE``) is masked whole, and so is the
+    token after it. After a bare safe flag the next token is its value: kept
+    if it is not flag-shaped, processed normally if it is itself a safe flag,
+    masked otherwise. Stray positionals are masked. Display only -- the
     subprocess is always launched with the raw list.
     """
     out: List[str] = []
-    pending: Optional[bool] = None  # None: previous token was not a bare flag
+    state: Optional[str] = None  # "safe_value" | "mask_value" | None
     for token in args:
-        if pending is False:
+        if state == "mask_value":
             out.append(_REDACTED_ARG)
-            pending = None
+            state = None
             continue
-        if token.startswith("-") and len(token) > 1:
-            safe = _flag_name(token) in _SAFE_RUNTIME_FLAGS
-            if "=" in token:
-                name = token.split("=", 1)[0]
-                out.append(token if safe else f"{name}={_REDACTED_ARG}")
-                pending = None
-            else:
+        if state == "safe_value":
+            state = None
+            if not _is_flag(token):
                 out.append(token)
-                pending = safe
-            continue
-        out.append(token if pending else _REDACTED_ARG)
-        pending = None
+                continue
+            if not _is_safe_flag(token):
+                out.append(_REDACTED_ARG)
+                continue
+        if _is_safe_flag(token):
+            out.append(token)
+            state = None if "=" in token else "safe_value"
+        elif _is_flag(token):
+            if token.startswith("--") and "=" in token:
+                out.append(f"{token.split('=', 1)[0]}={_REDACTED_ARG}")
+            else:
+                out.append(_REDACTED_ARG)
+                state = "mask_value"
+        else:
+            out.append(_REDACTED_ARG)
     return out
 
 

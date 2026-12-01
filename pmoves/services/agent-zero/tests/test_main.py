@@ -410,16 +410,30 @@ _ARG_CASES = [
     (["--port=80", "--host=0.0.0.0", "--dockerized=true"], ["--port=80", "--host=0.0.0.0", "--dockerized=true"]),
     (["--dockerized=true"], ["--dockerized=true"]),
     (["--port", "80"], ["--port", "80"]),
-    (["--development=true", "--cloudflare_tunnel=false", "--tunnel-api-port=55520"],
-     ["--development=true", "--cloudflare_tunnel=false", "--tunnel-api-port=55520"]),
+    (["--port", "--host=0.0.0.0"], ["--port", "--host=0.0.0.0"]),
+    (["--development=true", "--cloudflare_tunnel=false", "--tunnel_api_port=55520"],
+     ["--development=true", "--cloudflare_tunnel=false", "--tunnel_api_port=55520"]),
+    # Names match exactly as A0 stores them (key.lstrip("-")): these are NOT
+    # the allowlisted flags, so their values are masked.
+    (["--tunnel-api-port=s3cr3t"], ["--tunnel-api-port=<redacted>"]),
+    (["--PORT=s3cr3t"], ["--PORT=<redacted>"]),
     # Unknown --k=v: value masked, name kept.
     (["--api-key=s3cr3t"], ["--api-key=<redacted>"]),
     (["--port=80", "--token=s3cr3t"], ["--port=80", "--token=<redacted>"]),
-    # Unsafe bare flag: the following token is masked, even if it looks like a flag.
-    (["--api-key", "s3cr3t"], ["--api-key", "<redacted>"]),
-    (["--api-key", "-s3cr3t", "--port=80"], ["--api-key", "<redacted>", "--port=80"]),
-    # Safe bare flag followed by a flag: that flag is judged on its own.
-    (["--port", "--token=s3cr3t"], ["--port", "--token=<redacted>"]),
+    # Non-allowlisted bare flag: masked whole, and so is the following token.
+    (["--api-key", "s3cr3t"], ["<redacted>", "<redacted>"]),
+    (["--api-key", "-s3cr3t", "--port=80"], ["<redacted>", "<redacted>", "--port=80"]),
+    (["--tokens3cr3t"], ["<redacted>"]),
+    (["-ks3cr3t"], ["<redacted>"]),
+    (["-k=s3cr3t"], ["<redacted>"]),
+    # Only the `--name` spelling is allowlisted; single-dash forms are masked.
+    (["-port=s3cr3t"], ["<redacted>"]),
+    (["-host", "s3cr3t"], ["<redacted>", "<redacted>"]),
+    # After a bare safe flag, the next token is its value: a flag-shaped
+    # token that is not itself allowlisted is masked.
+    (["--host", "-s3cr3t"], ["--host", "<redacted>"]),
+    (["--port", "-s3cr3t"], ["--port", "<redacted>"]),
+    (["--port", "--token=s3cr3t"], ["--port", "<redacted>"]),
     # Stray positional.
     (["s3cr3t"], ["<redacted>"]),
     (["--dockerized=true", "s3cr3t"], ["--dockerized=true", "<redacted>"]),
@@ -479,7 +493,7 @@ def test_runtime_launch_gets_raw_args_but_log_is_masked(
     assert len(started) == 1
     assert "s3cr3t" not in started[0]
     assert started[0].endswith(
-        "--port=80 --api-key <redacted> --token=<redacted> --dockerized=true"
+        "--port=80 <redacted> <redacted> --token=<redacted> --dockerized=true"
     )
 
 
