@@ -5,6 +5,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import socket
 import time
 import uuid
@@ -29,6 +30,33 @@ from prometheus_client import (
 # The image ships services/common (Dockerfile: COPY services/common,
 # PYTHONPATH=/app), so use the shared, fail-closed redactor.
 from services.common.nats_client import redact_url as _redact_url
+
+
+# Connect-failure exception text, scrubbed. nats-py hands ws:// and wss:// URLs
+# to aiohttp, whose errors (ClientResponseError, InvalidURL) quote the URL WITH
+# its userinfo, so logging ``exc`` next to a redacted URL still leaks. Same body
+# in every service that has it; pmoves/tests/test_common/test_redactor_parity.py
+# pins the copies together and checks each connect-failure log site uses it.
+_URL_USERINFO_RX = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://)[^\s'\"<>]*@")
+
+
+def _scrub_exc(exc: BaseException, url: "str | None" = None) -> str:
+    """``Type: message`` for *exc* with credentials removed; fails closed to ``Type``."""
+    name = type(exc).__name__
+    try:
+        msg = str(exc)
+        if url:
+            msg = msg.replace(url, _redact_url(url) or "")
+        msg = _URL_USERINFO_RX.sub(r"\1", msg)
+        if "@" in msg:  # userinfo the pattern could not anchor (e.g. scheme-less)
+            return name
+        if url and "@" in url:
+            userinfo = url.split("://", 1)[-1].rsplit("@", 1)[0]
+            if any(s and s in msg for s in (userinfo, userinfo.partition(":")[2])):
+                return name
+        return f"{name}: {msg}" if msg else name
+    except Exception:
+        return name
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -518,7 +546,7 @@ async def _connect_nats() -> None:
         logger.info("Connected to NATS at %s", _redact_url(url))
     except Exception as exc:  # noqa: BLE001
         NATS_CONNECTION_GAUGE.set(0)
-        logger.warning("Failed to connect to NATS at %s: %s", _redact_url(url), exc)
+        logger.warning("Failed to connect to NATS at %s: %s", _redact_url(url), _scrub_exc(exc, url))
 
 
 @app.get("/healthz")

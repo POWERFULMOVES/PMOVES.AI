@@ -27,6 +27,7 @@ Usage:
 import asyncio
 import json
 import logging
+import re
 import uuid
 import weakref
 from dataclasses import dataclass, field
@@ -91,6 +92,33 @@ def _redact_url(url: str) -> str:
         return result
     except Exception:
         return _REDACTED
+
+
+# Connect-failure exception text, scrubbed. nats-py hands ws:// and wss:// URLs
+# to aiohttp, whose errors (ClientResponseError, InvalidURL) quote the URL WITH
+# its userinfo, so logging ``exc`` next to a redacted URL still leaks. Same body
+# in every service that has it; pmoves/tests/test_common/test_redactor_parity.py
+# pins the copies together and checks each connect-failure log site uses it.
+_URL_USERINFO_RX = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://)[^\s'\"<>]*@")
+
+
+def _scrub_exc(exc: BaseException, url: "str | None" = None) -> str:
+    """``Type: message`` for *exc* with credentials removed; fails closed to ``Type``."""
+    name = type(exc).__name__
+    try:
+        msg = str(exc)
+        if url:
+            msg = msg.replace(url, _redact_url(url) or "")
+        msg = _URL_USERINFO_RX.sub(r"\1", msg)
+        if "@" in msg:  # userinfo the pattern could not anchor (e.g. scheme-less)
+            return name
+        if url and "@" in url:
+            userinfo = url.split("://", 1)[-1].rsplit("@", 1)[0]
+            if any(s and s in msg for s in (userinfo, userinfo.partition(":")[2])):
+                return name
+        return f"{name}: {msg}" if msg else name
+    except Exception:
+        return name
 
 
 @dataclass
@@ -228,14 +256,15 @@ class EventBus:
                         self.js = self.nc.jetstream()
                         logger.info("JetStream context initialized")
                     except Exception as e:
-                        logger.warning(f"JetStream not available: {e}")
+                        logger.warning("JetStream not available: %s", _scrub_exc(e, self.nats_url))
                         self.js = None
 
                 logger.info(f"Event bus connected to {_redact_url(self.nats_url)}")
 
             except Exception as e:
-                logger.error(f"Failed to connect to NATS: {e}")
-                raise ConnectionError(f"NATS connection failed: {e}")
+                logger.error("Failed to connect to NATS: %s", _scrub_exc(e, self.nats_url))
+                # from None: the chained original would print its unscrubbed text.
+                raise ConnectionError(f"NATS connection failed: {_scrub_exc(e, self.nats_url)}") from None
 
     async def _on_disconnect(self):
         """Handle disconnection from NATS."""
@@ -249,7 +278,7 @@ class EventBus:
 
     async def _on_error(self, error):
         """Handle NATS errors."""
-        logger.error(f"NATS error: {error}")
+        logger.error("NATS error: %s", _scrub_exc(error, self.nats_url))
 
     async def _on_close(self):
         """Handle connection close."""

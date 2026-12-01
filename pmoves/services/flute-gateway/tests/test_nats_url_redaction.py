@@ -61,4 +61,6 @@ def test_main_imports_and_redacts_with_hostile_nats_url(nats_url):
     redacted = line[len("REDACTED="):]
     for secret in ("s3cr3t", "pa/ss", "svc-user"):
         assert secret not in redacted, (nats_url, redacted)
+        # ...and nowhere else the import wrote to (logs, warnings).
+        assert secret not in proc.stdout + proc.stderr, (nats_url, secret)
     assert "@" not in redacted, (nats_url, redacted)

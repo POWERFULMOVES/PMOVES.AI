@@ -19,6 +19,7 @@ import io
 import json
 import logging
 import os
+import re
 import socket
 import wave
 from contextlib import asynccontextmanager
@@ -33,7 +34,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from services.common.env import get_secret
-from services.common.nats_client import redact_url
+from services.common.nats_client import redact_url as _redact_url
 from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
 
 # Geometry-bus bridge (#1397): wraps voice events into signed CGP v0.2 packets
@@ -129,7 +130,34 @@ def _build_nats_url() -> str:
 
 
 NATS_URL = _build_nats_url()
-NATS_URL_REDACTED = redact_url(NATS_URL)
+NATS_URL_REDACTED = _redact_url(NATS_URL)
+
+
+# Connect-failure exception text, scrubbed. nats-py hands ws:// and wss:// URLs
+# to aiohttp, whose errors (ClientResponseError, InvalidURL) quote the URL WITH
+# its userinfo, so logging ``exc`` next to a redacted URL still leaks. Same body
+# in every service that has it; pmoves/tests/test_common/test_redactor_parity.py
+# pins the copies together and checks each connect-failure log site uses it.
+_URL_USERINFO_RX = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://)[^\s'\"<>]*@")
+
+
+def _scrub_exc(exc: BaseException, url: "str | None" = None) -> str:
+    """``Type: message`` for *exc* with credentials removed; fails closed to ``Type``."""
+    name = type(exc).__name__
+    try:
+        msg = str(exc)
+        if url:
+            msg = msg.replace(url, _redact_url(url) or "")
+        msg = _URL_USERINFO_RX.sub(r"\1", msg)
+        if "@" in msg:  # userinfo the pattern could not anchor (e.g. scheme-less)
+            return name
+        if url and "@" in url:
+            userinfo = url.split("://", 1)[-1].rsplit("@", 1)[0]
+            if any(s and s in msg for s in (userinfo, userinfo.partition(":")[2])):
+                return name
+        return f"{name}: {msg}" if msg else name
+    except Exception:
+        return name
 SUPABASE_URL = os.getenv("SUPABASE_URL", "http://localhost:3010")
 SUPABASE_KEY = get_secret("SUPABASE_SERVICE_ROLE_KEY", "")
 # Ultimate-TTS-Studio: native Pinokio at 7860, Docker at 7861.
@@ -541,9 +569,9 @@ async def lifespan(app: FastAPI):
                 )
                 logger.info("NATS service announcement published: %s at %s", slug, url)
             except Exception as e:
-                logger.warning("Failed to publish NATS service announcement: %s", e)
+                logger.warning("Failed to publish NATS service announcement: %s", _scrub_exc(e, NATS_URL))
     except Exception as e:
-        logger.warning("NATS connection failed: %s (continuing without NATS)", e)
+        logger.warning("NATS connection failed: %s (continuing without NATS)", _scrub_exc(e, NATS_URL))
         nats_client = None
 
     # Start CGP geometry consumer as a companion background task.
