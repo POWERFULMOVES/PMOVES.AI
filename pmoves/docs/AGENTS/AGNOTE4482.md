@@ -780,7 +780,7 @@ script fixes) is delivered from this CLI session.
    - Boot AMD box from prepared USB → unattended install → first-boot systemd unit auto-runs `hostinger-kvm-setup.sh rdna4-workstation`
    - Verify: `make -C pmoves rdna4-rocm-status` + `rdna4-llamacpp-up` + `curl http://pmoves-rdna4:8080/v1/models`
 3. **Phase C (Jetson, sequential):** for each device in {nemotron-1, nemotron-2}:
-   - `make -C pmoves fleet-enroll ROLE=edge DEVICE=nemotron-N`
+   - `make -C pmoves fleet-enroll ROLE=partner DEVICE=nemotron-N`
    - Put Jetson in recovery mode (RECOVERY button + power); confirm `lsusb | grep -i nvidia`
    - `sudo TAILSCALE_AUTHKEY=tskey-xxx bash deploy/provision/jetson/jetpack7-reflash.sh --device nemotron-N`
    - Wait ~45 min, do NOT interrupt
