@@ -84,12 +84,13 @@ Containers: `pmoves-openroom` up 3 days; `pmoves-p7` and `pmoves-p7-room-orchest
 2. **Every manifest route is unserved.** `/darkxside/mind`, `/hyperdimensions/app` and `/notebook/darkxside` all 404 on the OpenRoom origin. Nothing maps them to `pmoves-ui`, hi-rag-gateway-v2 or Open Notebook.
 3. **OpenRoom cards are stubs until `OPENROOM_ROOM_IFRAMES` is set.** The map is a build-time arg, so any served URL also needs an `openroom` rebuild. It is empty today.
 4. **Catalog stage is inferred, not P7-written.** `stage_source` says "inferred"; the manifest carries no `meta.chit.card_id`, so P7 cannot transition rehearsal to live, and interactive stubs are gated on live.
-5. **Showtime subject mismatch.** Exact-subject subscription dropped every per-surface render. Fixed here (§ 6), but Showtime still has no launch road, so the fix is unit-proven, not live-proven.
-6. **Subject registry gap.** Neither `a2ui.render.v1` nor `a2ui.render.v1.>` appears in `pmoves/contracts/topics.json` or `.claude/context/nats-subjects.md`. The only registered render subject is `a2ui.render.completed.v1` (`topics.json:275`). Registration needs a contract Known Road; this handoff does not edit `topics.json`.
-7. **Submodule drift on `PMOVES-A2UI`.** The 5090 checkout is not at the pin (`57191a3` vs `c517a78`). Anything built locally from it is not what main describes.
-8. **The pub-gate canvas is Open Notebook, not A2UI.** Any option that moves the canvas to A2UI changes a policy surface. The publish gate and egress floor are written against the notebook app.
-9. **The 4090 room is absent from the repo.** Whatever 4090-Claude built cannot be reconciled until it is pushed (§ 5).
-10. **`pmoves-ui` is unhealthy on the 5090.** It is the provider for `persona-console` and `voice-vault`, so options A and C inherit that.
+5. **Showtime subject mismatch.** Exact-subject subscription dropped every per-surface render. Fixed here (§ 6): per-surface renders are now **wire-visible** on `/sse/events` as SSE event name `a2ui.render.v1.<surfaceId>`, with the bridge envelope as data, including `data.surface_id`. Showtime still has no launch road, so the fix is unit-proven, not live-proven.
+6. **Per-surface renders are wire-visible but not consumer-visible.** `EventSource` delivers a named event only to a listener registered for that exact name. No in-tree consumer listens for any `a2ui.render.v1*` name: `pmoves/design/showtime-live.js:10` listens only for `showtime.all_green.v1`, and its copies under `pmoves/ui/lib/persona/` and `website/persona/` do the same. `/sse/events` (`pmoves/services/showtime-api/app.py:268`) has no surface filter, so a consumer would receive every surface. That includes private surfaces such as darkxsides on an unauthenticated endpoint. The exposure is mitigated, not closed, by the loopback default bind at `app.py:340`. Any option that relies on Showtime needs a listener per surface name, or a surface filter on the endpoint, plus an auth decision before the bind is widened.
+7. **Subject registry gap.** Neither `a2ui.render.v1` nor `a2ui.render.v1.>` appears in `pmoves/contracts/topics.json` or `.claude/context/nats-subjects.md`. The only registered render subject is `a2ui.render.completed.v1` (`topics.json:275`). Registration needs a contract Known Road; this handoff does not edit `topics.json`.
+8. **Submodule drift on `PMOVES-A2UI`.** The 5090 checkout is not at the pin (`57191a3` vs `c517a78`). Anything built locally from it is not what main describes.
+9. **The pub-gate canvas is Open Notebook, not A2UI.** Any option that moves the canvas to A2UI changes a policy surface. The publish gate and egress floor are written against the notebook app.
+10. **The 4090 room is absent from the repo.** Whatever 4090-Claude built cannot be reconciled until it is pushed (§ 5).
+11. **`pmoves-ui` is unhealthy on the 5090.** It is the provider for `persona-console` and `voice-vault`, so options A and C inherit that.
 
 ## 4. Reconciliation options (for the operator)
 
@@ -113,8 +114,9 @@ Drop OpenRoom for this room; the room is an A2UI surface fed over NATS and watch
 | Must change | Cost |
 |---|---|
 | Rewrite the manifest's panels/apps as A2UI surfaces, or retire the panel model for this room | Large manifest change; contradicts the operator's stated intent |
-| Move the publish-gate canvas off Open Notebook | Policy surface change (§ 3 item 8) |
+| Move the publish-gate canvas off Open Notebook | Policy surface change (§ 3 item 9) |
 | Give Showtime a compose service and make target | New compose service (Known Road) |
+| Add a Showtime consumer that listens per surface name, and a surface filter + auth on `/sse/events` (§ 3 item 6) | New consumer code; auth decision before any non-loopback bind |
 | Register the render subjects | Contract Known Road |
 
 ### Option C — OpenRoom only
@@ -144,18 +146,32 @@ Keep the manifest as is; serve its three routes and fill `OPENROOM_ROOM_IFRAMES`
 `pmoves/services/showtime-api/nats_sse.py` now subscribes `a2ui.render.v1.>` in addition to the exact `a2ui.render.v1`.
 
 - Under NATS rules `>` needs at least one more token, so the two patterns are disjoint and no message reaches both.
-- For any future overlap in `SSE_SUBJECTS`, a subscription forwards a message only if its pattern is the first entry that matches the subject. NATS hands a client one copy per matching subscription, so this yields exactly one SSE event per message. It is per-subscription, not content-based, so identical repeated messages are not collapsed.
-- Test: `pmoves/services/showtime-api/test_nats_sse.py` (new; no nats_sse test existed). It drives the generator with an in-process fake NATS client that uses its own reference matcher, so nothing touches a live bus.
+- For any overlap in `SSE_SUBJECTS`, a subscription forwards a message only if its pattern is the first entry that matches the subject. NATS hands a client one copy per matching subscription. Given a list with no repeated entries, that is exactly one SSE event per message. A repeated entry would double-forward, so the generator subscribes to the list de-duplicated in order, which makes the guarantee unconditional. The check is per-subscription, not content-based, so identical repeated messages are not collapsed.
+- The subscribed list is captured once per stream. The owner check uses that captured list, so a later change to the module list cannot make every copy defer to a pattern no subscription holds and drop silently.
+- Subscribing and the first yield now sit inside the `try`/`finally`. A partial subscribe failure, a cancellation mid-subscribe, or a client that disconnects at the first frame still unsubscribes and drains the connection.
+- `disconnected_cb` and `closed_cb` are registered and log. Once the connection is closed for good, the stream ends at the next idle tick instead of sending keepalives forever. Everything else, including the 15 s keepalive, is unchanged.
+- Test: `pmoves/services/showtime-api/test_nats_sse.py` (new; no nats_sse test existed). It drives the generator with an in-process fake NATS client that uses its own reference matcher and publishes the real bridge envelope (`version`, `source`, `timestamp`, `surface_id`, `event_type`, `payload`), so nothing touches a live bus.
 
 ```
 $ cd pmoves/services/showtime-api && python -m pytest test_nats_sse.py -q -o addopts=
-13 passed            rc=0
+27 passed            rc=0
 
-# positive control: same test file against nats_sse.py from origin/main, in a scratch copy
-FAILED test_generator_forwards_per_surface_and_bare_renders_once_each
-  >  assert "a2ui.render.v1.>" in subscribed
-1 failed, 1 passed   rc=1
+# positive controls, run in scratch copies (worktree untouched)
+# first-revision test file (13 tests) against nats_sse.py from origin/main
+12 failed, 1 passed  rc=1
+#   the generator test fails at the subscribed-list membership assertion:
+#   assert 'a2ui.render.v1.>' in ['a2ui.render.v1', 'geometry.cgp.v1', ...]
+# current test file (27 tests) against origin/main
+26 failed, 1 passed  rc=1
+# current test file against the first revision of this fix (ae257ba)
+9 failed, 18 passed  rc=1
+#   the de-duplication, captured-list and three cleanup tests fail on behaviour;
+#   the empty-subject matcher case fails because ae257ba matched "";
+#   the closed-stream and keepalive tests fail on the missing
+#   KEEPALIVE_SECONDS name, which did not exist yet
 ```
+
+An earlier revision of this handoff reported the first control as "1 failed, 1 passed". That figure came from a run filtered to two tests, not the whole file.
 
 **Open PR overlap:** #3244 also edits `nats_sse.py` (a `redact_url` import and the connect log line). The hunks do not overlap; whichever lands second should still rebase cleanly.
 
