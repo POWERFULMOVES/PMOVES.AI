@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import logging
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, Callable, Dict
@@ -373,6 +374,126 @@ def test_config_environment_never_returns_nats_credentials(monkeypatch, load_ser
     assert "s3cr3t" not in response.text and "svc-user" not in response.text
     assert response.json()["nats_url"] == "nats://nats:4222"
     assert module.service_config.nats_url.startswith("nats://svc-user:")  # runtime keeps it
+
+
+# HTTP userinfo is a live credential too: httpx (_build_request_auth) and
+# requests (prepare_auth) turn it into Basic auth. Fake credentials only.
+_URL_FIELD_CASES = [
+    ("HIRAG_URL", "geometry_gateway_url", "https://svc-user:s3cr3t@gw.test:8086", "https://gw.test:8086"),
+    ("YT_URL", "youtube_ingest_url", "http://svc-user:s3cr3t@yt.test:8077", "http://yt.test:8077"),
+    ("RENDER_WEBHOOK_URL", "render_webhook_url", "https://svc-user:s3cr3t@render.test/hook", "https://render.test/hook"),
+    ("OPEN_NOTEBOOK_API_URL", "open_notebook_api_url", "https://svc-user:s3cr3t@nb.test/api", "https://nb.test/api"),
+    ("OPEN_NOTEBOOK_API_URL", "open_notebook_api_url", "svc-user:s3cr3t@nb.test:5055", "nb.test:5055"),
+]
+
+
+@pytest.mark.parametrize("env_var,field_name,raw,shown", _URL_FIELD_CASES)
+def test_config_environment_never_returns_http_url_credentials(
+    monkeypatch, load_service_module, env_var, field_name, raw, shown
+):
+    monkeypatch.setenv(env_var, raw)
+    module = load_service_module("agent_zero_main", "services/agent-zero/main.py")
+    monkeypatch.setattr(module, "service_config", module.load_service_config())
+    module = _prepare_agent_zero(module, monkeypatch)
+    monkeypatch.setattr(module.process_manager, "_process", None)
+
+    with TestClient(module.app) as client:
+        response = client.get("/config/environment")
+    assert response.status_code == 200
+    assert "s3cr3t" not in response.text and "svc-user" not in response.text
+    assert response.json()[field_name] == shown
+    assert getattr(module.service_config, field_name) == raw  # runtime keeps it
+
+
+_ARG_CASES = [
+    # The real compose values (docker-compose.yml, agents.yml, sidecars) are unchanged.
+    (["--port=80", "--host=0.0.0.0", "--dockerized=true"], ["--port=80", "--host=0.0.0.0", "--dockerized=true"]),
+    (["--dockerized=true"], ["--dockerized=true"]),
+    (["--port", "80"], ["--port", "80"]),
+    (["--development=true", "--cloudflare_tunnel=false", "--tunnel-api-port=55520"],
+     ["--development=true", "--cloudflare_tunnel=false", "--tunnel-api-port=55520"]),
+    # Unknown --k=v: value masked, name kept.
+    (["--api-key=s3cr3t"], ["--api-key=<redacted>"]),
+    (["--port=80", "--token=s3cr3t"], ["--port=80", "--token=<redacted>"]),
+    # Unsafe bare flag: the following token is masked, even if it looks like a flag.
+    (["--api-key", "s3cr3t"], ["--api-key", "<redacted>"]),
+    (["--api-key", "-s3cr3t", "--port=80"], ["--api-key", "<redacted>", "--port=80"]),
+    # Safe bare flag followed by a flag: that flag is judged on its own.
+    (["--port", "--token=s3cr3t"], ["--port", "--token=<redacted>"]),
+    # Stray positional.
+    (["s3cr3t"], ["<redacted>"]),
+    (["--dockerized=true", "s3cr3t"], ["--dockerized=true", "<redacted>"]),
+]
+
+
+@pytest.mark.parametrize("raw,shown", _ARG_CASES, ids=lambda v: " ".join(v))
+def test_healthz_command_masks_extra_arg_values(monkeypatch, load_service_module, raw, shown):
+    module = load_service_module("agent_zero_main", "services/agent-zero/main.py")
+    module = _prepare_agent_zero(module, monkeypatch)
+    monkeypatch.setattr(module.runtime_config, "extra_args", list(raw))
+    monkeypatch.setattr(module.process_manager, "_process", None)
+
+    with TestClient(module.app) as client:
+        response = client.get("/healthz")
+    body = response.json()
+    assert "s3cr3t" not in response.text
+    assert body["command"][2:] == shown
+    assert body["command"][:2] == module.runtime_config.command[:2]  # binary + entrypoint kept
+    assert module.runtime_config.command[2:] == raw  # the launch list is untouched
+
+
+_LAUNCH_ARGS = "--port=80 --api-key s3cr3t --token=s3cr3t --dockerized=true"
+
+
+def test_runtime_launch_gets_raw_args_but_log_is_masked(
+    monkeypatch, caplog, load_service_module
+):
+    """The subprocess must receive the real args; only the log line is masked."""
+    module = load_service_module("agent_zero_main", "services/agent-zero/main.py")
+    monkeypatch.setenv("AGENT_ZERO_EXTRA_ARGS", _LAUNCH_ARGS)
+    config = module.AgentZeroRuntimeConfig(entrypoint=str(Path(module.__file__)))
+    manager = module.AgentZeroProcessManager(config, client=SimpleNamespace())
+    launched: Dict[str, Any] = {}
+
+    async def _fake_exec(*argv, **kwargs):
+        launched["argv"] = list(argv)
+        return SimpleNamespace(returncode=None, pid=1)
+
+    async def _noop(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", _fake_exec)
+    monkeypatch.setattr(manager, "_watchdog", _noop)
+    monkeypatch.setattr(manager, "_wait_until_ready", _noop)
+
+    async def _run():
+        await manager.start()
+        if manager._watchdog_task is not None:
+            await manager._watchdog_task
+
+    with caplog.at_level(logging.INFO, logger=module.logger.name):
+        asyncio.run(_run())
+
+    assert launched["argv"][2:] == _LAUNCH_ARGS.split()
+    started = [r.getMessage() for r in caplog.records if "Starting Agent Zero runtime" in r.getMessage()]
+    assert len(started) == 1
+    assert "s3cr3t" not in started[0]
+    assert started[0].endswith(
+        "--port=80 --api-key <redacted> --token=<redacted> --dockerized=true"
+    )
+
+
+def test_notebook_config_log_redacts_url(monkeypatch, caplog, load_service_module):
+    module = load_service_module("agent_zero_main", "services/agent-zero/main.py")
+    monkeypatch.setenv("OPEN_NOTEBOOK_API_URL", "https://svc-user:s3cr3t@nb.test/api")
+    monkeypatch.setenv("OPEN_NOTEBOOK_API_TOKEN", "x")
+    monkeypatch.setattr(module, "service_config", module.load_service_config())
+
+    with caplog.at_level(logging.INFO, logger=module.logger.name):
+        module._warn_missing_notebook_config()
+
+    assert "s3cr3t" not in caplog.text and "svc-user" not in caplog.text
+    assert "Open Notebook integration configured: https://nb.test/api" in caplog.text
 
 
 def _prepare_events_publish(module, monkeypatch):

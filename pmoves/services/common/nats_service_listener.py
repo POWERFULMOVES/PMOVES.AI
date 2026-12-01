@@ -43,6 +43,7 @@ from typing import Any, Awaitable, Callable
 from nats.aio.client import Client as NATS
 from nats.aio.msg import Msg
 
+from .nats_client import redact_url
 from .service_registry import (
     ServiceAnnouncement,
     ServiceInfo,
@@ -123,7 +124,7 @@ class ServiceAnnouncementListener:
             # Connect to NATS
             self._nc = NATS()
             await self._nc.connect(self.nats_url)
-            logger.info(f"Connected to NATS at {self.nats_url}")
+            logger.info("Connected to NATS at %s", redact_url(self.nats_url))
 
             # Subscribe to service announcements
             self._sub = await self._nc.subscribe(

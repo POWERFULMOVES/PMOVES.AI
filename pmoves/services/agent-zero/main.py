@@ -77,6 +77,53 @@ except ImportError:
 _A2A_ENABLED = os.environ.get("A2A_ENABLED", "true").lower() in ("true", "1", "yes", "on")
 
 
+# Runtime flags whose values are safe to display. These are the flags upstream
+# Agent Zero's argparse defines (helpers/runtime.py: --port, --host,
+# --cloudflare_tunnel, --development) plus the ones it reads via get_arg
+# (dockerized, tunnel_api_port). Upstream also accepts ANY other `--key=value`
+# into its args dict, so a denylist of "secret-looking" names cannot be
+# complete; everything not listed here has its value masked.
+_SAFE_RUNTIME_FLAGS = frozenset(
+    {"port", "host", "dockerized", "development", "cloudflare_tunnel", "tunnel_api_port"}
+)
+_REDACTED_ARG = "<redacted>"
+
+
+def _flag_name(token: str) -> str:
+    return token.split("=", 1)[0].lstrip("-").replace("-", "_").lower()
+
+
+def redact_runtime_args(args: Iterable[str]) -> List[str]:
+    """Return *args* safe to log or return from an unauthenticated endpoint.
+
+    Fail-closed: ``--safe=v`` is kept, ``--other=v`` becomes
+    ``--other=<redacted>``, the token after a bare unsafe flag is masked even
+    if it starts with ``-``, the token after a bare safe flag is kept unless it
+    is itself a flag, and any stray positional is masked. Display only -- the
+    subprocess is always launched with the raw list.
+    """
+    out: List[str] = []
+    pending: Optional[bool] = None  # None: previous token was not a bare flag
+    for token in args:
+        if pending is False:
+            out.append(_REDACTED_ARG)
+            pending = None
+            continue
+        if token.startswith("-") and len(token) > 1:
+            safe = _flag_name(token) in _SAFE_RUNTIME_FLAGS
+            if "=" in token:
+                name = token.split("=", 1)[0]
+                out.append(token if safe else f"{name}={_REDACTED_ARG}")
+                pending = None
+            else:
+                out.append(token)
+                pending = safe
+            continue
+        out.append(token if pending else _REDACTED_ARG)
+        pending = None
+    return out
+
+
 @dataclass
 class AgentZeroRuntimeConfig:
     """Configuration container for the Agent Zero runtime wrapper."""
@@ -180,6 +227,15 @@ class AgentZeroRuntimeConfig:
     @property
     def command(self) -> List[str]:
         return [self.python_executable, str(self.resolved_entrypoint), *self.extra_args]
+
+    @property
+    def display_command(self) -> List[str]:
+        """``command`` with extra-arg values masked; never pass this to exec."""
+        return [
+            self.python_executable,
+            str(self.resolved_entrypoint),
+            *redact_runtime_args(self.extra_args),
+        ]
 
     @property
     def runtime_env(self) -> Dict[str, str]:
@@ -463,6 +519,10 @@ class AgentZeroProcessManager:
         return self._config.command
 
     @property
+    def display_command(self) -> List[str]:
+        return self._config.display_command
+
+    @property
     def is_running(self) -> bool:
         return self._process is not None and self._process.returncode is None
 
@@ -479,7 +539,9 @@ class AgentZeroProcessManager:
                 raise FileNotFoundError(
                     f"Agent Zero entrypoint not found at {entrypoint}"
                 )
-            logger.info("Starting Agent Zero runtime: %s", " ".join(self.command))
+            logger.info(
+                "Starting Agent Zero runtime: %s", " ".join(self.display_command)
+            )
             stdout = (
                 asyncio.subprocess.PIPE
                 if self._config.capture_subprocess_output
@@ -831,7 +893,7 @@ def _warn_missing_notebook_config() -> None:
             "Set OPEN_NOTEBOOK_API_TOKEN to enable notebook integration."
         )
     elif nb_url and nb_token:
-        logger.info("Open Notebook integration configured: %s", nb_url)
+        logger.info("Open Notebook integration configured: %s", redact_url(nb_url))
 
 
 @app.get("/healthz")
@@ -840,7 +902,8 @@ async def healthz() -> Dict[str, Any]:
     status = "ok" if running else "stopped"
     detail: Dict[str, Any] = {
         "status": status,
-        "command": process_manager.command,
+        # Unauthenticated: extra-arg values are masked (the launch uses the raw list).
+        "command": process_manager.display_command,
         "pid": getattr(process_manager._process, "pid", None),
         "last_returncode": process_manager.last_returncode,
     }
@@ -881,11 +944,24 @@ async def metrics() -> Response:
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
+_CONFIG_URL_FIELDS = (
+    "nats_url",
+    "geometry_gateway_url",
+    "youtube_ingest_url",
+    "render_webhook_url",
+    "open_notebook_api_url",
+)
+
+
 @app.get("/config/environment", response_model=AgentZeroServiceConfig)
 def get_environment_endpoint() -> AgentZeroServiceConfig:
-    # Unauthenticated like /healthz: return a copy with NATS userinfo stripped.
+    # Unauthenticated like /healthz: return a copy with userinfo stripped from
+    # every URL. NATS userinfo is a NATS credential; HTTP userinfo is one too
+    # (httpx/requests turn it into Basic auth). The runtime keeps the raw values.
     config = get_service_config()
-    return config.model_copy(update={"nats_url": redact_url(config.nats_url)})
+    return config.model_copy(
+        update={name: redact_url(getattr(config, name)) for name in _CONFIG_URL_FIELDS}
+    )
 
 
 @app.get("/mcp/commands")
