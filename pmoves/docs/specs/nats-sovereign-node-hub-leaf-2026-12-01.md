@@ -4,7 +4,7 @@
 **Lane:** `design/nats-sovereign-hub-leaf-2026-11-30` (5090-CLAUDE, claimed in the register at `8910fdc5d73`).
 **Builds on:** [`nats-accounts-leaf-topology-v0-spec-2026-08-07.md`](nats-accounts-leaf-topology-v0-spec-2026-08-07.md) (accounts, creds, EDGE/CLOUD leaves) and
 [`NATS_LEAF_TOPOLOGY_ROLLOUT_RUNBOOK.md`](../operations/NATS_LEAF_TOPOLOGY_ROLLOUT_RUNBOOK.md) (phases, gotchas).
-**Changes in this lane:** `pmoves/config/nats/pmoves-nats.conf`, `pmoves/scripts/nats/init_streams.sh`, `pmoves/scripts/nats/validate_streams.py`, this file.
+**Changes in this lane:** `pmoves/config/nats/pmoves-nats.conf`, `pmoves/scripts/nats/init_streams.sh`, `pmoves/scripts/nats/validate_streams.py`, `pmoves/env.shared.example`, this file.
 Compose, Dockerfile, secrets manifest and `topics.json` edits are **proposed below, not applied** (protected paths).
 
 Node names only in this document. Peer URLs are runtime values rendered by the secrets-funnel; no address, IP or tailnet hostname belongs in the tree.
@@ -175,6 +175,51 @@ This is a protected path: it needs an operator Known Road. The same `nats-hub` b
 
 `NATS_CORE_ACCOUNT_PUBKEY` already arrives through `env.shared` (`pmoves/env.shared.example:68`). The other `NATS_*_ACCOUNT_*` example keys stay harmless but are no longer read by the conf.
 
+**Until this delta lands, no non-rank-0 node can authenticate a peer link.** The conf's remote reads `/etc/nats/creds/core-peer.creds`, and nothing mounts that path today. A node with a non-empty `PMOVES_NATS_PEER_URLS` will dial and fail auth. A rank-0 node logs one non-fatal error (§4).
+
+**The same delta must also correct stale trust-source comments.** They describe the env-rendered trust block that §6.1 removed, and they claim a verification the committed file could not have passed:
+
+```diff
+ # pmoves/docker-compose.core.yml:119-123  AND  pmoves/docker-compose.yml:3525-3529 (identical text)
+-  # lab-verified template — pmoves/config/nats/pmoves-nats.conf, VERIFIED
+-  # 2026-08-15 on z890 with leaf attach + account isolation proven — is mounted
+-  # OVER the baked conf. Its ${NATS_*} placeholders expand from container env
+-  # (env_file via the tier anchor; funnel renders them into env.shared per §8 —
+-  # nats-server expands $VAR itself, no ${VAR:-default} supported).
++  # template — pmoves/config/nats/pmoves-nats.conf — is mounted OVER the baked
++  # conf. Its bare $VAR placeholders (server name, JetStream domain, peer URL
++  # list, CORE pubkey) expand from container env. ${VAR} does NOT load (measured
++  # 2026-12-01). Trust (operator, SYS, preloaded account JWTs) comes from
++  # `include ./resolver_preload.conf`, the nats_resolver_preload secret below.
++  # Booted in a throwaway 3-node lab 2026-12-01; never run on a live node.
+
+ # pmoves/docker-compose.core.yml:1728-1731
+-    # Satisfies the fork entrypoint's fail-fast (trust-material-present check).
+-    # PUBLIC nsc-minted account JWTs, funnel-rendered — shape: fork
+-    # pmoves/examples/resolver_preload.conf.example. The template renders the
+-    # same JWTs from env, so this file is the redundancy gate, not the source.
++    # THE trust source: the conf includes this file. Real
++    # `nsc generate config --mem-resolver` output (operator + system_account +
++    # MEMORY resolver + preload). NOT the fork's resolver_preload.conf.example
++    # shape, which lacks the required `operator:`. Also satisfies the fork
++    # entrypoint's trust-material-present check.
+
+ # pmoves/docker-compose.base.yml:570-572 (block starts at :567)
+-  #   material; shape: fork pmoves/examples/resolver_preload.conf.example.
+-  #   Satisfies the fork entrypoint's fail-fast gate; the mounted template
+-  #   renders the same JWTs from env — this file is the redundancy, not source.
++  #   material. Must be real nsc output (it carries `operator:`), not the fork
++  #   example's shape. pmoves-nats.conf `include`s it: this file IS the source.
+```
+
+**Reconciling the "VERIFIED 2026-08-15" claims.** `pmoves/config/nats/edge-nano-1-leaf.conf:10-11` says its remote attached "to a hub built from pmoves-nats.conf". Line 29 of that file, and `pmoves/config/nats/elder-melchor-leaf.conf:17`, name the hub as running `pmoves-nats.conf`.
+
+- The conf has only ever existed in git in the `${VAR}` form. It was first committed on 2026-08-18 in #2576, three days after that lab.
+- That form does not load from env on 2.11.8 (§8 L1), and its env-keyed preload cannot boot (§8 L2).
+- So the August hub must have run text-rendered, or otherwise different, text. The trail does not record which.
+
+The leaf-side findings stand, because they were observed on the leaf: the port, creds binding and account isolation. Read "built from pmoves-nats.conf" as "built from a rendered copy of an uncommitted draft". These leaf confs are not protected paths, so a follow-up can add that note in place.
+
 ### 6.3 Proposed fork entrypoint delta, NOT applied
 
 This goes in `PMOVES-nats-server`, `pmoves/entrypoint.sh`. It is the guard compose cannot be.
@@ -185,7 +230,13 @@ for v in NATS_SERVER_NAME NATS_JS_DOMAIN PMOVES_NATS_PEER_URLS; do
   [ -n "$val" ] || { echo "FATAL: $v is empty (rank-0 node: PMOVES_NATS_PEER_URLS='[]')" >&2; exit 1; }
 done
 case "$NATS_JS_DOMAIN" in pmoves-) echo "FATAL: PMOVES_NODE unset (domain '$NATS_JS_DOMAIN')" >&2; exit 1;; esac
+# O2 enforcement (§11): peer links stay off until the peer-link account is decided.
+if [ "$PMOVES_NATS_PEER_URLS" != "[]" ] && [ "${PMOVES_NATS_PEER_LINKS_APPROVED:-0}" != "1" ]; then
+  echo "FATAL: peer links not approved (O2); set PMOVES_NATS_PEER_URLS='[]' or approve" >&2; exit 1
+fi
 ```
+
+`pmoves/env.shared.example` (not a protected path; `roads.py check` reports "nothing in patterns.yaml covers this path") now carries `NATS_JS_DOMAIN` and `PMOVES_NATS_PEER_URLS` with the note "never blank; rank 0 uses []".
 
 The fork's `resolver_preload.conf.example` also lacks `operator:`. Real `nsc generate config --mem-resolver` output (nsc 2.8.7) includes it, so the funnel must ship nsc output, not that example's shape.
 
@@ -252,10 +303,25 @@ Repo checks: `bash -n` and `sh -n` on `init_streams.sh` both rc 0. `pytest pmove
 | S4: EDGE (Jetson) and CLOUD (KVM) leaves dial ring lists | Phase 4 / Phase 5 | Jetson override fix §9 |
 | S5: archive-node CHIT mirrors | new | O4 |
 
+**S1 ordering: §6.3 must land BEFORE or WITH §6.2, never after.** The compose delta turns a missing variable from fail-closed into fail-open:
+
+- **Peer URLs.** Today an unset `PMOVES_NATS_PEER_URLS` makes nats-server refuse to load the conf ("variable reference ... can not be found"). That is fail-closed. The proposed `PMOVES_NATS_PEER_URLS=${PMOVES_NATS_PEER_URLS:-}` always defines it, so an unset value becomes an **empty string**. An empty string parses as `:7422` and dials an empty host forever (§4 value table).
+- **Server name and domain.** `pmoves-${PMOVES_NODE:-}` likewise yields `pmoves-` when `PMOVES_NODE` is unset. That makes `pmoves-nats-hub-` as the server name and `pmoves-` as the JetStream domain on every such node, which is the domain collision §3 exists to prevent.
+- **`environment:` beats `env_file`.** A compose call that does not pass make's `--env-file` interpolates these lines from the caller's shell. If the shell lacks the variables, the empty values **shadow** the funnel-rendered ones in `env.shared`. The fix does not come back on its own.
+
+Only the fork entrypoint's guard (§6.3) turns both cases back into a hard stop: an empty value, or a domain equal to `pmoves-`. Ship the fork image carrying §6.3 first, or in the same window. Never ship the compose lines alone.
+
 ## 11. Open items for the operator
 
 - **O1. Ranks: which peers first, and in what order?** §4 proposes z890, 5090, 4090, spark, b850. Should a KVM join the CORE ring? That would change the CLOUD trust zone in v0 §2.
 - **O2. Peer-link account.** Recommended is (A), a `MESH` account carrying only `chit.>`/`claw.>`. The alternative is (B), CORE plus a denylist (§7). Links must not come up before this is decided.
+
+**That gate is procedural only today.** The conf dials as soon as `PMOVES_NATS_PEER_URLS` is non-empty and `core-peer.creds` is mounted, and nothing checks whether O2 was decided.
+
+**Proposed enforcing control: do not mint `core-peer.creds` until O2 is decided.** No peer creds means no authenticated link, so the creds are the switch. Concretely:
+
+- The secrets manifest entry in §6.4 lands only with the O2 decision.
+- The fork entrypoint (§6.3) adds one check. If `PMOVES_NATS_PEER_URLS` is anything other than `[]` and `PMOVES_NATS_PEER_LINKS_APPROVED` is not `1`, it exits with `FATAL: peer links not approved (O2)`. The funnel sets that variable only after the decision.
 - **O3. Peer creds.** Choose between one `core-peer` CORE user per node or one shared user. Either way, distribution goes through **secrets-funnel only**: `CHIT_VAULT` file secret, never env, never chat.
 - **O4. Archive nodes** for the CHIT mirrors, and how many.
 - **O5. `Nats-Msg-Id` = CHIT signature** on publishers, for native dedupe. This is a contract change.
