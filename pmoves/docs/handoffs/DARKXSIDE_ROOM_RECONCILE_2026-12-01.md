@@ -84,8 +84,8 @@ Containers: `pmoves-openroom` up 3 days; `pmoves-p7` and `pmoves-p7-room-orchest
 2. **Every manifest route is unserved.** `/darkxside/mind`, `/hyperdimensions/app` and `/notebook/darkxside` all 404 on the OpenRoom origin. Nothing maps them to `pmoves-ui`, hi-rag-gateway-v2 or Open Notebook.
 3. **OpenRoom cards are stubs until `OPENROOM_ROOM_IFRAMES` is set.** The map is a build-time arg, so any served URL also needs an `openroom` rebuild. It is empty today.
 4. **Catalog stage is inferred, not P7-written.** `stage_source` says "inferred"; the manifest carries no `meta.chit.card_id`, so P7 cannot transition rehearsal to live, and interactive stubs are gated on live.
-5. **Showtime subject mismatch.** Exact-subject subscription dropped every per-surface render. Fixed here (§ 6): per-surface renders are now **wire-visible** on `/sse/events` as SSE event name `a2ui.render.v1.<surfaceId>`, with the bridge envelope as data, including `data.surface_id`. Showtime still has no launch road, so the fix is unit-proven, not live-proven.
-6. **Per-surface renders are wire-visible but not consumer-visible.** `EventSource` delivers a named event only to a listener registered for that exact name. No in-tree consumer listens for any `a2ui.render.v1*` name: `pmoves/design/showtime-live.js:10` listens only for `showtime.all_green.v1`, and its copies under `pmoves/ui/lib/persona/` and `website/persona/` do the same. `/sse/events` (`pmoves/services/showtime-api/app.py:268`) has no surface filter, so a consumer would receive every surface. That includes private surfaces such as darkxsides on an unauthenticated endpoint. The exposure is mitigated, not closed, by the loopback default bind at `app.py:340`. Any option that relies on Showtime needs a listener per surface name, or a surface filter on the endpoint, plus an auth decision before the bind is widened.
+5. **Showtime subject mismatch.** Exact-subject subscription dropped every per-surface render. Fixed here (§ 6) behind an opt-in allowlist, `SHOWTIME_A2UI_SURFACES`. The default is empty, which subscribes exactly what main does, so nothing changes until the operator lists surfaces. A listed surface is subscribed by its exact subject, and `*` subscribes every surface. Allowlisted renders become **wire-visible** on `/sse/events` as SSE event name `a2ui.render.v1.<surfaceId>`, with the bridge envelope as data, including `data.surface_id`. Showtime still has no launch road, so the fix is unit-proven, not live-proven.
+6. **Per-surface renders are wire-visible but not consumer-visible.** `EventSource` delivers a named event only to a listener registered for that exact name. No in-tree consumer listens for any `a2ui.render.v1*` name: `pmoves/design/showtime-live.js:10` listens only for `showtime.all_green.v1`, and its copies under `pmoves/ui/lib/persona/` and `website/persona/` do the same. `/sse/events` (`pmoves/services/showtime-api/app.py:268`) is unauthenticated and has no per-client surface filter. Every client of a Showtime process therefore receives every surface that process allowlists. The allowlist bounds that at the subscription: with the empty default, no per-surface render is exposed at all. Never allowlist a private surface such as darkxsides, and never set `*`, on a Showtime reachable beyond loopback. The loopback default bind at `app.py:340` is the remaining mitigation. A consumer still needs a listener per surface name, and any wider bind needs an auth decision first.
 7. **Subject registry gap.** Neither `a2ui.render.v1` nor `a2ui.render.v1.>` appears in `pmoves/contracts/topics.json` or `.claude/context/nats-subjects.md`. The only registered render subject is `a2ui.render.completed.v1` (`topics.json:275`). Registration needs a contract Known Road; this handoff does not edit `topics.json`.
 8. **Submodule drift on `PMOVES-A2UI`.** The 5090 checkout is not at the pin (`57191a3` vs `c517a78`). Anything built locally from it is not what main describes.
 9. **The pub-gate canvas is Open Notebook, not A2UI.** Any option that moves the canvas to A2UI changes a policy surface. The publish gate and egress floor are written against the notebook app.
@@ -116,7 +116,8 @@ Drop OpenRoom for this room; the room is an A2UI surface fed over NATS and watch
 | Rewrite the manifest's panels/apps as A2UI surfaces, or retire the panel model for this room | Large manifest change; contradicts the operator's stated intent |
 | Move the publish-gate canvas off Open Notebook | Policy surface change (§ 3 item 9) |
 | Give Showtime a compose service and make target | New compose service (Known Road) |
-| Add a Showtime consumer that listens per surface name, and a surface filter + auth on `/sse/events` (§ 3 item 6) | New consumer code; auth decision before any non-loopback bind |
+| Set `SHOWTIME_A2UI_SURFACES` to the room's surface ids, never `*` for a private room, and add a Showtime consumer that listens per surface name (§ 3 items 5 and 6) | Env value + new consumer code |
+| Per-client surface scoping and auth on `/sse/events`, needed before any non-loopback bind | Auth decision + endpoint change; the allowlist is per-process, not per-client |
 | Register the render subjects | Contract Known Road |
 
 ### Option C — OpenRoom only
@@ -143,9 +144,18 @@ Keep the manifest as is; serve its three routes and fill `OPENROOM_ROOM_IFRAMES`
 
 ## 6. Code fix shipped on this branch
 
-`pmoves/services/showtime-api/nats_sse.py` now subscribes `a2ui.render.v1.>` in addition to the exact `a2ui.render.v1`.
+`pmoves/services/showtime-api/nats_sse.py` can now forward per-surface renders, but only for surfaces the operator allowlists in `SHOWTIME_A2UI_SURFACES`. Least privilege is enforced at the NATS subscription, not by a filter after delivery:
 
-- Under NATS rules `>` needs at least one more token, so the two patterns are disjoint and no message reaches both.
+| `SHOWTIME_A2UI_SURFACES` | Subscribes | Effect |
+|---|---|---|
+| unset or empty (default) | the exact `a2ui.render.v1` only | Identical to main today. No per-surface render reaches Showtime |
+| `darkxsides,studio` | `a2ui.render.v1.darkxsides`, `a2ui.render.v1.studio` | Only those surfaces. The broker never delivers any other surface |
+| `*` | `a2ui.render.v1.>` | Every surface. Logged as a warning, because `/sse/events` is unauthenticated |
+
+- The active mode is logged once at startup as `off`, `allowlist(n)` or `all`, with subject names only and never payloads.
+- An entry that is not a single subject token, one containing `.`, `*`, `>` or whitespace, is skipped. A typo therefore can never widen the subscription.
+- This answers the GitHub Advanced Security finding on PR #3547. That finding proposed dropping the wildcard outright, which would also drop the reason for the fix.
+- Under NATS rules `>` needs at least one more token, so the bare subject and any per-surface subject are disjoint and no message reaches both.
 - For any overlap in `SSE_SUBJECTS`, a subscription forwards a message only if its pattern is the first entry that matches the subject. NATS hands a client one copy per matching subscription. Given a list with no repeated entries, that is exactly one SSE event per message. A repeated entry would double-forward, so the generator subscribes to the list de-duplicated in order, which makes the guarantee unconditional. The check is per-subscription, not content-based, so identical repeated messages are not collapsed.
 - The subscribed list is captured once per stream. The owner check uses that captured list, so a later change to the module list cannot make every copy defer to a pattern no subscription holds and drop silently.
 - Subscribing and the first yield now sit inside the `try`/`finally`. A partial subscribe failure, a cancellation mid-subscribe, or a client that disconnects at the first frame still unsubscribes and drains the connection.
@@ -154,9 +164,16 @@ Keep the manifest as is; serve its three routes and fill `OPENROOM_ROOM_IFRAMES`
 
 ```
 $ cd pmoves/services/showtime-api && python -m pytest test_nats_sse.py -q -o addopts=
-27 passed            rc=0
+46 passed            rc=0
 
 # positive controls, run in scratch copies (worktree untouched)
+# current test file against 98e6579 (wildcard always on), with only the env
+# constant name added to the scratch copy so the fixture can run
+FAILED test_default_sse_subjects_are_exactly_main
+FAILED test_empty_allowlist_subscribes_no_per_surface_subject
+FAILED test_two_ids_subscribe_two_exact_subjects_and_drop_a_third_surface
+#   (the "*" mode test passes there, as it should)
+# earlier controls, recorded at 98e6579 with the 27-test file:
 # first-revision test file (13 tests) against nats_sse.py from origin/main
 12 failed, 1 passed  rc=1
 #   the generator test fails at the subscribed-list membership assertion:
@@ -182,7 +199,7 @@ An earlier revision of this handoff reported the first control as "1 failed, 1 p
 1. Submodules at the pin: `git submodule status PMOVES-OpenRoom PMOVES-A2UI`. Expect no `+` prefix. `PMOVES-A2UI` shows a moved head today. Inventory its untracked dirs before resetting it.
 2. Manifests reachable: `curl -s -o /dev/null -w '%{http_code}' http://localhost:5173/api/rooms/darkxsides.room.json` returns `200`.
 3. Routes: the three manifest routes return 404 today; each option above says which must turn 200.
-4. Showtime fix: run the unit test above. A live proof needs Showtime running (`python app.py`) and a publish on `a2ui.render.v1.<surface>`. The `A2UI` stream persists `a2ui.>`, so do that only with a throwaway surface id or in a sandbox (`make -C pmoves sandbox-preflight`). It was **not** done here.
+4. Showtime fix: run the unit test above. A live proof needs Showtime running (`python app.py`) with `SHOWTIME_A2UI_SURFACES` naming a throwaway surface id, and a publish on `a2ui.render.v1.<that id>`. The `A2UI` stream persists `a2ui.>`, so do that only with a throwaway surface id or in a sandbox (`make -C pmoves sandbox-preflight`). It was **not** done here.
 5. P7 session: the 09-05 handoff records `POST /api/p7/rooms/<id>/session` as 200 through the OpenRoom origin. Not re-probed here, because it is a write.
 
 ### 4090
