@@ -224,7 +224,10 @@ def main():
     try:
         os.environ["PATH"] = str(shim_dir) + os.pathsep + old_path
         pristine._TRUSTED_GH_POSIX = (str(_TMP / "no-system-gh" / "gh"),)
-        got = seam()
+        # Windows searches %ProgramFiles%\GitHub CLI\gh.exe instead of the POSIX
+        # list; point it at a directory that does not exist, so the real gh is
+        # neither trusted nor run and the shim is the only gh on offer.
+        got = seam(ProgramFiles=str(_TMP / "no-system-gh"))
     finally:
         os.environ["PATH"] = old_path
         pristine._TRUSTED_GH_POSIX = old_trusted
