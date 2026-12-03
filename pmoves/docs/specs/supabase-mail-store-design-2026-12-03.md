@@ -2,7 +2,7 @@
 
 **Status:** DRAFT. Options only, no decision. Author 5090-CLAUDE. Date 2026-12-03.
 Lane `feat/titanmail-mcp` (draft PR #3403). Table plan course 3, operator approval 2026-11-30 as recorded in the register claim (commit `a7a283cb0da`).
-Changelog: 2026-12-03 rev 2: code-review findings applied (grants, empty-ID key, pass-1 group semantics, KVM2 citation, phrasing, citations); 3G ingress options added after the operator pointed at PMOVES-a0-plugins.
+Changelog: 2026-12-03 rev 2: code-review findings applied (grants, empty-ID key, pass-1 group semantics, KVM2 citation, phrasing, citations); 3G ingress options added after the operator pointed at PMOVES-a0-plugins. rev 3: re-review nits (sync PR #12 merge date, 'memory' kept in the transport CHECK for CI/eval, config values vs transport names).
 
 Operator brief, verbatim: "a0 DARKXSIDE has prs for email that we can look to fold in w supabase".
 
@@ -10,7 +10,7 @@ Code citations below are against `origin/feat/titanmail-mcp` under `pmoves/servi
 
 ## 1. What exists today
 
-- **TitanMail is stateless.** There is no Supabase, sqlite, or other persistence code. Transports are `mailpit` (dev), `composio-gmail` and `composio-outlook` (not run live), and an in-memory transport for CI (service `README.md`, "Transports").
+- **TitanMail is stateless.** There is no Supabase, sqlite, or other persistence code. Transports are `mailpit` (dev), `composio-gmail` and `composio-outlook` (config values; the store keys on the transport name, section 2) (not run live), and an in-memory transport for CI (service `README.md`, "Transports").
 - **Nothing in the tree writes mail to Supabase.** A `git grep` on this branch across `pmoves/supabase`, `pmoves/services` and `pmoves/tools` for mail table names (`mail_messages`, `email_messages`, `mailbox`) and for insert, upsert or REST calls naming mail matched only TitanMail's own mailpit client and its test.
 - **The email organizer is spec only.** `pmoves/skills/pmoves-email-organizer/SKILL.md` (v0.1.0) describes Himalaya/imaplib triage into buckets (legal, finance, operations, marketing, spam, needs-review). The `pmoves/tools/email_organizer.py` it names does not exist.
 - **The "A0 DARKXSIDE email PRs" are upstream plugin PRs, not PRs in this repo.** Rev 1 found no email-titled PR here and listed three weak leads: #3535 (an agent-inbox row in the NATS accounts spec), `origin/feat/agent-inbox-road` (agent messaging, not mail), and the `PMOVES-a0-plugins` submodule. The operator then pointed at the submodule; section 3G records what is there.
@@ -28,7 +28,8 @@ Fields a durable store must keep, per `models.py:64-80`, `dedup.py`, and `thread
 CREATE TABLE IF NOT EXISTS pmoves_core.mail_messages (
     id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     transport            TEXT NOT NULL
-                         CHECK (transport IN ('mailpit','composio:gmail','composio:outlook')),
+                         CHECK (transport IN ('mailpit','composio:gmail','composio:outlook','memory')),
+                                               -- 'memory': CI/eval only (memory.py:11)
                                                -- the transport's own `name` (composio.py:120);
                                                -- config aliases gmail/outlook canonicalized
     transport_message_id TEXT NOT NULL,            -- EmailMessage.id (mailpit ID, Gmail id, Graph id)
@@ -152,7 +153,7 @@ Hardening covers existing tables only; new tables inherit the 20250104 default g
 
 ### 3G. Ingress: TitanMail MCP vs the Agent Zero email plugins
 
-The operator pointed at the submodule, verbatim: "the a0 email prs are in PMOVES-a0-plugins, check there". `PMOVES-a0-plugins` is a fork of agent0ai/a0-plugins and is a marketplace index: each `plugins/<name>/index.yaml` points at an external source repo, and no plugin code is vendored. None of the fork's own PRs (#1 to #16) is email-titled. The email entries came from upstream PRs #438 `email_companion` (merged 2026-08-08), #238 `agentmail` (merged 2026-07-28; #221 was its closed first attempt) and #74 Google Suite including Gmail (merged 2026-03-20). They reached the fork through sync PRs #12 (2026-08-28) and #15 (2026-09-25). All three are mail clients and none stores mail, so a Supabase store would sit behind any of them as it would behind TitanMail. Source: 5090-CLAUDE read-only measurement 2026-12-03 (GitHub API, local submodule); nothing was installed or run.
+The operator pointed at the submodule, verbatim: "the a0 email prs are in PMOVES-a0-plugins, check there". `PMOVES-a0-plugins` is a fork of agent0ai/a0-plugins and is a marketplace index: each `plugins/<name>/index.yaml` points at an external source repo, and no plugin code is vendored. None of the fork's own PRs (#1 to #16) is email-titled. The email entries came from upstream PRs #438 `email_companion` (merged 2026-08-08), #238 `agentmail` (merged 2026-07-28; #221 was its closed first attempt) and #74 Google Suite including Gmail (merged 2026-03-20). They reached the fork through sync PRs #12 (upstream snapshot 2026-08-28, merged 2026-08-30) and #15 (2026-09-25). All three are mail clients and none stores mail, so a Supabase store would sit behind any of them as it would behind TitanMail. Source: 5090-CLAUDE read-only measurement 2026-12-03 (GitHub API, local submodule); nothing was installed or run.
 
 | Option | What it is | Stores mail? | Pros | Cons | Needs measuring |
 |---|---|---|---|---|---|
