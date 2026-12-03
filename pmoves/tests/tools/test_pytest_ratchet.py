@@ -727,3 +727,576 @@ def test_internal_error_detail_is_the_last_output_line_capped(monkeypatch, tmp_p
     assert len(f["detail"]) == 160
     assert pytest_ratchet._internal_error_finding(Path("abort.py"), "")["detail"] \
         == "pytest exited 3 (INTERNALERROR)"
+
+
+# ── a partial report is not a complete one (residual gap after #3517) ───────
+#
+# #3517 stopped trusting the report of an exit-3 (INTERNALERROR) session. Exit 3
+# is not the only early stop that leaves a report on disk: `pytest.exit()` mid-
+# session returns whatever code it is given (0 included), and a KeyboardInterrupt
+# returns 2. Both write a JUnit report holding only what ran before the stop.
+# Measured locally with pytest 9 on the exact flags run_pytest() passes:
+#   pytest.exit("stop", returncode=0) in the 2nd of 3 tests -> rc 0, "1 passed",
+#       then "!!!!! _pytest.outcomes.Exit: stop !!!!!" as the last line
+#   raise KeyboardInterrupt -> rc 2, "!!!!! KeyboardInterrupt !!!!!"
+#   module-level pytest.exit() -> rc 1, "ERROR test_x.py - _pytest.outcomes.Exit"
+#       (a collection error; the rest of the session runs; NOT an abort)
+
+EXIT_BANNER = "!!!!!!!!!!!!!!!!!!!! _pytest.outcomes.Exit: stop here !!!!!!!!!!!!!!!!!!!!"
+KBD_BANNER = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! KeyboardInterrupt !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+
+
+def _report(tmp_path, name="r.xml"):
+    p = tmp_path / name
+    p.write_text("<testsuites/>", encoding="utf-8")
+    return p
+
+
+def test_complete_report_needs_an_allowed_exit_code(tmp_path):
+    junit = _report(tmp_path)
+    for rc in (0, 1, 5):
+        assert pytest_ratchet.report_is_complete(junit, rc, "1 passed in 0.1s")
+    for rc in (2, 3, 4, -1, 7, -11):
+        assert not pytest_ratchet.report_is_complete(junit, rc, "")
+
+
+def test_complete_report_needs_a_report_on_disk(tmp_path):
+    assert not pytest_ratchet.report_is_complete(tmp_path / "missing.xml", 0, "")
+
+
+def test_an_abort_banner_makes_exit_0_untrusted(tmp_path):
+    """pytest.exit(returncode=0) mid-session: exit 0, a report, and a banner."""
+    junit = _report(tmp_path)
+    out = ".\n1 passed in 0.19s\n" + EXIT_BANNER + "\n"
+    assert not pytest_ratchet.report_is_complete(junit, 0, out)
+    assert not pytest_ratchet.report_is_complete(junit, 1, out)
+    assert pytest_ratchet.session_aborted(junit, 0, out)
+
+
+def test_interrupt_and_internalerror_banners_are_aborts(tmp_path):
+    junit = _report(tmp_path)
+    for out in (KBD_BANNER,
+                "!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!",
+                "INTERNALERROR> Traceback (most recent call last):"):
+        assert not pytest_ratchet.report_is_complete(junit, 0, out), out
+        assert pytest_ratchet.session_aborted(junit, 1, out), out
+
+
+def test_banner_words_mid_line_are_not_a_banner(tmp_path):
+    """Line-anchored on purpose. A module-level pytest.exit() is reported as a
+    collection error of that module, and a test may be NAMED after an abort."""
+    junit = _report(tmp_path)
+    out = ("ERROR test_c.py - _pytest.outcomes.Exit: module level\n"
+           "FAILED test_x.py::test_KeyboardInterrupt_is_handled - assert 0\n"
+           "FAILED test_y.py::test_z - AssertionError: INTERNALERROR> in a message\n"
+           "1 failed, 1 error in 0.05s\n")
+    assert pytest_ratchet.report_is_complete(junit, 1, out)
+    assert not pytest_ratchet.session_aborted(junit, 1, out)
+
+
+def test_session_aborted_excludes_timeouts_and_usage_errors(tmp_path):
+    junit = _report(tmp_path)
+    assert not pytest_ratchet.session_aborted(junit, -1, "TIMEOUT")
+    assert not pytest_ratchet.session_aborted(tmp_path / "none.xml", 4, "usage")
+    assert pytest_ratchet.session_aborted(tmp_path / "none.xml", 2, "")
+    assert pytest_ratchet.session_aborted(tmp_path / "none.xml", 3, "")
+    # a report on disk under a code a completed session never gives
+    assert pytest_ratchet.session_aborted(junit, 7, "")
+    # a crash that wrote nothing is not an abort: it stays a dead unit
+    assert not pytest_ratchet.session_aborted(tmp_path / "none.xml", -11, "")
+
+
+class _ScriptedRun:
+    """run_pytest stand-in. `chunk` and `per_file` are (rc, output, writes_report)."""
+
+    def __init__(self, chunk, per_file=None, default=(0, "", True)):
+        self.chunk = chunk
+        self.per_file = dict(per_file or {})
+        self.default = default
+        self.calls = []
+
+    def __call__(self, files, junit, timeout=None):
+        self.calls.append([str(f) for f in files])
+        rc, out, writes = (self.chunk if len(files) > 1
+                           else self.per_file.get(str(files[0]), self.default))
+        if writes:
+            junit.write_text("<testsuites/>", encoding="utf-8")
+        return rc, out
+
+
+def test_chunk_stopped_by_pytest_exit_0_is_isolated(monkeypatch, tmp_path):
+    """The residual gap: rc 0 with a partial report used to be the whole chunk."""
+    exit_out = ".\n1 passed in 0.1s\n" + EXIT_BANNER
+    fake = _ScriptedRun(chunk=(0, exit_out, True),
+                        per_file={"stop.py": (0, exit_out, True)})
+    findings, dead = _run_fallback(monkeypatch, tmp_path, ["a.py", "stop.py", "c.py"], fake)
+    assert len(fake.calls) == 1 + 3            # chunk, then one per file
+    assert dead == []
+    errs = _internal_errors(findings)
+    assert [pytest_ratchet._key(f) for f in errs] == ["ERROR|stop.py|<internal-error>"]
+    assert "_pytest.outcomes.Exit" in errs[0]["detail"]   # the banner, not "1 passed"
+
+
+def test_chunk_stopped_by_pytest_exit_1_is_isolated(monkeypatch, tmp_path):
+    exit_out = "F\n1 failed in 0.1s\n" + EXIT_BANNER
+    fake = _ScriptedRun(chunk=(1, exit_out, True),
+                        per_file={"stop.py": (1, exit_out, True)})
+    findings, dead = _run_fallback(monkeypatch, tmp_path, ["a.py", "stop.py"], fake)
+    assert len(fake.calls) == 1 + 2
+    assert [f["where"] for f in _internal_errors(findings)] == ["stop.py"]
+
+
+def test_keyboard_interrupt_chunk_is_isolated(monkeypatch, tmp_path):
+    fake = _ScriptedRun(chunk=(2, KBD_BANNER, True),
+                        per_file={"kbd.py": (2, KBD_BANNER, True)})
+    finding = {"kind": "FAIL", "where": "x", "name": "y", "detail": ""}
+    findings, dead = _run_fallback(monkeypatch, tmp_path, ["a.py", "kbd.py"], fake,
+                                   parsed=[finding])
+    assert dead == []
+    assert [f["where"] for f in _internal_errors(findings)] == ["kbd.py"]
+    assert findings.count(finding) == 2        # a.py, and kbd.py's partial report
+
+
+def test_single_file_interrupt_is_a_finding_not_a_pass(monkeypatch, tmp_path):
+    fake = _ScriptedRun(chunk=None, per_file={"only.py": (2, KBD_BANNER, True)})
+    findings, dead = _run_fallback(monkeypatch, tmp_path, ["only.py"], fake)
+    assert dead == []
+    errs = _internal_errors(findings)
+    assert [pytest_ratchet._key(f) for f in errs] == ["ERROR|only.py|<internal-error>"]
+    assert "KeyboardInterrupt" in errs[0]["detail"]
+
+
+def test_single_file_interrupt_without_a_report_is_still_a_finding(monkeypatch, tmp_path):
+    fake = _ScriptedRun(chunk=None, per_file={"only.py": (2, "", False)})
+    findings, dead = _run_fallback(monkeypatch, tmp_path, ["only.py"], fake)
+    assert dead == []
+    assert _internal_errors(findings)[0]["detail"] == "pytest session aborted (exit 2)"
+
+
+def test_module_level_exit_is_trusted_as_a_collection_error(monkeypatch, tmp_path):
+    """Not an abort: the session ran, so the chunk is NOT re-run per file."""
+    out = ("F\nERROR test_c.py - _pytest.outcomes.Exit: module level\n"
+           "1 failed, 1 error in 0.05s\n")
+    fake = _ScriptedRun(chunk=(1, out, True))
+    findings, dead = _run_fallback(monkeypatch, tmp_path, ["a.py", "test_c.py"], fake)
+    assert len(fake.calls) == 1 and dead == []
+    assert _internal_errors(findings) == []
+
+
+def test_report_under_an_undefined_exit_code_is_not_trusted(monkeypatch, tmp_path):
+    fake = _ScriptedRun(chunk=(7, "", True), per_file={"odd.py": (7, "", True)})
+    findings, dead = _run_fallback(monkeypatch, tmp_path, ["a.py", "odd.py"], fake)
+    assert len(fake.calls) == 1 + 2
+    assert [f["where"] for f in _internal_errors(findings)] == ["odd.py"]
+
+
+def test_usage_error_with_a_report_stays_a_dead_group(monkeypatch, tmp_path):
+    """Exit 4 is the conftest/plugin failing for every file: not isolated."""
+    fake = _ScriptedRun(chunk=(4, "ERROR: usage", True))
+    findings, dead = _run_fallback(monkeypatch, tmp_path, ["a.py", "b.py"], fake)
+    assert dead == ["grp"] and findings == []
+    assert len(fake.calls) == 1
+
+
+def test_real_pytest_exit_0_leaves_a_report_that_is_not_trusted(tmp_path):
+    """Against a REAL pytest, with the flags run_pytest() passes: the banner the
+    regex keys on is what pytest actually prints, and the report really is on
+    disk with exit 0 -- the shape that used to be read as complete."""
+    test = tmp_path / "test_stops.py"
+    test.write_text(
+        "import pytest\n"
+        "def test_one():\n    pass\n"
+        "def test_two():\n    pytest.exit('stop here', returncode=0)\n"
+        "def test_three():\n    assert False\n", encoding="utf-8")
+    junit = tmp_path / "r.xml"
+    rc, out = pytest_ratchet.run_pytest([test], junit, timeout=120)
+    assert rc == 0 and junit.is_file(), out
+    assert not pytest_ratchet.report_is_complete(junit, rc, out), out
+    assert pytest_ratchet.session_aborted(junit, rc, out)
+
+
+def test_real_module_level_exit_is_a_trusted_collection_error(tmp_path):
+    (tmp_path / "test_mod_exit.py").write_text(
+        "import pytest\npytest.exit('module level', returncode=0)\n", encoding="utf-8")
+    (tmp_path / "test_fails.py").write_text(
+        "def test_f():\n    assert False\n", encoding="utf-8")
+    junit = tmp_path / "r.xml"
+    rc, out = pytest_ratchet.run_pytest(
+        [tmp_path / "test_mod_exit.py", tmp_path / "test_fails.py"], junit, timeout=120)
+    assert rc == 1, out
+    assert pytest_ratchet.report_is_complete(junit, rc, out), out
+
+
+# ── the stale check while a unit produced no report ─────────────────────────
+#
+# A unit with no report takes its baselined failures out of `live` without
+# fixing them. Reporting them STALE told the operator to delete real entries,
+# re-blinding the gate the moment the unit reported again. They are withheld
+# from the stale list instead -- printed in full, and still failing the gate.
+# NARROWED to the dead units' own files, because CI has a baselined hang on
+# every run (test_voice_relay_e2e.py, Merge Gate run 46310609839, "1 produced
+# no report"): a blanket skip would turn the stale check off for the whole repo.
+# Withholding is the fail-open direction, so an ambiguous key is STALE.
+
+import json  # noqa: E402
+import os  # noqa: E402
+
+HANG = "pmoves/tests/integration/test_voice_relay_e2e.py"
+GROUP = "pmoves/services/semantic-cache/tests"
+CACHE = f"{GROUP}/test_cache.py"
+CACHE_EXTRA = "pmoves/services/semantic-cache/tests_more/test_cache_extra.py"
+CACHE_EXTRA_SAME_DIR = f"{GROUP}/test_cache_extra.py"
+BRIDGE = "pmoves/tests/a2ui/test_bridge.py"
+PLANS = "pmoves/docs/PMOVES.AI PLANS/PMOVES/yt/test_integration.py"
+FILES = [Path(p) for p in (HANG, CACHE, CACHE_EXTRA, BRIDGE, PLANS)]
+
+K_HARNESS = f"ERROR|{HANG}|<pytest-harness>"
+K_GROUP_HARNESS = f"ERROR|{GROUP}|<pytest-harness>"
+K_HIDDEN = "ERROR|services.semantic-cache.tests.test_cache.TestCache|test_hit"
+K_SIBLING = "FAIL|services.semantic-cache.tests_more.test_cache_extra.T|test_x"
+K_FIXED = "FAIL|tests.a2ui.test_bridge|test_fixed_elsewhere"
+K_LIVE = pytest_ratchet._key(F_FAIL)
+
+
+def _gate(monkeypatch, capsys, findings, dead, baseline, argv=(), files=FILES,
+          groups=None):
+    """Drive main() with run_chunk_with_fallback stubbed. Like the real loop,
+    main() itself adds the `<pytest-harness>` finding for every dead label.
+
+    `groups` maps group label -> files; `dead` maps group label -> the dead
+    labels that group returns (a list means: all from the first group)."""
+    groups = groups or {"grp": list(files)}
+    if not isinstance(dead, dict):
+        dead = {next(iter(groups)): list(dead)}
+    first = next(iter(sorted(groups)))
+    monkeypatch.setattr(pytest_ratchet, "discover_test_files", lambda: list(files))
+    monkeypatch.setattr(pytest_ratchet, "group_files", lambda fs: dict(groups))
+    monkeypatch.setattr(
+        pytest_ratchet, "run_chunk_with_fallback",
+        lambda group, gfiles, tmp, i: (list(findings) if group == first else [],
+                                       list(dead.get(group, []))))
+    monkeypatch.setattr(pytest_ratchet, "load_baseline", lambda: set(baseline))
+    monkeypatch.setattr(sys, "argv", ["pytest_ratchet.py", *argv])
+    rc = pytest_ratchet.main()
+    captured = capsys.readouterr()
+    return rc, captured.out, captured.err
+
+
+# A group whose chunk [2] is dead as a whole (usage error / crash / every file
+# aborting): the dead unit is THOSE files, never the group directory.
+G_FILES = {
+    "pmoves [1]": [Path(BRIDGE), Path(HANG)],
+    "pmoves [2]": [Path(CACHE), Path(CACHE_EXTRA)],
+}
+G_ALL = [f for fs in G_FILES.values() for f in fs]
+
+
+def test_key_files_resolves_dotted_and_path_keys():
+    kf = pytest_ratchet.key_files
+    assert kf(K_HIDDEN, FILES) == [CACHE]                     # rootdir pmoves/
+    assert kf("FAIL|pmoves.tests.a2ui.test_bridge|t", FILES) == [BRIDGE]  # rootdir = repo
+    assert kf(f"ERROR|{CACHE}|<internal-error>", FILES) == [CACHE]        # path key
+    assert kf(K_GROUP_HARNESS, FILES) == [CACHE]              # directory path key
+    assert kf("ERROR|docs.PMOVES.AI PLANS.PMOVES.yt.test_integration|t", FILES) == [PLANS]
+    assert kf("FAIL|services.gone.tests.test_deleted|t", FILES) == []
+    assert kf(f"ERROR|{GROUP}/test_gone.py|<internal-error>", FILES) == []
+
+
+def test_sibling_module_with_a_shared_prefix_is_not_withheld():
+    """tests.test_cache vs tests.test_cache_extra: whole parts, never a prefix."""
+    stale, withheld = pytest_ratchet.split_stale({K_SIBLING}, [CACHE], FILES)
+    assert withheld == [] and stale == [K_SIBLING]
+    # and a dotted key for the dead file itself IS withheld
+    stale, withheld = pytest_ratchet.split_stale({K_HIDDEN}, [CACHE], FILES)
+    assert withheld == [K_HIDDEN] and stale == []
+
+
+def test_same_dir_sibling_file_with_a_shared_prefix_is_not_withheld_dotted():
+    """Dead unit .../tests/test_cache.py; stale key in .../tests/test_cache_extra."""
+    files = [*FILES, Path(CACHE_EXTRA_SAME_DIR)]
+    key = "FAIL|services.semantic-cache.tests.test_cache_extra.TestX|test_y"
+    assert pytest_ratchet.key_files(key, files) == [CACHE_EXTRA_SAME_DIR]
+    stale, withheld = pytest_ratchet.split_stale({key}, [CACHE], files)
+    assert withheld == [] and stale == [key]
+
+
+def test_same_dir_sibling_file_with_a_shared_prefix_is_not_withheld_path():
+    """Same, for a path-shaped key: `test_cache.py` is not a prefix of
+    `test_cache_extra.py` for matching purposes."""
+    files = [*FILES, Path(CACHE_EXTRA_SAME_DIR)]
+    key = f"ERROR|{CACHE_EXTRA_SAME_DIR}|<internal-error>"
+    stale, withheld = pytest_ratchet.split_stale({key}, [CACHE], files)
+    assert withheld == [] and stale == [key]
+    # control: the dead file's own path key IS withheld
+    own = f"ERROR|{CACHE}|<internal-error>"
+    assert pytest_ratchet.split_stale({own}, [CACHE], files) == ([], [own])
+
+
+def test_an_ambiguous_key_is_stale_not_withheld():
+    """`test_cache.T` could be the dead file OR a same-named file elsewhere.
+    Withholding is fail-open, so ambiguity resolves to STALE."""
+    twin = Path("pmoves/other/test_cache.py")
+    stale, withheld = pytest_ratchet.split_stale(
+        {"FAIL|test_cache.T|t"}, [CACHE], [*FILES, twin])
+    assert withheld == [] and stale == ["FAIL|test_cache.T|t"]
+
+
+def test_a_dotted_key_for_a_deleted_file_is_stale():
+    stale, withheld = pytest_ratchet.split_stale(
+        {"FAIL|services.semantic-cache.tests.test_gone|t"}, [CACHE], FILES)
+    assert stale and not withheld
+
+
+def test_a_path_key_for_a_deleted_file_inside_a_dead_directory_is_stale():
+    """The docstring's promise: a file that is gone is obsolete, dead dir or not."""
+    key = f"ERROR|{GROUP}/test_gone.py|<internal-error>"
+    stale, withheld = pytest_ratchet.split_stale({key}, [CACHE], FILES)
+    assert stale == [key] and withheld == []
+
+
+def test_dead_chunk_is_scoped_to_its_own_files_not_its_group(monkeypatch, capsys):
+    """`pmoves [2]` dead must not withhold a fixed key from `pmoves [1]`. The
+    harness key strips the chunk suffix (`ERROR|pmoves|<pytest-harness>`), and
+    scoping by that would make all of pmoves/ one dead unit."""
+    baseline = {K_LIVE, K_FIXED, K_HIDDEN, "ERROR|pmoves|<pytest-harness>"}
+    rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], {"pmoves [2]": ["pmoves [2]"]},
+                       baseline, argv=["--json"], files=G_ALL, groups=G_FILES)
+    payload = json.loads(out)
+    assert rc == 1
+    assert payload["stale_baseline"] == [K_FIXED]       # bridge is in chunk [1]
+    assert payload["stale_withheld"] == [K_HIDDEN]      # test_cache is in chunk [2]
+    assert payload["no_report_units"] == ["pmoves [2]"]
+
+
+def test_two_dead_chunks_are_listed_once_each_by_their_own_label(monkeypatch, capsys):
+    groups = {"pmoves [1]": [Path(BRIDGE)], "pmoves [2]": [Path(CACHE)]}
+    dead = {"pmoves [1]": ["pmoves [1]"], "pmoves [2]": ["pmoves [2]"]}
+    rc, out, err = _gate(monkeypatch, capsys, [F_FAIL], dead,
+                         {K_LIVE, "ERROR|pmoves|<pytest-harness>"}, argv=["--json"],
+                         files=[Path(BRIDGE), Path(CACHE)], groups=groups)
+    payload = json.loads(out)
+    assert payload["no_report_units"] == ["pmoves [1]", "pmoves [2]"]
+    assert "stale check narrowed: 2 unit(s) produced no report; 0 withheld" in err
+    assert rc == 0
+
+
+def test_stale_inside_a_no_report_unit_is_withheld_and_printed_in_full(monkeypatch, capsys):
+    baseline = {K_LIVE, K_HIDDEN, f"ERROR|{CACHE}|<pytest-harness>"}
+    rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], [CACHE], baseline)
+    assert rc == 1                                  # still fails, as it did when "stale"
+    assert "STALE BASELINE" not in out
+    assert "UNCONFIRMED" in out and f"  {K_HIDDEN}\n" in out   # the full key
+    assert "Do NOT drop these" in out
+    assert "stale check narrowed: 1 unit(s) produced no report; 1 withheld" in out
+
+
+def test_the_dead_units_own_harness_key_is_never_stale_or_withheld(monkeypatch, capsys):
+    """main() adds ERROR|<unit>|<pytest-harness> to `live` for every dead unit."""
+    cases = (
+        ({"grp": FILES}, [HANG], K_HARNESS),                          # a file
+        ({GROUP: [Path(CACHE)]}, {GROUP: [GROUP]}, K_GROUP_HARNESS),  # a group
+        (G_FILES, {"pmoves [2]": ["pmoves [2]"]}, "ERROR|pmoves|<pytest-harness>"),
+    )
+    for groups, dead, key in cases:
+        files = [f for fs in groups.values() for f in fs]
+        rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], dead, {K_LIVE, key},
+                           argv=["--json"], files=files, groups=groups)
+        payload = json.loads(out)
+        assert key not in payload["stale_baseline"], key
+        assert key not in payload["stale_withheld"], key
+        assert rc == 0, key
+
+
+def test_real_ci_shape_one_baselined_hang_and_a_fix_elsewhere_fails(monkeypatch, capsys):
+    """Merge Gate run 46310609839: 1 unit produced no report (the voice-relay
+    hang), its harness key baselined. A baselined failure that was FIXED
+    elsewhere must still be STALE and still fail the gate."""
+    baseline = {K_LIVE, K_HARNESS, K_FIXED}
+    rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], [HANG], baseline)
+    assert rc == 1
+    assert "STALE BASELINE" in out and f"  {K_FIXED}\n" in out
+    assert "UNCONFIRMED" not in out
+    rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], [HANG], baseline, argv=["--json"])
+    payload = json.loads(out)
+    assert rc == 1
+    assert payload["stale_baseline"] == [K_FIXED]
+    assert payload["stale_withheld"] == []
+    assert payload["stale_check_narrowed"] is True
+    assert payload["no_report_units"] == [HANG]
+
+
+def test_baselined_hang_alone_still_passes(monkeypatch, capsys):
+    """Today's main: 1 unit produced no report, every key baselined -> PASS."""
+    rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], [HANG], {K_LIVE, K_HARNESS})
+    assert rc == 0
+    assert "PASS" in out
+    assert "stale check narrowed: 1 unit(s) produced no report; 0 withheld" in out
+
+
+def test_json_reports_the_narrowing_and_every_withheld_key(monkeypatch, capsys):
+    baseline = {K_LIVE, K_HIDDEN, K_FIXED, K_SIBLING, f"ERROR|{CACHE}|<pytest-harness>"}
+    rc, out, err = _gate(monkeypatch, capsys, [F_FAIL], [CACHE], baseline, argv=["--json"])
+    payload = json.loads(out)                       # the WHOLE stdout, no slicing
+    assert rc == 1
+    assert payload["stale_check_narrowed"] is True
+    assert "stale_check_skipped" not in payload
+    assert payload["stale_withheld"] == [K_HIDDEN]
+    assert payload["stale_baseline"] == sorted([K_FIXED, K_SIBLING])
+    assert payload["no_report_units"] == [CACHE]
+    assert "stale check narrowed" in err            # the human line went to stderr
+
+
+def test_json_withheld_alone_still_fails(monkeypatch, capsys):
+    baseline = {K_LIVE, K_HIDDEN, f"ERROR|{CACHE}|<pytest-harness>"}
+    rc, out, _ = _gate(monkeypatch, capsys, [F_FAIL], [CACHE], baseline, argv=["--json"])
+    payload = json.loads(out)
+    assert rc == 1 and payload["stale_baseline"] == [] and payload["new"] == []
+    assert payload["stale_withheld"] == [K_HIDDEN]
+
+
+def test_json_when_everything_reported(monkeypatch, capsys):
+    rc, out, err = _gate(monkeypatch, capsys, [F_FAIL], [], {K_LIVE, K_FIXED},
+                         argv=["--json"])
+    payload = json.loads(out)
+    assert rc == 1
+    assert payload["stale_baseline"] == [K_FIXED]
+    assert payload["stale_check_narrowed"] is False
+    assert payload["stale_withheld"] == [] and payload["no_report_units"] == []
+    assert "stale check narrowed" not in out + err
+
+
+def test_json_stdout_is_one_document_with_new_findings(monkeypatch, capsys):
+    rc, out, err = _gate(monkeypatch, capsys, [F_FAIL, F_ERR], [HANG], {K_HARNESS},
+                         argv=["--json"])
+    payload = json.loads(out)
+    assert rc == 1 and len(payload["new"]) == 2
+    assert "Groups run" in err
+
+
+def test_json_write_baseline_emits_one_json_document(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(pytest_ratchet, "BASELINE", tmp_path / "kf.yaml")
+    monkeypatch.setattr(pytest_ratchet, "REPO_ROOT", tmp_path)
+    rc, out, err = _gate(monkeypatch, capsys, [F_FAIL, F_FAIL, F_ERR], [], set(),
+                         argv=["--json", "--write-baseline"])
+    assert rc == 0
+    payload = json.loads(out)                       # the WHOLE stdout: one document
+    assert payload == {"baseline_written": 2, "path": "kf.yaml"}
+    assert "Baseline written" in err and "Baseline written" not in out
+    assert (tmp_path / "kf.yaml").is_file()
+
+
+def test_json_early_return_with_no_files_emits_one_json_document(monkeypatch, capsys):
+    monkeypatch.setattr(pytest_ratchet, "discover_test_files", lambda: [])
+    monkeypatch.setattr(sys, "argv", ["pytest_ratchet.py", "--json"])
+    rc = pytest_ratchet.main()
+    captured = capsys.readouterr()
+    assert rc == 2
+    payload = json.loads(captured.out)              # the WHOLE stdout: one document
+    assert payload["test_files"] == 0
+    assert payload["error"] == "no test files discovered"
+    assert "no test_*.py discovered" in captured.err
+    assert "no test_*.py discovered" not in captured.out
+
+
+def test_text_mode_early_return_with_no_files_prints_no_json(monkeypatch, capsys):
+    monkeypatch.setattr(pytest_ratchet, "discover_test_files", lambda: [])
+    monkeypatch.setattr(sys, "argv", ["pytest_ratchet.py"])
+    assert pytest_ratchet.main() == 2
+    assert capsys.readouterr().out == ""
+
+
+# ── banner width, PYTEST_ADDOPTS, and the per-file trust check ──────────────
+
+def _pytest_rule(title, fullwidth=80):
+    """pytest's TerminalWriter.sep() for a `!` rule, as of pytest 8/9."""
+    n = max((fullwidth - len(title) - 2) // 2, 1)
+    return "!" * n + " " + title + " " + "!" * n
+
+
+def test_exit_banner_matches_at_every_reason_length():
+    """The rule narrows as the reason grows: 3 bangs at 49 chars, 2 at 50, 1 at
+    52+. A minimum bang count read a long-reason pytest.exit() as complete."""
+    for n in (1, 49, 50, 51, 52, 60, 120):
+        title = "_pytest.outcomes.Exit: " + "r" * n
+        line = _pytest_rule(title)
+        assert pytest_ratchet._ABORT_BANNER.search("1 passed\n" + line), n
+    assert _pytest_rule("_pytest.outcomes.Exit: " + "r" * 49).startswith("!!! ")
+    assert _pytest_rule("_pytest.outcomes.Exit: " + "r" * 50).startswith("!! ")
+    assert _pytest_rule("_pytest.outcomes.Exit: " + "r" * 52).startswith("! ")
+
+
+def test_maxfail_banner_is_an_abort_at_any_width(tmp_path):
+    junit = _report(tmp_path)
+    for line in ("!!!!!!!!!! stopping after 1 failures !!!!!!!!!!",
+                 "! stopping after 2 failures !"):
+        assert not pytest_ratchet.report_is_complete(junit, 1, "F\n" + line), line
+        assert pytest_ratchet.session_aborted(junit, 1, line), line
+
+
+def test_real_long_exit_reason_with_returncode_0_is_not_trusted(tmp_path):
+    reason = "x" * 64          # pytest prints this with ONE bang each side
+    test = tmp_path / "test_long_stop.py"
+    test.write_text(
+        "import pytest\n"
+        "def test_one():\n    pass\n"
+        f"def test_two():\n    pytest.exit({reason!r}, returncode=0)\n"
+        "def test_three():\n    assert False\n", encoding="utf-8")
+    junit = tmp_path / "r.xml"
+    rc, out = pytest_ratchet.run_pytest([test], junit, timeout=120)
+    assert rc == 0 and junit.is_file(), out
+    assert any(ln.startswith("! _pytest.outcomes.Exit") for ln in out.splitlines()), out
+    assert not pytest_ratchet.report_is_complete(junit, rc, out), out
+
+
+def test_real_pytest_addopts_x_does_not_shrink_the_run(tmp_path, monkeypatch):
+    for i in range(3):
+        (tmp_path / f"test_f{i}.py").write_text(
+            "def test_f():\n    assert False\n", encoding="utf-8")
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-x -k f0")
+    junit = tmp_path / "r.xml"
+    rc, out = pytest_ratchet.run_pytest(sorted(tmp_path.glob("test_f*.py")), junit,
+                                        timeout=120)
+    assert rc == 1, out
+    assert pytest_ratchet.report_is_complete(junit, rc, out), out
+    assert len(pytest_ratchet.parse_junit(junit)) == 3, out
+    assert os.environ["PYTEST_ADDOPTS"] == "-x -k f0"     # the caller's env is untouched
+
+
+def test_real_conftest_maxfail_stop_is_not_trusted(tmp_path):
+    (tmp_path / "conftest.py").write_text(
+        "def pytest_configure(config):\n    config.option.maxfail = 1\n", encoding="utf-8")
+    for i in range(2):
+        (tmp_path / f"test_m{i}.py").write_text(
+            "def test_m():\n    assert False\n", encoding="utf-8")
+    junit = tmp_path / "r.xml"
+    rc, out = pytest_ratchet.run_pytest(sorted(tmp_path.glob("test_m*.py")), junit,
+                                        timeout=120)
+    assert rc == 1 and junit.is_file(), out
+    assert not pytest_ratchet.report_is_complete(junit, rc, out), out
+    assert pytest_ratchet.session_aborted(junit, rc, out)
+
+
+def test_real_shouldstop_rc2_is_still_an_abort(tmp_path):
+    """pmoves/tests/conftest.py stops the session via `session.shouldstop` when
+    the docker guard trips. That must keep reading as an abort (exit 2)."""
+    (tmp_path / "conftest.py").write_text(
+        "def pytest_runtest_teardown(item, nextitem):\n"
+        "    item.session.shouldstop = 'destructive docker call blocked'\n",
+        encoding="utf-8")
+    test = tmp_path / "test_s.py"
+    test.write_text("def test_a():\n    pass\ndef test_b():\n    pass\n", encoding="utf-8")
+    junit = tmp_path / "r.xml"
+    rc, out = pytest_ratchet.run_pytest([test], junit, timeout=120)
+    assert rc == 2, out
+    assert not pytest_ratchet.report_is_complete(junit, rc, out), out
+    assert pytest_ratchet.session_aborted(junit, rc, out)
+
+
+def test_per_file_report_under_a_usage_error_is_not_trusted(monkeypatch, tmp_path):
+    """In isolation, a file that exits 4 WITH a report on disk is a dead unit.
+    "A report exists" is not the trust check; completeness is."""
+    fake = _ScriptedRun(chunk=(-1, "TIMEOUT", False),
+                        per_file={"bad.py": (4, "ERROR: usage", True)})
+    findings, dead = _run_fallback(monkeypatch, tmp_path, ["a.py", "bad.py"], fake)
+    assert dead == ["bad.py"]
+    assert _internal_errors(findings) == []
