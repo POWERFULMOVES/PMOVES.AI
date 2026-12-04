@@ -80,6 +80,8 @@ def test_redact_url_strips_credentials():
 
 
 def test_redact_url_passthrough_and_unset():
+    # Same contract as services/common/nats_client.redact_url: empty/None pass
+    # through. The "<unset>" log label now lives at the call site in app.py.
     assert _redact_url("nats://nats:4222") == "nats://nats:4222"
-    assert _redact_url(None) == "<unset>"
-    assert _redact_url("") == "<unset>"
+    assert _redact_url(None) is None
+    assert _redact_url("") == ""
