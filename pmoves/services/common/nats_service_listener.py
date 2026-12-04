@@ -37,18 +37,39 @@ import asyncio
 import json
 import logging
 import os
+import re
 from datetime import timezone
 from typing import Any, Awaitable, Callable
 
 from nats.aio.client import Client as NATS
 from nats.aio.msg import Msg
 
+from .nats_client import redact_url
 from .service_registry import (
     ServiceAnnouncement,
     ServiceInfo,
     ServiceTier,
     update_nats_cache,
 )
+
+# Any `scheme://userinfo@` run. Greedy to the last `@` before a delimiter so a
+# password containing `@` is consumed whole; over-stripping a path that holds
+# `@` is acceptable in a log line.
+_URL_USERINFO_RE = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.\-]*://)[^\s'\"<>]*@")
+
+
+def _scrub_error(exc: BaseException, url: str | None) -> str:
+    """``str(exc)`` with NATS URL userinfo removed.
+
+    nats-py hands the full URL to aiohttp for ws:// and wss:// servers, and
+    aiohttp keeps userinfo in ``request_info.real_url``, which its
+    ``ClientResponseError.__str__`` and ``InvalidURL`` print.
+    """
+    text = str(exc)
+    if url:
+        text = text.replace(url, redact_url(url))
+    return _URL_USERINFO_RE.sub(r"\g<scheme>", text)
+
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +144,7 @@ class ServiceAnnouncementListener:
             # Connect to NATS
             self._nc = NATS()
             await self._nc.connect(self.nats_url)
-            logger.info(f"Connected to NATS at {self.nats_url}")
+            logger.info("Connected to NATS at %s", redact_url(self.nats_url))
 
             # Subscribe to service announcements
             self._sub = await self._nc.subscribe(
@@ -135,7 +156,10 @@ class ServiceAnnouncementListener:
             return True
 
         except Exception as e:
-            logger.error(f"Failed to start service announcement listener: {e}")
+            logger.error(
+                "Failed to start service announcement listener: %s",
+                _scrub_error(e, self.nats_url),
+            )
             self._running = False
             return False
 
@@ -302,7 +326,9 @@ async def announce_service(
             return True
 
         except Exception as e:
-            logger.warning(f"Failed to publish service announcement: {e}")
+            logger.warning(
+                "Failed to publish service announcement: %s", _scrub_error(e, nats_url)
+            )
             if not retry:
                 return False
             logger.info(f"Retrying in {backoff:.1f}s...")
