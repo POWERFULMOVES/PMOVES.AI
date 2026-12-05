@@ -1,32 +1,32 @@
 {
   "files": [
     {
-      "bytes": 3937,
+      "bytes": 3928,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/install-pmoves-mini-command.sh",
-      "sha256": "e5c125b0068113f345f2a3d00929443b70c59d999cd8501071b589b4b4529b1f"
+      "sha256": "09b312e314e00d3b1b168a37dec39c78e62f9c832cb2198e80deddf90cbf8c8a"
     },
     {
-      "bytes": 3762,
+      "bytes": 3738,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/install-pmoves-mini-command.ps1",
-      "sha256": "314a45dc96d2481b706dfb6548868428bf2ad746f175e1e3f30506fe8568a915"
+      "sha256": "f60746ecb04b3931e564c1ed69fac24456f789cfb10520e7ce90a965960ec379"
     },
     {
-      "bytes": 7552,
+      "bytes": 7559,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/pmoves-mini.sh",
-      "sha256": "3ec1f5626013024bf793b57bfd78b120b38dda50623968c31c3fb254e1886ba5"
+      "sha256": "9e467652d8519678c0f2481d88af2a00fe45c89f9eed83f1ead27fe50b20082b"
     },
     {
-      "bytes": 5891,
+      "bytes": 5286,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/pmoves-mini.ps1",
-      "sha256": "ec73f928b4b0c1b51ae567e6d902c950f8f3c6e70d814ef3501bfa9e9771219d"
+      "sha256": "c6c70895f764c0fdfef056de3adee9c457b5178b43b12a5bb6680f0ce4659744"
     },
     {
       "bytes": 748,
@@ -141,32 +141,32 @@
       "sha256": "c5e208572b40632e173d899f81a0a7e4b8c4a4f96d6bcef87fedd7c43f8d0049"
     },
     {
-      "bytes": 3924,
+      "bytes": 3915,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/install-codex-pmoves-command.sh",
-      "sha256": "86d69626ad3d1d197ecd7ece58264d644c0fabdb062a9aa69197675e8e325c99"
+      "sha256": "6a84916b1b58940c82977b1a6829cba3d173c43a9b68720be6fb5bc11c58ea97"
     },
     {
-      "bytes": 3746,
+      "bytes": 3722,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/install-codex-pmoves-command.ps1",
-      "sha256": "235ef4915bf6573c4c700c8a8c94106fc7b61771d149c917efe6dc0117380aaa"
+      "sha256": "f300fd6ffee92e8bbbfd64eee3729cdf5f0606ed6024798ff6e139350adbe3d6"
     },
     {
-      "bytes": 7534,
+      "bytes": 7541,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/codex-pmoves.sh",
-      "sha256": "916085ccb9808a840419b3a940ed64813430b76b1808b75ada7a7ac60ef7c53f"
+      "sha256": "b1200d1db51d52a962a2b794a212f5781cdcf392c6d5eab2daedb9463ebefeb9"
     },
     {
-      "bytes": 5843,
+      "bytes": 5238,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/codex-pmoves.ps1",
-      "sha256": "51628e3d3c847b3febb0c7a12fc39578e81dd07aa7a7ab99133cbb0b7d219473"
+      "sha256": "06655f5924cf79a21de486f05e11b53e27bcd83dbf00056a229bf4b6ab8afd65"
     },
     {
       "bytes": 744,
@@ -176,32 +176,32 @@
       "sha256": "3339c0cc9e72d2c36bed9fc2050bd558ac32135dc5b62f7cd78e50ae20dee4ed"
     },
     {
-      "bytes": 4181,
+      "bytes": 4172,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/install-kilo-pmoves-command.sh",
-      "sha256": "2603dffb6bdc64af696eebe14908f100cb763ab430ac41394204186e8927ed76"
+      "sha256": "a9ea4d95a480249c072f278846f49f039a27ba882a08dcef460035b1662a09b5"
     },
     {
-      "bytes": 4204,
+      "bytes": 4180,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/install-kilo-pmoves-command.ps1",
-      "sha256": "cbb0bacf76602ca14ef809dbf7358ba6d8545307fc0bff3527815898386902b8"
+      "sha256": "1f262f30f62dcffc44fcca5df5f9edd7f2c6bf413daf222836f4bc89b610e586"
     },
     {
-      "bytes": 7881,
+      "bytes": 7888,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/kilo-pmoves.sh",
-      "sha256": "e1d109350997d18ccf852ccb7a2bcb3d0a5e3d198d7e4d17b0e6a82d82637c9f"
+      "sha256": "2277d387c46cde78c56aa9aee5305515a996e8aae6fcba142b303e427ade3469"
     },
     {
-      "bytes": 6145,
+      "bytes": 5553,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/kilo-pmoves.ps1",
-      "sha256": "4406ad762721fdf478af64d962a08ed94b562b92cbcb3db750c3f957de22a13e"
+      "sha256": "326f3a5e21e9399bd51bd4540a30a20181943ed470d7f3a0cb8a1762119c040f"
     },
     {
       "bytes": 741,
@@ -253,32 +253,32 @@
       "sha256": "13d0bae6a1a3bb8737b8244bb92c86f49827713dbab498cc3d75cc181373b6b9"
     },
     {
-      "bytes": 4023,
+      "bytes": 4014,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/install-kimi-pmoves-command.sh",
-      "sha256": "aa25ffc124408ca5464ce68805babea3eca14e46ab42232d91ee4185e37e5286"
+      "sha256": "261066d99ee50cbf8c92352d8737f07fd69ea47b7da52ba83b59b3bd0d2ef72d"
     },
     {
-      "bytes": 3950,
+      "bytes": 3926,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/install-kimi-pmoves-command.ps1",
-      "sha256": "f6c40d8ce13a1b507833a252e702bea5482b9a16907400b249137a7d82236fb4"
+      "sha256": "bb52a515003bce449857edba6e61c6e38fc27b7d4a41b0556bc91fbe70882b5a"
     },
     {
-      "bytes": 7534,
+      "bytes": 7541,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/kimi-pmoves.sh",
-      "sha256": "0929223e2699a41b2406dfe7e5975e8ede0dc077e467a48d0ff668aa6f74a59c"
+      "sha256": "827e8f5a40612cfe0795dc064b4b7b6a0b9dfcb68077a796a41d7ea0282ad842"
     },
     {
-      "bytes": 5850,
+      "bytes": 5245,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/kimi-pmoves.ps1",
-      "sha256": "5472c67872d744081d7d0a1584d92ec6fb5367fb2697584e1f98962c8169b707"
+      "sha256": "41fbbac30ecdfb9934124442c92f5e548c526543a5e27fc60af545b0c2227619"
     },
     {
       "bytes": 741,
@@ -330,25 +330,25 @@
       "sha256": "6e38429d29a5e725544248f90b62e186a4c683b254febf2b7720b775830039a0"
     },
     {
-      "bytes": 1529,
+      "bytes": 1550,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/crush-pmoves-spark.sh",
-      "sha256": "b944337be519cdc9afb4b58ce3f181b4ae249ae15171d06343a3a482fe301ea5"
+      "sha256": "98b036d6e1f1d92ca249fdd573ba9418ee702c6fdc9fcdf9480d5adb9cc1c5a2"
     },
     {
-      "bytes": 1137,
+      "bytes": 1158,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/crush-pmoves-spark.ps1",
-      "sha256": "b156e30d422001a30938498a0558941bd738cf6a926887d7ab6baf66f7773c21"
+      "sha256": "f6b09aaac08ec60b5e1fecc2221c0ebdb57921f9a0f330ce572d6d55d9004ef5"
     },
     {
-      "bytes": 774,
+      "bytes": 781,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/crush-pmoves-spark.cmd",
-      "sha256": "335d91c4029637cc09596fa02928eedf2b421b5d46951023d80bd8b7c585ae94"
+      "sha256": "20100e9cee14d62e16cea675a0cc71809c2d169a10a515e193d74d8fdbacee58"
     },
     {
       "bytes": 1469,
@@ -372,32 +372,32 @@
       "sha256": "18fc3abe8a2373baee572367af3e6505136378c668dbfbbee5b40b001858e0de"
     },
     {
-      "bytes": 3958,
+      "bytes": 3949,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/install-hermes-pmoves-command.sh",
-      "sha256": "d6ba27dd1000ccade2599d17a00219edf49ec62e1877c791e901bf9443776acc"
+      "sha256": "a63f2e5d3ce803b55821a82e9aa423aec053b9865a14108579dd5fc4b209c515"
     },
     {
-      "bytes": 3777,
+      "bytes": 3753,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/install-hermes-pmoves-command.ps1",
-      "sha256": "e8f47df314b80d781a229c6ec7686e409062f48daef50cf7af830b864e71b88b"
+      "sha256": "c25995e084fcf7f6efe19ceb9d805f67ed8d967a6b8dfd175f0f2194b4191d86"
     },
     {
-      "bytes": 7594,
+      "bytes": 7601,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/hermes-pmoves.sh",
-      "sha256": "07b651f3f6c192c2b7f0b2b39abc22d61b05c2b778c5a2cdbe5529b4553597cd"
+      "sha256": "50607d39057d48ee8bdf12cd8daec8ea8b8b4ee515d36cf51dc366f756d346f0"
     },
     {
-      "bytes": 5907,
+      "bytes": 5302,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/hermes-pmoves.ps1",
-      "sha256": "6809a85c3f9ec2e9e483109a99ec09bba08bb3e8c1fbd62000f2fddcc40b0ffa"
+      "sha256": "41eaff9220c9d25e434412413d03727d0550cc5dd17ec01ef34da85830679628"
     },
     {
       "bytes": 747,
@@ -405,44 +405,9 @@
       "managed_by": "generator",
       "relpath": "deploy/provision/hermes-pmoves.cmd",
       "sha256": "6b8f8d9f0df4bad899636324d21c2a27a197296d1936a2b52be6a619a59e49c4"
-    },
-    {
-      "bytes": 4021,
-      "executable": true,
-      "managed_by": "generator",
-      "relpath": "deploy/provision/install-minimax-pmoves-command.sh",
-      "sha256": "e170db709d485a1d31c2c0b957693752063baba53f8967c4c48cffaf37f7879c"
-    },
-    {
-      "bytes": 3837,
-      "executable": false,
-      "managed_by": "generator",
-      "relpath": "deploy/provision/install-minimax-pmoves-command.ps1",
-      "sha256": "29c7bc0768f1557fe50389bc5f1c9b8d370f0aa34481e42c12578e4798ff5a0b"
-    },
-    {
-      "bytes": 11356,
-      "executable": true,
-      "managed_by": "generator",
-      "relpath": "deploy/provision/minimax-pmoves.sh",
-      "sha256": "235e23d89c64b1b01294462a8be85e1e8d5d5e83b4382f4c2aa16dcc5a4f76cc"
-    },
-    {
-      "bytes": 10316,
-      "executable": false,
-      "managed_by": "generator",
-      "relpath": "deploy/provision/minimax-pmoves.ps1",
-      "sha256": "f53b258c482e05e36098ea3ea3f97e7376ae44b5a3ee40fe38c576774a2e2b0e"
-    },
-    {
-      "bytes": 750,
-      "executable": false,
-      "managed_by": "generator",
-      "relpath": "deploy/provision/minimax-pmoves.cmd",
-      "sha256": "2f1c47632ebd1c9e9ce1d119abf79e4a838a9a4f96ef5b8dab02d6c263d66971"
     }
   ],
   "generator_version": "1.0.0",
   "identity_count": 11,
-  "tool_count": 8
+  "tool_count": 7
 }
