@@ -1212,7 +1212,7 @@ fails on a stale container on that node. The operator's call was to route it, no
 to clear it. So this entry IS the routing - the measured fact, the named owner, the
 command set, the blockers - and nothing in it touches the node.
 
-### Done (routing)
+### Done (routing -- PR #3555)
 
 - The failure is **MEASURED, not assumed**: the Deploy Gateway Agent workflow's
   "Deploy to VPS (KVM4-1)" step dies with "Error response from daemon: Conflict.
