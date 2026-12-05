@@ -4,7 +4,7 @@ from voice_router.router import build_route, select_engine
 
 
 def test_explicit_hint_wins():
-    engine, reason = select_engine("hello", hints=("realtime",))
+    engine, reason = select_engine("hello", hints=("live",))
     assert engine == "flute"
     assert "explicit" in reason
 
