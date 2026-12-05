@@ -59,21 +59,55 @@ def _env_float(name: str, default: float) -> float:
         return default
 
 
-def _redact_url(url: str) -> str:
-    """Return *url* with userinfo removed for safe logging."""
+_REDACTED = "<redacted>"
+_ASSUMED_SCHEME = "nats://"
+
+
+def _strip_userinfo(url: str) -> str:
+    parts = urlsplit(url)
+    if not parts.netloc or "@" not in parts.netloc:
+        return url
+    host = parts.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    netloc = host
+    if parts.port is not None:
+        netloc = f"{netloc}:{parts.port}"
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
+def redact_url(url: str) -> str:
+    """Return *url* with userinfo removed, safe to log or return from an endpoint.
+
+    Empty/None pass through unchanged. A scheme-less value such as
+    ``user:pass@nats:4222`` is redacted as if it were ``nats://...`` (nats-py
+    prepends that scheme and connects with the embedded credentials) and is
+    returned without the added scheme. Anything that still carries an ``@``
+    after redaction -- a password containing an unescaped ``/``, ``?`` or ``#``,
+    a comma-separated server list, an unparseable port -- is returned as
+    ``<redacted>`` rather than risk echoing a credential.
+    """
+    if not url:
+        return url
     try:
-        parts = urlsplit(url)
-        if not parts.netloc or "@" not in parts.netloc:
+        if "://" in url:
+            result = _strip_userinfo(url)
+        elif "@" not in url:
             return url
-        host = parts.hostname or ""
-        if ":" in host and not host.startswith("["):
-            host = f"[{host}]"
-        netloc = host
-        if parts.port is not None:
-            netloc = f"{netloc}:{parts.port}"
-        return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+        else:
+            result = _strip_userinfo(f"{_ASSUMED_SCHEME}{url}")
+            if not result.startswith(_ASSUMED_SCHEME):
+                return _REDACTED
+            result = result[len(_ASSUMED_SCHEME):]
+        if "@" in url and "@" in result:
+            return _REDACTED
+        return result
     except Exception:
-        return "<redacted>"
+        return _REDACTED
+
+
+# Pre-existing private name, kept so callers that already import it keep working.
+_redact_url = redact_url
 
 
 @dataclass
@@ -158,7 +192,7 @@ async def create_nats_connection(
     service_name = config.name or "unknown"
     logger.info(
         "Connecting to NATS at %s (service=%s)",
-        _redact_url(config.url),
+        redact_url(config.url),
         service_name,
     )
 
@@ -380,5 +414,6 @@ __all__ = [
     "traced_publish",
     "make_traced_callback",
     "publish_cgp",
+    "redact_url",
     "DEFAULT_NATS_URL",
 ]
