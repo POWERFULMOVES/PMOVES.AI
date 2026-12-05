@@ -96,6 +96,7 @@ nodes:
   default_identity:
     claude-code: claude_spark
     crush: crush_spark
+    kimi: kimi_spark
   cipher_agent_id:
     claude-code: spark-claude
     crush: spark-crush

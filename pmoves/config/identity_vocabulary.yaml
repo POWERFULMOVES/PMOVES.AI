@@ -257,7 +257,7 @@ identities:
       instead of in the identity.
 
   - canonical: spark-kimi
-    aliases: ["SPARK-KIMI", "KIMI-SPARK"]
+    aliases: ["SPARK-KIMI", "KIMI-SPARK", "kimi_spark"]
     node: spark
     note: >-
       66 register rows resolve here (`identity_lineage.register_entries`,

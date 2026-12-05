@@ -354,6 +354,7 @@ pmoves/.vscode/
 .cluster/
 out/
 pmoves/.wrangler/
+.wrangler/
 threads*.json
 
 # ActivePieces self-host instance env (secrets — keep .example only)
