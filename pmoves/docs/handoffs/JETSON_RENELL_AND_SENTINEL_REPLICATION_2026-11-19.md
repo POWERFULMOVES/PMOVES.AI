@@ -25,12 +25,12 @@ Sequenced per node, blue/green; NEVER parallel across the three JONS.
 2. **Fresh enroll**: `make -C pmoves fleet-enroll ROLE=partner DEVICE=pmoves-nemotron-N`
    (new signing card row per AGNOTE-pmoves-rdna4.md policy: seed only when the
    agent_id starts emitting).
-3. **Verify green**: `make -C pmoves jetson-verify DEVICE=nemotron-N` — do not
-   proceed to the next step until this is green.
+3. **Verify green**: `make -C pmoves jetson-verify DEVICE=nemotron-1` (then -2, -3,
+   per device) — do not proceed to the next step until this is green.
 4. **Edge compose up**: `docker compose -f docker-compose.jetson-edge.override.yml`
    (NATS leaf + Ollama edge + Whisper INT8), confirm NATS leaf connects to the
-   broker with the CURRENT password (`wcs1gWbl…` cutover, 2026-10-10) and
-   announces on `services.announce.v1`.
+   broker with the current NATS password (in `pmoves/env.shared` — never in
+   docs) and announces on `services.announce.v1`.
 5. **Revoke old device**: retire the old `jons-N` Tailscale/device identity and
    drop the interim alias-map entries. Room `jons-edge.room.control` stays the
    room; only the device identities renell.

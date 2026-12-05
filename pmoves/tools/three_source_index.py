@@ -44,7 +44,11 @@ PROVISIONING_RE = re.compile(
 
 
 def load_playlist(path: Path) -> list[dict]:
-    data = json.loads(gzip.open(path).read() if path.suffix == ".gz" else path.read_text(encoding="utf-8"))
+    if path.suffix == ".gz":
+        with gzip.open(path) as fh:
+            data = json.loads(fh.read())
+    else:
+        data = json.loads(path.read_text(encoding="utf-8"))
     entries = data.get("entries") or []
     out = []
     for e in entries:

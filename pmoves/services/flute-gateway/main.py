@@ -565,7 +565,14 @@ async def lifespan(app: FastAPI):
         # last_announce_age_s stays bounded instead of growing forever from
         # a single startup publish (measured 67,360s stale on spark 2026-11-19).
         async def _announce_heartbeat() -> None:
-            interval = float(os.getenv("SERVICE_ANNOUNCE_INTERVAL_S", "60"))
+            try:
+                interval = float(os.getenv("SERVICE_ANNOUNCE_INTERVAL_S", "60"))
+            except ValueError:
+                logger.warning(
+                    "SERVICE_ANNOUNCE_INTERVAL_S=%r is not a number — using default 60s",
+                    os.getenv("SERVICE_ANNOUNCE_INTERVAL_S"),
+                )
+                interval = 60.0
             if interval <= 0:
                 return
             while True:
