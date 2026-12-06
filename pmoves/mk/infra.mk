@@ -325,6 +325,16 @@ fleet-registry: ## Show the live service registry (fleet-sentinel /registry.json
 	fi
 
 
+NODE_HEALTH_ARGS = $(if $(PROFILE),--profile $(PROFILE)) $(if $(filter 1,$(NOTIFY)),--notify) $(if $(filter 1,$(JSON)),--json)
+
+.PHONY: node-health-check node-health-install-task
+node-health-check: ## This node vs its profile: expected services up, one checkout, Kong/JWT/cipher checks; NOTIFY=1 publishes mesh.node.health.v1 + Discord on change: PROFILE=<profile> [NOTIFY=1] [JSON=1]
+	@bash -lc '. ./scripts/with-env.sh >/dev/null 2>&1 || true; exec $(PYTHON) tools/node_health_check.py $(NODE_HEALTH_ARGS)'
+
+node-health-install-task: ## Schedule node-health-check NOTIFY=1 every 15 min (Windows Task Scheduler; prints the cron line elsewhere): PROFILE=<profile>
+	@if [ -z "$(PROFILE)" ]; then echo "Usage: make node-health-install-task PROFILE=<profile>"; exit 1; fi
+	@$(PYTHON) tools/node_health_check.py --install-task --profile $(PROFILE)
+
 fleet-status: ## Show Tailscale nodes (hostnames only) + RustDesk relay health
 	@echo "=== Tailscale Fleet Status ==="
 	@if command -v tailscale >/dev/null 2>&1; then \
