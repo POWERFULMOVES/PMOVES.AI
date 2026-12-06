@@ -42,7 +42,7 @@ root:
           task: "Tailscale LAN share accessible"
           action:
             type: http
-            target: "http://100.73.74.3:7860/gradio_api/info"
+            target: "http://pmoves-5090:7860/gradio_api/info"
             expect: "200 OK from Tailscale mesh"
           context: "Z890 LAN share via PINOKIO_SHARE_LOCAL=true"
           agent_hint: codex
@@ -392,7 +392,7 @@ root:
           task: "Tailscale mesh access"
           action:
             type: manual
-            expect: "http://100.73.74.3:7860 — LAN + mesh"
+            expect: "http://pmoves-5090:7860 — LAN + mesh (MagicDNS name; the address is resolved at runtime, never committed)"
           context: "PINOKIO_SHARE_LOCAL=true enables LAN sharing"
           agent_hint: codex
 

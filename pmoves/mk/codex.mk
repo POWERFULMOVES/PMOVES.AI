@@ -141,6 +141,14 @@ secrets-local-hydrate: ensure-env-shared ## Overlay real API keys from local.env
 	@# nothing" into an unscoped --force over every matching key.
 	@$(CODEX_PY) tools/secrets_local_hydrate.py --env-shared env.shared $(if $(filter 1,$(FORCE)),--force) $(if $(filter command line,$(origin KEYS)),--keys "$(KEYS)")
 
+secrets-node-carry: ## Moving the stack to a new checkout? Carry THIS node's Supabase JWT secret + DB password from the old one, verified against the running stack, never printed: FROM=<old>/pmoves [DRY_RUN=1] [NO_LIVE_CHECK=1]
+	@# Node-sovereign since #3498: the bundle never ships these, so a fresh
+	@# checkout invents new ones and recreating Supabase from it locks every
+	@# service out of the existing volume. Operator-run: it reads zero-access
+	@# env files. Follow with secrets-funnel-sync-from-bundle to re-mint keys.
+	@if [ -z "$(FROM)" ]; then echo "Usage: make -C pmoves secrets-node-carry FROM=<old checkout>/pmoves [DRY_RUN=1] [NO_LIVE_CHECK=1]"; exit 1; fi
+	@$(CODEX_PY) tools/node_secrets_carry.py --from "$(FROM)" --to env.shared $(if $(filter 1,$(DRY_RUN)),--dry-run) $(if $(filter 1,$(NO_LIVE_CHECK)),--no-live-check)
+
 secrets-runtime-hydrate: ensure-env-shared ## Pull runtime-emitted labels (Supabase/container) into env.shared
 	-@$(MAKE) --no-print-directory supa-status
 	@$(CODEX_PY) tools/runtime_secrets_hydrate.py --env-file env.shared --status-file .supabase.status.env
