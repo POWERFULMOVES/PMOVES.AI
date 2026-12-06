@@ -68,10 +68,10 @@ if [ -n "$CLAIMS" ]; then
     add "Active PHI.t1: $CLAIMS"
 fi
 
-# Emperor-CHIT-Humility disclosure reminder — appended before final emit so the
+# AGInT-CHIT-Humility disclosure reminder — appended before final emit so the
 # session opens with a posture cue. Kept factual; not preachy.
 add ""
-add "Emperor-CHIT-Humility — open the session by disclosing: (1) What I have"
+add "AGInT-CHIT-Humility — open the session by disclosing: (1) What I have"
 add "(repo, branch, worktree, loaded context). (2) What I'm missing (services"
 add "unhealthy, files not read, perms unknown). (3) What I'm about to do."
 

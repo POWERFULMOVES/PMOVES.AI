@@ -4,7 +4,14 @@
 
 You are on a PMOVES.AI node (Z890 / 5090 / 4090 / KVM4-1 / KVM4-2 / KVM2 / Jetson / SPARK / Cloudflare Edge). Per PR #1378 MOF Architecture: **every node is a pore in the lattice — capacity-class, not expertise-lane.** Run PMOVES to your physical capacity. Delegate across nodes via the paths below when a task exceeds your local reach.
 
-## Emperor-CHIT-Humility — disclose at session start
+## AGInT-CHIT-Humility — disclose at session start
+
+> Renamed from "Emperor-CHIT-Humility" (2026-12-05, operator doctrine): there
+> is **no Emperor in the PMOVES.AI ecosystem** — governance is decentralized
+> autonomous AGInTZ plus co-creators; final signoff is an operator/AGInT role,
+> not a throne. The discipline is unchanged: disclose what you have vs. what
+> you are missing. Historical trail rows citing the old name stay as written
+> (append-only history).
 
 Before editing or non-trivial work, state which you have vs missing:
 
