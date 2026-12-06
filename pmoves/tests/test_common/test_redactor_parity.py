@@ -87,7 +87,10 @@ EXTRA_SHAPES = [
     "nats://s3cr3t-token@nats:4222",          # token-only (kept by 3 old copies)
     "s3cr3t-token@nats:4222",                 # scheme-less token
     "svc-user:p@ss@nats:4222",                # '@' in a scheme-less password
-    "nats://svc-user:pa@ss@nats:4222",        # '@' in password (split-on-first-@ copies)
+    # '@' in password (split-on-first-@ copies). The text before the inner '@'
+    # must be on SYNTHETIC_TEST_PASSWORDS in test_no_hardcoded_nats_credentials,
+    # or that repo-wide scan reads this fixture as a committed credential.
+    "nats://svc-user:s3cr3t@x@nats:4222",
     "svc-user:pa/ss@nats:4222",               # scheme-less, unescaped '/'
     "nats://u:p@a:4222,nats://u:p@b:4222",    # comma list, creds on both
     "nats://u:p@host:99999",                  # port out of range -> ValueError in urlsplit
@@ -100,7 +103,7 @@ EXTRA_SHAPES = [
 SHAPES = SHARED_SHAPES + EXTRA_SHAPES
 
 SECRET_FRAGMENTS = ("secret", "s3cr3t", "svc-user", "pa/ss", "pa#ss", "pa?ss", "p%40x",
-                    "tok@", "u:p", "U:P", "pa@ss", "p@ss")
+                    "tok@", "u:p", "U:P", "s3cr3t@x", "p@ss")
 
 _HELPER_NAMES = {"_strip_userinfo"}
 _CONST_NAMES = {"_REDACTED", "_ASSUMED_SCHEME"}
@@ -308,7 +311,7 @@ _HOSTILE_URLS = [
     "ws://svc-user:pa/ss@nats.example:80",
     "nats://s3cr3t-token@nats.example:4222",
     "svc-user:s3cr3t@nats:4222",
-    "nats://svc-user:pa@ss@nats.example:4222",
+    "nats://svc-user:s3cr3t@x@nats.example:4222",
 ]
 
 
@@ -360,7 +363,7 @@ def test_scrub_exc_never_echoes_userinfo(rel):
             for given in (url, None):  # with and without the URL being known
                 out = scrub(RuntimeError(msg), given)
                 assert out.startswith("RuntimeError"), out
-                for frag in SECRET_FRAGMENTS + ("s3cr3t-token", "pa@ss"):
+                for frag in SECRET_FRAGMENTS + ("s3cr3t-token", "s3cr3t@x"):
                     if frag in url:
                         assert frag not in out, (rel, msg, given, out, frag)
     # Benign text survives, so the log is still useful.
