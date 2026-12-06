@@ -346,6 +346,11 @@ def run_pytest(files: List[Path], junit: Path,
     # (exit 1, a partial report), and `-k`/`-m`/`--deselect` would shrink it
     # with no trace in the report. Neither is the gate's to inherit.
     env.pop("PYTEST_ADDOPTS", None)
+    # Same reasoning for colour. PY_COLORS=1 / FORCE_COLOR=1 in the caller's
+    # shell makes pytest prefix its red banners with ESC[31m, and the output
+    # the banner check reads is then not the output it was written against.
+    # pytest reads PY_COLORS before FORCE_COLOR, so "0" wins over both.
+    env["PY_COLORS"] = "0"
     try:
         proc = subprocess.run(cmd, cwd=REPO_ROOT, env=env, text=True,
                               capture_output=True,
@@ -484,28 +489,102 @@ PYTEST_INTERRUPTED = 2
 # A usage error -- which is also what an unimportable conftest gives -- fails
 # the same way for every file, so isolating it per file would learn nothing.
 PYTEST_USAGE_ERROR = 4
-# Line-anchored: pytest prints these at the start of a line; a test name or a
-# failure message that merely contains the words does not.
+# What an abort banner IS, from pytest's own source -- verified against pytest
+# 9.2.0 (CI installs pytest UNPINNED; the real-pytest tests in
+# test_pytest_ratchet.py are what detect drift in a later release). Every `!` banner is one call, `TerminalWriter.sep("!", title)`
+# (`_pytest/_io/terminalwriter.py`), from one of four sites in
+# `_pytest/terminal.py`: `session.shouldfail` (maxfail's "stopping after N
+# failures", or ANY text a plugin sets), `session.shouldstop`, the
+# KeyboardInterrupt / pytest.exit() report, and --collect-only's "collection
+# failures" (never used here). sep() builds
 #
-# ANY number of bangs, never a minimum. pytest centres the title in an
-# 80-column rule of `max((80 - len(title) - 2) // 2, 1)` bangs per side, so the
-# width depends on the REASON: `pytest.exit(reason)` with a reason of 50+
-# characters prints two bangs, and 52+ prints ONE. A `!{3,}` pattern read
-# that run's partial report as complete.
+#     N    = max((fullwidth - len(title) - 2) // 2, 1)
+#     line = "!" * N + " " + title + " " + "!" * N      [+ "!" if it still fits]
 #
-# `stopping after N failures` is the -x / --maxfail stop (exit 1). run_pytest()
-# never asks for it and strips PYTEST_ADDOPTS, but a conftest can still set
-# `config.option.maxfail`, and the report it leaves is partial all the same.
-_ABORT_BANNER = re.compile(
-    r"^(?:!+ .*\b(?:_pytest\.outcomes\.Exit|KeyboardInterrupt|Interrupted)\b"
-    r"|!+ stopping after \d+ failures?\b"
-    r"|INTERNALERROR>)", re.M)
+# so the trailing fill is N or N+1 bangs, never zero, even for a title wider
+# than the terminal (N is floored at 1 and the extra bang no longer fits).
+# fullwidth is $COLUMNS, else 80 for a pipe (anything under 40 also becomes
+# 80), minus 1 on Windows. That is why the bang count is never a minimum: a
+# `pytest.exit()` reason of 50+ characters prints two leading bangs at 80
+# columns, and 52+ prints ONE (on Windows, where sep() subtracts 1, 51 already
+# prints one). A `!{3,}` pattern read that run's partial report as complete.
+#
+# Matching the banner by SHAPE rather than by keyword, because the keywords
+# were incomplete: a plugin that sets `session.shouldfail = "<anything>"` stops
+# the session with exit 1 and a partial report, and its banner names none of
+# Exit / KeyboardInterrupt / Interrupted / "stopping after".
+#
+# NOT "trailing bangs on the same line". The title is written raw, so a
+# multi-line reason -- `pytest.exit("a\nb", returncode=0)` -- puts the opening
+# fill on the FIRST physical line and the closing fill on the LAST. Measured:
+# rc 0, first line `!!!!!!!!!!!!!!!! _pytest.outcomes.Exit: first line` with no
+# trailing bang. A same-line anchor reads that partial report as COMPLETE. So
+# an opening line is paired with a closing fill of N or N+1 bangs on the same
+# line or on any later line.
+#
+# The cost of that pairing is the one false positive it keeps: a non-pytest
+# line that starts with `! ` followed, somewhere later, by a line ending in
+# ` !` or ` !!`. That fails CLOSED (the chunk is isolated; a spurious red, never
+# a false pass). A lone `! note: Interrupted handler registered` is no longer
+# matched, which the old keyword pattern did.
+#
+# ANSI colour is stripped first. maxfail's and shouldfail's banners are written
+# `red=True`; with PY_COLORS=1 or FORCE_COLOR=1 inherited from the caller's
+# shell they begin with ESC[31m, and a `^!` anchor misses them. run_pytest()
+# also pins PY_COLORS=0, so this is a second wall, not the only one.
+#
+# One abort draws NO rule at all. A pytest.exit() raised from
+# pytest_sessionfinish (or before the session starts) is caught in
+# `_pytest/main.py` wrap_session, which writes `f"{type(exc).__name__}: {exc}"`
+# -- i.e. `Exit: <reason>` -- straight to STDERR (main.py:346, :357, :373 in
+# 9.2.0) and returns the exit's own code. Measured: a conftest that sets
+# maxfail=1 and exits from a trylast sessionfinish hook gives rc 1, one of
+# three cases in the report, no `!` rule, and `Exit: late` on stderr. The
+# terminal summary that would have drawn maxfail's banner never runs. Only
+# `Exit` is ever written there; run_pytest() returns stdout + stderr, so the
+# line is visible here.
+_ANSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+_RULE_OPEN = re.compile(r"(!+) ")
+_RULE_CLOSE = re.compile(r" (!+)$")
+_WRAP_SESSION_EXIT = "Exit: "
+
+
+def abort_banners(output: str) -> List[str]:
+    """Every abort banner in pytest's output, first physical line of each.
+
+    An `INTERNALERROR>` line, an `Exit: ` line (wrap_session's stderr report),
+    or a `!` rule as TerminalWriter.sep() draws it: an opening run of N bangs
+    and a space at the start of a line, closed by a space and N or N+1 bangs
+    at the end of that line or a later one.
+
+    One backward pass: `after` holds the closing-run lengths of every line
+    below the current one, so pairing is a set lookup rather than a rescan.
+    """
+    lines = _ANSI_ESCAPE.sub("", output or "").split(chr(10))
+    banners: List[str] = []
+    after: Set[int] = set()
+    for line in reversed(lines):
+        closed = _RULE_CLOSE.search(line)
+        if line.startswith(("INTERNALERROR>", _WRAP_SESSION_EXIT)):
+            banners.append(line)
+        else:
+            opened = _RULE_OPEN.match(line)
+            if opened:
+                n = len(opened.group(1))
+                same_line = _RULE_CLOSE.search(line, opened.end())
+                if (same_line and len(same_line.group(1)) in (n, n + 1)) \
+                        or n in after or n + 1 in after:
+                    banners.append(line)
+        if closed:
+            after.add(len(closed.group(1)))
+    banners.reverse()
+    return banners
 
 
 def report_is_complete(junit: Path, rc: int, output: str) -> bool:
     """True only for a report written by a session that ran to completion."""
     return (junit.is_file() and rc in COMPLETE_EXIT_CODES
-            and not _ABORT_BANNER.search(output or ""))
+            and not abort_banners(output))
 
 
 def session_aborted(junit: Path, rc: int, output: str) -> bool:
@@ -521,7 +600,7 @@ def session_aborted(junit: Path, rc: int, output: str) -> bool:
         return False
     if rc in (PYTEST_INTERNAL_ERROR, PYTEST_INTERRUPTED):
         return True
-    if _ABORT_BANNER.search(output or ""):
+    if abort_banners(output):
         return True
     return junit.is_file() and rc not in COMPLETE_EXIT_CODES
 
@@ -534,8 +613,7 @@ def _internal_error_finding(path: Path, output: str,
                 else "pytest session aborted (exit %d)" % rc)
     # Prefer the abort banner itself: after a pytest.exit() the last line is
     # the summary ("1 passed in 0.1s"), which says nothing about the stop.
-    banners = [m.group(0) for m in re.finditer(
-        _ABORT_BANNER.pattern + r".*$", output or "", re.M)]
+    banners = abort_banners(output)
     detail = (banners[-1].strip() if banners
               else lines[-1].strip() if lines else fallback)
     return {
@@ -720,27 +798,76 @@ def split_stale(candidates, dead_files, files) -> Tuple[List[str], List[str]]:
     return stale, withheld
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--json", action="store_true")
-    ap.add_argument("--write-baseline", action="store_true")
-    args = ap.parse_args()
+# The --json envelope. Three paths print a document -- the gate report, the
+# no-test-files error, and --write-baseline -- and they carry different
+# payloads. Every one also carries `kind` (which of the three it is) and `rc`
+# (the exit code this process returns), so a consumer branches on `kind`
+# instead of probing for keys. Additive: every key a document had before is
+# still there, unchanged.
+JSON_KINDS = ("report", "error", "baseline_written")
 
+
+def _emit_json(kind: str, rc: int, payload: dict) -> None:
+    """Print THE one JSON document for this run on stdout."""
+    if kind not in JSON_KINDS:
+        raise ValueError(f"unknown --json kind: {kind!r}")
+    print(json.dumps({"kind": kind, "rc": rc, **payload}, indent=2))
+
+
+def _asked_for_json(argv: List[str]) -> bool:
+    """Whether argv requests --json, by argparse's own rule (a unique prefix
+    of a long option counts), WITHOUT parsing -- so it can be answered on the
+    very path where parsing failed."""
+    opts = [a.split("=", 1)[0] for a in argv]     # `--json=x` still asked
+    return any(o == "--json" or (len(o) > 2 and "--json".startswith(o))
+               for o in opts)
+
+
+def main() -> int:
+    """--json promises exactly one JSON document on stdout on EVERY path. The
+    gate's own paths keep it in _run(); this wrapper keeps it on the two paths
+    that never reach them -- an argument error, and an uncaught exception.
+    Either becomes `kind: "error"`, rc 2, with the detail on stderr as before.
+    `--help` is the one exception: it is an explicit request for prose."""
     try:
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
+    argv = sys.argv[1:]
+    want_json = _asked_for_json(argv)
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write-baseline", action="store_true")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as exc:
+        # argparse has already written its usage error to stderr.
+        if not want_json or exc.code in (0, None):
+            raise
+        _emit_json("error", 2, {"error": "invalid arguments: " + " ".join(argv)})
+        return 2
+    try:
+        return _run(args)
+    except Exception as exc:
+        if not args.json:
+            raise
+        import traceback
+        traceback.print_exc(file=sys.stderr)
+        _emit_json("error", 2, {"error": f"{type(exc).__name__}: {exc}"})
+        return 2
 
+
+def _run(args) -> int:
     files = discover_test_files()
     if not files:
         print("ERROR: no test_*.py discovered — wrong repo root?", file=sys.stderr)
         if args.json:
             # --json promises exactly one JSON document on stdout, on EVERY
             # path. An empty stdout is not a document; a consumer would choke.
-            print(json.dumps({
+            _emit_json("error", 2, {
                 "test_files": 0,
                 "error": "no test files discovered",
-            }, indent=2))
+            })
         return 2
 
     groups = group_files(files)
@@ -794,7 +921,7 @@ def main() -> int:
         rel = BASELINE.relative_to(REPO_ROOT).as_posix()
         print(f"Baseline written: {n} entries -> {rel}", file=human)
         if args.json:
-            print(json.dumps({"baseline_written": n, "path": rel}, indent=2))
+            _emit_json("baseline_written", 0, {"baseline_written": n, "path": rel})
         return 0
 
     baseline = load_baseline()
@@ -827,7 +954,8 @@ def main() -> int:
             print(f"  {label}", file=human)
 
     if args.json:
-        print(json.dumps({
+        rc = 1 if (new or stale or withheld) else 0
+        _emit_json("report", rc, {
             "test_files": len(files),
             "total": len(findings),
             "baselined": len(findings) - len(new),
@@ -836,8 +964,8 @@ def main() -> int:
             "stale_check_narrowed": stale_check_narrowed,
             "stale_withheld": withheld,
             "no_report_units": no_report_units,
-        }, indent=2))
-        return 1 if (new or stale or withheld) else 0
+        })
+        return rc
 
     by_kind: Dict[str, int] = {}
     for f in findings:
