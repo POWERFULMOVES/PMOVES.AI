@@ -367,7 +367,9 @@ def main(argv: list[str] | None = None, runner: Runner = run) -> int:
             return 2
         return install_task(args.profile, make)
 
-    root = Path(args.root).resolve()
+    # A drive-letter root is already absolute; resolve() on a POSIX host would
+    # treat it as relative and prefix the cwd, so the checkout check could never match.
+    root = Path(args.root) if re.match(r"^[A-Za-z]:[\\/]", args.root) else Path(args.root).resolve()
     node = args.node or args.profile or platform.node()
     checks = collect(args.profile, runner, make, root, skip_make=args.skip_make_checks)
     rep = report(node, checks, root)

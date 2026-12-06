@@ -136,7 +136,15 @@ def test_notify_publishes_nats_every_run_and_keeps_untold_state_when_discord_fai
     payload = json.loads(next(a for a in pubs[0] if a.startswith("PAYLOAD="))[8:])
     assert payload["failing"] == ["service:pmoves/agent-zero"]
     # the alert did not land, so the stored set is still the old (empty) one: retried next run
-    assert json.loads((tmp_path / "last.json").read_text())["failing"] == []
+    assert json.loads((tmp_path / "last.json").read_text(encoding="utf-8"))["failing"] == []
+
+
+def test_a_drive_letter_root_is_not_resolved_against_the_cwd(capsys):
+    # CI runs on Linux, where resolve() turned C:\dev\... into <cwd>/C:\dev\...
+    run = _runner([_row("nats")])
+    H.main(["--profile", "x", "--root", ROOT, "--json", "--skip-make-checks"], runner=run)
+    rep = json.loads(capsys.readouterr().out)
+    assert "checkout" not in rep["failing"]
 
 
 def test_discord_text_names_failures_and_recoveries_and_stays_under_limit():
