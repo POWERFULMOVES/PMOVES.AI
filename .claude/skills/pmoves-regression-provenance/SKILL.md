@@ -58,6 +58,15 @@ script, so the repair has to keep that property.
 Also: `git log -3 --date=short -- <file>`. If the file has not changed since it
 last passed, the cause is outside the code.
 
+**Search for precedent before designing a fix.** Grep the repo (and the
+submodule's fork and upstream) for the symptom and its likely variable. In the
+originating case, `grep -rn SystemRoot pmoves/tests` found the same class of
+failure already bisected and fixed in #3445 (`test_secrets_bundle_map_gap.py`:
+pass `SystemRoot` alone, keep the env minimised) and documented in
+`test_runbook_drift_root.py`. The right fix was to apply that precedent, not
+invent a new one. Check both kinds of docs as well: the repo's own docs and the
+submodule's dossier, since the submodule's docs can be newer than the pin.
+
 ### 3. A/B one variable at a time
 
 Hold the code fixed and vary one thing per row. Run it **the way the test runs
