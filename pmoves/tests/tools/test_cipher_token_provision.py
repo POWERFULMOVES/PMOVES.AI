@@ -105,6 +105,68 @@ def test_new_file_is_created_0600(tmp_path):
     assert (env.stat().st_mode & 0o777) == 0o600
 
 
+def test_every_active_card_is_accepted_including_underscore_ids(tmp_path):
+    # Codex P2 on #3540: coder_claw is an ACTIVE card the old [a-z0-9-] regex refused.
+    cards, err = P.active_cards()
+    assert err is None and "coder_claw" in cards
+    env = tmp_path / ".env.local"
+    assert P.main(["--agent", "coder_claw", "--env-file", str(env)], minter=FakeMinter()) == 0
+    assert f"CIPHER_TOKEN_CODER_CLAW={FAKE}" in env.read_text(encoding="utf-8")
+
+
+def test_two_cards_sharing_one_env_key_are_refused(tmp_path):
+    fake = FakeMinter()
+    assert P.main(["--agent", "a-b", "--env-file", str(tmp_path / "e")],
+                  minter=fake, cards={"a-b", "a_b"}) == 2
+    assert fake.argv is None
+
+
+def test_the_temp_credential_is_inside_the_zero_access_globs(tmp_path, monkeypatch):
+    # Codex P1 on #3540: the old temp `..env.local.provision.tmp` matched no pattern.
+    import fnmatch
+
+    import yaml
+    patterns = yaml.safe_load((REPO_ROOT / ".claude" / "hooks" / "damage-control" / "patterns.yaml")
+                              .read_text(encoding="utf-8"))["zeroAccessPaths"]
+    seen = []
+    real_replace = os.replace
+    monkeypatch.setattr(P.os, "replace", lambda s, d: (seen.append(Path(s).name), real_replace(s, d)))
+    P.upsert(tmp_path / ".env.local", "K", "v")
+    (name,) = seen
+    assert name.endswith(".provision.tmp") and name != ".env.local.provision.tmp"  # unpredictable
+    assert any(fnmatch.fnmatch(name, p) for p in patterns if "/" not in p), name
+
+
+class FakeRevoker:
+    def __init__(self, rc=0):
+        self.rc, self.argv = rc, None
+
+    def main(self):
+        self.argv = list(sys.argv)
+        return self.rc
+
+
+@pytest.mark.parametrize("revoke_rc,says", [(0, "was revoked"), (1, "could NOT be revoked")])
+def test_a_failed_bind_revokes_exactly_the_token_just_minted(tmp_path, monkeypatch, capsys,
+                                                             revoke_rc, says):
+    # Codex P2 on #3540: a mint that cannot be bound must not stay live.
+    def boom(*a, **k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(P, "upsert", boom)
+    rev = FakeRevoker(rc=revoke_rc)
+    env = tmp_path / ".env.local"
+    rc = P.main(["--agent", "4090-claude", "--env-file", str(env)], minter=FakeMinter(), revoker=rev)
+    assert rc == 1 and not env.exists()
+    # auth.ts: cipher_<32 hex> -> dashed uuid; that is the row the revoker must narrow to
+    want = "abababab-abab-abab-abab-abababababab"
+    assert rev.argv[rev.argv.index("--token-uuid") + 1] == want
+    assert rev.argv[rev.argv.index("--agent") + 1] == "4090-claude"
+    out = capsys.readouterr()
+    assert says in out.err
+    for secret in (FAKE, want, FAKE[7:]):
+        assert secret not in out.out + out.err
+
+
 def test_make_target_loads_env_and_calls_the_script():
     mk = (REPO_ROOT / "pmoves" / "Makefile").read_text(encoding="utf-8")
     start = mk.index("cipher-token-provision:")
