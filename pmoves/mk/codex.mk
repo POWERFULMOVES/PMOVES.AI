@@ -141,14 +141,6 @@ secrets-local-hydrate: ensure-env-shared ## Overlay real API keys from local.env
 	@# nothing" into an unscoped --force over every matching key.
 	@$(CODEX_PY) tools/secrets_local_hydrate.py --env-shared env.shared $(if $(filter 1,$(FORCE)),--force) $(if $(filter command line,$(origin KEYS)),--keys "$(KEYS)")
 
-secrets-node-carry: ## Moving the stack to a new checkout? Carry THIS node's Supabase JWT secret + DB password from the old one, verified against the running stack, never printed: FROM=<old>/pmoves [DRY_RUN=1] [NO_LIVE_CHECK=1]
-	@# Node-sovereign since #3498: the bundle never ships these, so a fresh
-	@# checkout invents new ones and recreating Supabase from it locks every
-	@# service out of the existing volume. Operator-run: it reads zero-access
-	@# env files. Follow with secrets-funnel-sync-from-bundle to re-mint keys.
-	@if [ -z "$(FROM)" ]; then echo "Usage: make -C pmoves secrets-node-carry FROM=<old checkout>/pmoves [DRY_RUN=1] [NO_LIVE_CHECK=1]"; exit 1; fi
-	@$(CODEX_PY) tools/node_secrets_carry.py --from "$(FROM)" --to env.shared $(if $(filter 1,$(DRY_RUN)),--dry-run) $(if $(filter 1,$(NO_LIVE_CHECK)),--no-live-check)
-
 secrets-runtime-hydrate: ensure-env-shared ## Pull runtime-emitted labels (Supabase/container) into env.shared
 	-@$(MAKE) --no-print-directory supa-status
 	@$(CODEX_PY) tools/runtime_secrets_hydrate.py --env-file env.shared --status-file .supabase.status.env
@@ -184,7 +176,11 @@ chit-provenance-check: ## Is this node's CHIT bundle CI-pulled, and is a pullabl
 	@# NAMES only, so it is safe to run inside an agent transcript.
 	@$(CODEX_PY) tools/chit_provenance_check.py $(ARGS)
 
-secrets-funnel-from-prod: secrets-pull secrets-funnel-sync-from-bundle ## One-shot prod funnel for runnerless nodes: pull bundle, materialize tiers, refresh local.env, force-hydrate env.shared
+secrets-funnel-from-prod: secrets-pull secrets-harvest secrets-funnel-sync-from-bundle ## One-shot prod funnel for runnerless nodes: pull bundle, harvest live values, materialize tiers, refresh local.env, force-hydrate env.shared
+	@# secrets-harvest sits BEFORE the materialize step: a fresh checkout's init
+	@# invents its own JWT secret and DB password, and tier files generated from
+	@# those would lock a recreated Supabase out of the existing volume. Order of
+	@# prerequisites is left-to-right under make's default serial execution.
 	@echo "→ Refreshing local.env from CHIT bundle (runnerless parity with sync-secrets-local.yml)"
 	@PYTHONPATH="$(CURDIR)/.." $(CODEX_PY) tools/emit_local_env.py --cgp "$(CHIT_EXPORT_PATH)"
 	@$(MAKE) --no-print-directory secrets-local-hydrate FORCE=1
@@ -277,7 +273,19 @@ SECRETS_ENSURE_KEYS ?= \
   LOGFLARE_PUBLIC_ACCESS_TOKEN \
   LOGFLARE_PRIVATE_ACCESS_TOKEN
 
-.PHONY: secrets-ensure-generated secrets-harvest-check
+# Node-sovereign Supabase secrets (#3498): the bundle never ships them and the
+# funnel never MINTS them (init does). The harvest checks each against its
+# running verifier (tools/secrets_harvest.py HARVEST_SPECS authority) and
+# refuses a filled slot that disagrees, until the operator names the winner:
+#   SECRETS_HARVEST_ADOPT_LIVE="JWT_SECRET ..."  take the running value (clone / move)
+#   SECRETS_HARVEST_KEEP_SOURCE="JWT_SECRET ..." keep env.shared (deliberate rotation)
+SECRETS_CARRY_KEYS ?= \
+  JWT_SECRET \
+  SUPABASE_JWT_SECRET \
+  SUPABASE_DB_PASSWORD \
+  POSTGRES_PASSWORD
+
+.PHONY: secrets-ensure-generated secrets-harvest secrets-harvest-check
 secrets-ensure-generated: ensure-env-shared ## Recover live secrets from the running fleet, THEN mint only what is genuinely absent. Idempotent; never overwrites a live value.
 	@# HARVEST BEFORE MINT. THE ORDER IS THE WHOLE POINT.
 	@#
@@ -313,13 +321,16 @@ secrets-ensure-generated: ensure-env-shared ## Recover live secrets from the run
 	  $(CODEX_PY) tools/secrets_harvest.py $(foreach k,$(SECRETS_ENSURE_KEYS),--key $(k)) && \
 	  $(CODEX_PY) scripts/bootstrap_env.py $(foreach k,$(SECRETS_ENSURE_KEYS),--ensure $(k)); \
 	fi
+	@# Node-sovereign carry keys: harvested, NEVER minted, so they are not part of
+	@# the guard/mint pair above. A refusal here (exit 3) still stops make before
+	@# secrets-funnel-sync materializes a value that would lock Supabase out.
+	@$(CODEX_PY) tools/secrets_harvest.py $(foreach k,$(SECRETS_CARRY_KEYS),--key $(k))
 
-secrets-harvest-check: ## Report what secrets-ensure-generated WOULD do (harvest / mint / refuse). Writes nothing. Exit 3 = refused.
-	@if [ -z "$(strip $(SECRETS_ENSURE_KEYS))" ]; then \
-	  echo "secrets-harvest-check: SECRETS_ENSURE_KEYS is empty — nothing to examine"; \
-	else \
-	  $(CODEX_PY) tools/secrets_harvest.py --dry-run $(foreach k,$(SECRETS_ENSURE_KEYS),--key $(k)); \
-	fi
+secrets-harvest: ensure-env-shared ## Recover live values (ensure + node-sovereign carry keys) into env.shared; never mints. Refuses (exit 3) on a disagreement it cannot settle alone
+	@$(CODEX_PY) tools/secrets_harvest.py $(foreach k,$(SECRETS_ENSURE_KEYS) $(SECRETS_CARRY_KEYS),--key $(k))
+
+secrets-harvest-check: ## Report what the harvest WOULD do (harvest / mint / refuse / matches) for ensure + carry keys. Writes nothing. Exit 3 = refused.
+	@$(CODEX_PY) tools/secrets_harvest.py --dry-run $(foreach k,$(SECRETS_ENSURE_KEYS) $(SECRETS_CARRY_KEYS),--key $(k))
 
 .PHONY: secrets-ensure-check
 secrets-ensure-check: ## Fail if any stack-generated secret is still unprovisioned (the ${VAR:?} compose gate, checked before compose sees it).
@@ -420,7 +431,10 @@ secrets-rotate: ## Rotate ONE secret in env.shared then re-funnel. Usage: make s
 	  echo "    gh workflow run sync-secrets-local.yml --ref main -f targets=b850"; \
 	fi
 	@CHIT_EXPORT_FORCE=1 $(MAKE) --no-print-directory chit-export
-	@$(MAKE) --no-print-directory secrets-funnel
+	@# The harvest refuses a node-sovereign key whose env.shared value differs from
+	@# the running Supabase -- exactly the state a rotation creates until recreate.
+	@# Name the rotated key so its own funnel run keeps it.
+	@SECRETS_HARVEST_KEEP_SOURCE="$(KEY) $(SECRETS_HARVEST_KEEP_SOURCE)" $(MAKE) --no-print-directory secrets-funnel
 	@echo "✔ $(KEY) rotated + funnelled. STILL TO DO: (1) restart consumers (e.g. make up-<svc> / supa-restart);"
 	@echo "  (2) rotate any off-box copy (GitHub Actions / Docker secret); (3) for Postgres also run 'make supa-bootstrap-db' to ALTER roles; (4) revoke the OLD value at its source (e.g. Jellyfin /Auth/Keys DELETE)."
 

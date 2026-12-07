@@ -601,3 +601,144 @@ def test_real_probe_refuses_end_to_end_when_docker_version_is_undecodable(tmp_pa
     monkeypatch.setattr(sh.subprocess, "run", lambda cmd, **kw: _Lost())
     plan = _plan(_env(tmp_path), sh.DockerProbe())
     assert _for(plan, "VAULT_ENC_KEY").state == sh.STATE_REFUSE
+
+
+# --- Node-sovereign carry keys (#3549 rework) ------------------------------------
+# The JWT secret and DB password are never shipped by the bundle and never minted
+# by the funnel. A fresh checkout's init FILLS the slot with an invented value, so
+# the ensure-key rule ("filled = satisfied") would wave it through and a recreated
+# Supabase would be locked out of its own volume. The running verifier decides.
+
+FAKE_JWT_LIVE = "live-jwt-secret-fixture-" + "x" * 16
+FAKE_JWT_INVENTED = "invented-by-init-fixture-" + "y" * 16
+FAKE_DB_LIVE = "live-db-password-fixture"
+
+
+class ServiceProbe(FakeProbe):
+    """FakeProbe plus compose service labels, as the real probe reads them."""
+
+    def __init__(self, containers=None, services=None, volumes=("pmoves_supabase-db-data",)):
+        super().__init__(containers, volumes)
+        self._services = dict(services or {})
+
+    def container_services(self):
+        return dict(self._services)
+
+
+def _live_stack(**extra):
+    containers = {
+        "pmoves-supabase-postgrest-1": {"PGRST_JWT_SECRET": FAKE_JWT_LIVE},
+        "pmoves-supabase-db-1": {"POSTGRES_PASSWORD": FAKE_DB_LIVE},
+        # an app container started from ANOTHER checkout: a stale copy, not a vote
+        "pmoves-hi-rag-1": {"JWT_SECRET": FAKE_JWT_INVENTED},
+    }
+    containers.update(extra)
+    services = {"pmoves-supabase-postgrest-1": "supabase-postgrest",
+                "pmoves-supabase-db-1": "supabase-db", "pmoves-hi-rag-1": "hi-rag"}
+    return ServiceProbe(containers, services)
+
+
+CARRY = ("JWT_SECRET", "SUPABASE_JWT_SECRET", "SUPABASE_DB_PASSWORD", "POSTGRES_PASSWORD")
+
+
+def test_empty_carry_slots_are_harvested_from_the_authority_only(tmp_path):
+    env = _env(tmp_path)
+    plan = _plan(env, _live_stack(), keys=CARRY)
+    assert {d.state for d in plan} == {sh.STATE_HARVEST}
+    assert _for(plan, "JWT_SECRET").value == FAKE_JWT_LIVE        # not the app copy
+    assert _for(plan, "SUPABASE_JWT_SECRET").value == FAKE_JWT_LIVE  # pair cannot split
+    assert _for(plan, "POSTGRES_PASSWORD").value == FAKE_DB_LIVE
+    assert _for(plan, "JWT_SECRET").holders == ("pmoves-supabase-postgrest-1",)
+    assert sh.apply_plan(plan, env_path=env) == list(CARRY)
+    text = env.read_text(encoding="utf-8")
+    assert f"SUPABASE_JWT_SECRET={FAKE_JWT_LIVE}" in text and "OTHER=keep" in text
+
+
+def test_a_slot_init_invented_is_refused_not_waved_through(tmp_path):
+    env = _env(tmp_path, f"JWT_SECRET={FAKE_JWT_INVENTED}\n")
+    d = _for(_plan(env, _live_stack(), keys=("JWT_SECRET",)), "JWT_SECRET")
+    assert d.state == sh.STATE_REFUSE
+    assert "SECRETS_HARVEST_ADOPT_LIVE=JWT_SECRET" in d.detail
+    assert FAKE_JWT_LIVE not in d.detail and FAKE_JWT_INVENTED not in d.detail
+
+
+def test_adopt_live_by_name_replaces_the_slot(tmp_path):
+    env = _env(tmp_path, f"A=1\nJWT_SECRET={FAKE_JWT_INVENTED}\nB=2\n")
+    plan = _plan(env, _live_stack(), keys=("JWT_SECRET",), adopt_live={"JWT_SECRET"})
+    assert _for(plan, "JWT_SECRET").state == sh.STATE_HARVEST
+    sh.apply_plan(plan, env_path=env)
+    assert env.read_text(encoding="utf-8") == f"A=1\nJWT_SECRET={FAKE_JWT_LIVE}\nB=2\n"
+
+
+def test_keep_source_by_name_keeps_a_deliberate_rotation_and_says_so(tmp_path):
+    env = _env(tmp_path, f"JWT_SECRET={FAKE_JWT_INVENTED}\n")
+    d = _for(_plan(env, _live_stack(), keys=("JWT_SECRET",), keep_source={"JWT_SECRET"}),
+             "JWT_SECRET")
+    assert d.state == sh.STATE_SATISFIED and d.warning and "recreated" in d.warning
+
+
+def test_matching_slot_is_satisfied_and_a_stopped_stack_warns_not_refuses(tmp_path):
+    env = _env(tmp_path, f"JWT_SECRET={FAKE_JWT_LIVE}\n")
+    assert _for(_plan(env, _live_stack(), keys=("JWT_SECRET",)), "JWT_SECRET").state \
+        == sh.STATE_SATISFIED
+    down = _for(_plan(env, ServiceProbe(), keys=("JWT_SECRET",)), "JWT_SECRET")
+    assert down.state == sh.STATE_SATISFIED and "UNVERIFIED" in down.reason and down.warning
+
+
+def test_two_authority_containers_that_disagree_are_refused(tmp_path):
+    probe = _live_stack(**{"pmoves-supabase-postgrest-2": {"PGRST_JWT_SECRET": FAKE_JWT_INVENTED}})
+    probe._services["pmoves-supabase-postgrest-2"] = "supabase-postgrest"
+    d = _for(_plan(_env(tmp_path), probe, keys=("JWT_SECRET",)), "JWT_SECRET")
+    assert d.state == sh.STATE_REFUSE and "disagree" in d.reason
+
+
+def test_ensure_keys_keep_their_old_rule_a_filled_slot_is_never_judged(tmp_path):
+    # The disagreement check is for authority keys only: secrets-rotate re-runs the
+    # full funnel, so judging every filled slot would refuse every rotation.
+    env = _env(tmp_path, f"VAULT_ENC_KEY={FAKE_HEX32}\n")
+    probe = ServiceProbe({"pmoves-supabase-pooler-1": {"VAULT_ENC_KEY": FAKE_HEX32_OTHER}})
+    assert _for(_plan(env, probe), "VAULT_ENC_KEY").state == sh.STATE_SATISFIED
+
+
+def test_main_never_prints_a_value_and_refuses_contradictory_names(tmp_path, monkeypatch, capsys):
+    env = _env(tmp_path, f"JWT_SECRET={FAKE_JWT_INVENTED}\n")
+    monkeypatch.setattr(sh, "DockerProbe", _live_stack)
+    rc = sh.main(["--env-file", str(env), "--dry-run", *[a for k in CARRY for a in ("--key", k)]])
+    out = capsys.readouterr()
+    assert rc == 3
+    for v in (FAKE_JWT_LIVE, FAKE_JWT_INVENTED, FAKE_DB_LIVE):
+        assert v not in out.out + out.err
+    monkeypatch.setenv("SECRETS_HARVEST_ADOPT_LIVE", "JWT_SECRET")
+    monkeypatch.setenv("SECRETS_HARVEST_KEEP_SOURCE", "JWT_SECRET")
+    assert sh.main(["--env-file", str(env), "--key", "JWT_SECRET"]) == 2
+
+
+def test_real_probe_reads_the_compose_service_label(monkeypatch):
+    inspect = ('[{"Name": "/pmoves-supabase-db-1", "Config": {"Env": ["POSTGRES_PASSWORD=p"],'
+               ' "Labels": {"com.docker.compose.service": "supabase-db"}}}]')
+    answers = {"version": "27.0", "ps": "pmoves-supabase-db-1\n", "inspect": inspect}
+    monkeypatch.setattr(sh.DockerProbe, "_run", staticmethod(lambda cmd: answers[cmd[1]]))
+    probe = sh.DockerProbe()
+    assert probe.container_envs()["pmoves-supabase-db-1"]["POSTGRES_PASSWORD"] == "p"
+    assert probe.container_services() == {"pmoves-supabase-db-1": "supabase-db"}
+
+
+def _recipe(target: str) -> str:
+    lines = MK.read_text(encoding="utf-8").split("\n")
+    start = next(i for i, ln in enumerate(lines) if ln.startswith(target + ":"))
+    body = [lines[start]]
+    for line in lines[start + 1:]:
+        if line and not line.startswith("\t"):
+            break
+        if not line.startswith("\t@#"):
+            body.append(line)
+    return "\n".join(body)
+
+
+def test_make_wiring_carry_keys_harvested_never_minted_and_rotate_names_its_key():
+    ensure = _ensure_generated_recipe()
+    assert "$(foreach k,$(SECRETS_CARRY_KEYS),--key $(k))" in ensure
+    assert "SECRETS_CARRY_KEYS),--ensure" not in MK.read_text(encoding="utf-8")
+    prod = _recipe("secrets-funnel-from-prod").split("\n")[0]
+    assert prod.index("secrets-harvest ") < prod.index("secrets-funnel-sync-from-bundle")
+    assert 'SECRETS_HARVEST_KEEP_SOURCE="$(KEY)' in _recipe("secrets-rotate")
