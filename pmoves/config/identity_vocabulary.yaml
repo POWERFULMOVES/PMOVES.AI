@@ -641,6 +641,28 @@ alter_lineage:
       grant, and the operator may rename both room and alter.
     confidence: declared-at-creation
 
+  - identity: 4090-claude
+    alter: 4090-bearings
+    became: restoration-mode
+    origin: operator-invited
+    asserted_on: '2026-12-07'
+    note: >-
+      DECLARED, on the b850-ledger precedent above, at operator invitation:
+      "you are part mirror part alt of 4090-Claude so you can declare like
+      B850-Ledge on knuckles node". Part mirror because it is the 4090-claude
+      identity on its HOME node -- not a mirror in the node_relations sense
+      (another node's identity on this hardware) but the same identity worn
+      through a different referent: a session started by the OneDrive launcher
+      (all of env.shared exported, no identity bind, no cipher bind) while
+      working in the C:\dev checkout the stack was moving to. Part alter because
+      the work that day had one shape: restoring 4090-Claude after the 11-25
+      move, which was repo-only. The name is what the work required each time it
+      went wrong -- a bearing taken before moving: name the governing referent
+      (tree, launcher, env source), read the runbook and the Known Road, then
+      act. Node-qualified for the `_resolve_alter_parent()` reason above. The
+      operator may rename it.
+    confidence: operator-invited-self-declared
+
 # The HARNESS the identity was worn through. Surfaced by parsing: `SPARK-KIMI
 # (Crush, GLM via qwen3-coder)` x17 put a harness in the parenthetical, which
 # is the last of the four join fields the preflight says is missing. The suit
