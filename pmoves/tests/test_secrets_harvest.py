@@ -742,3 +742,72 @@ def test_make_wiring_carry_keys_harvested_never_minted_and_rotate_names_its_key(
     prod = _recipe("secrets-funnel-from-prod").split("\n")[0]
     assert prod.index("secrets-harvest ") < prod.index("secrets-funnel-sync-from-bundle")
     assert 'SECRETS_HARVEST_KEEP_SOURCE="$(KEY)' in _recipe("secrets-rotate")
+
+
+# ---------------------------------------------------------------------------
+# ROLE KEYS -- the anon / service_role JWTs, refereed by the RUNNING Kong.
+# Kong's key-auth is an exact-string match on the key it started with
+# (CIPHER_TOKEN_STORE_RECOVERY_2026-10-22.md, "Kong is the last key-holder"),
+# so a key that merely VERIFIES under the live secret is still refused unless
+# it is Kong's string. Measured on the 4090 2026-12-07 after the move to
+# C:\dev: Kong's own keys answered 200 through PostgREST while the checkout's
+# key matched no Kong consumer. Harvest-only, like the JWT secret they are
+# signed with: a role key is never minted here (fill_self_generated mints).
+# ---------------------------------------------------------------------------
+FAKE_SERVICE_LIVE = "eyJ.service-role-live-fixture." + "s" * 12
+FAKE_ANON_LIVE = "eyJ.anon-live-fixture." + "a" * 12
+FAKE_SERVICE_OTHER = "eyJ.service-role-other-checkout." + "o" * 12
+ROLE_KEYS = ("SERVICE_ROLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY",
+             "ANON_KEY", "SUPABASE_ANON_KEY")
+
+
+def _kong_stack():
+    containers = {
+        "pmoves-supabase-kong-1": {"SUPABASE_SERVICE_KEY": FAKE_SERVICE_LIVE,
+                                   "SUPABASE_ANON_KEY": FAKE_ANON_LIVE},
+        # a consumer started elsewhere carries its own copy: not a vote
+        "pmoves-cipher-api-1": {"SUPABASE_SERVICE_KEY": FAKE_SERVICE_OTHER},
+    }
+    services = {"pmoves-supabase-kong-1": "supabase-kong", "pmoves-cipher-api-1": "cipher-api"}
+    return ServiceProbe(containers, services)
+
+
+def test_role_keys_are_harvested_from_kong_only(tmp_path):
+    env = _env(tmp_path)
+    plan = _plan(env, _kong_stack(), keys=ROLE_KEYS)
+    assert {d.state for d in plan} == {sh.STATE_HARVEST}
+    for k in ("SERVICE_ROLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY"):
+        assert _for(plan, k).value == FAKE_SERVICE_LIVE      # not cipher's copy
+        assert _for(plan, k).holders == ("pmoves-supabase-kong-1",)
+    for k in ("ANON_KEY", "SUPABASE_ANON_KEY"):
+        assert _for(plan, k).value == FAKE_ANON_LIVE
+
+
+def test_a_role_key_kong_does_not_hold_needs_adopt_live_by_name(tmp_path):
+    env = _env(tmp_path, f"SERVICE_ROLE_KEY={FAKE_SERVICE_OTHER}\n")
+    d = _for(_plan(env, _kong_stack(), keys=("SERVICE_ROLE_KEY",)), "SERVICE_ROLE_KEY")
+    assert d.state == sh.STATE_REFUSE
+    assert "SECRETS_HARVEST_ADOPT_LIVE=SERVICE_ROLE_KEY" in d.detail
+    assert FAKE_SERVICE_LIVE not in d.detail and FAKE_SERVICE_OTHER not in d.detail
+    plan = _plan(env, _kong_stack(), keys=("SERVICE_ROLE_KEY",),
+                 adopt_live={"SERVICE_ROLE_KEY"})
+    sh.apply_plan(plan, env_path=env)
+    assert env.read_text(encoding="utf-8") == f"SERVICE_ROLE_KEY={FAKE_SERVICE_LIVE}\n"
+
+
+def test_role_keys_ride_the_carry_list_and_the_generate_overlay():
+    carry = MK.read_text(encoding="utf-8")
+    block = carry[carry.index("SECRETS_CARRY_KEYS ?="):].split("\n\n")[0]
+    for k in ROLE_KEYS:
+        assert k in block, k
+        assert sh.HARVEST_SPECS[k].authority, k
+
+
+def test_every_harvested_carry_key_is_overlaid_by_generate():
+    # harvest writes env.shared; generate must carry those values to the tier
+    # files, or the consumers never see what Kong admits.
+    from pmoves.tools import secrets_sync as ss
+    carry = MK.read_text(encoding="utf-8")
+    block = carry[carry.index("SECRETS_CARRY_KEYS ?="):].split("\n\n")[0]
+    keys = [t for t in block.replace("\\", " ").split()[2:] if t.isupper()]
+    assert set(keys) <= set(ss.NODE_SOVEREIGN_KEYS), set(keys) - set(ss.NODE_SOVEREIGN_KEYS)

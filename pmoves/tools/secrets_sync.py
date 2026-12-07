@@ -595,8 +595,15 @@ _SOURCES = ("shell env", "secret map", "node env", "unset")
 # `secrets-funnel-sync-from-bundle`, and every expired/stale anon or service
 # key on a CI-pulled node would do the same. So `generate` overlays these from
 # env.shared, only where the bundle has no real value (a bundle value always
-# wins), and names what it took.
-NODE_SOVEREIGN_KEYS = ("JWT_SECRET", "SUPABASE_JWT_SECRET", "SUPABASE_DB_PASSWORD", "POSTGRES_PASSWORD")
+# wins), and names what it took. The role keys ride along: each node's Kong
+# admits only the exact key it started with, which secrets-harvest writes into
+# env.shared (HARVEST_SPECS authority supabase-kong). Without the overlay that
+# harvested value never reaches the tier env files the consumers read.
+NODE_SOVEREIGN_KEYS = (
+    "JWT_SECRET", "SUPABASE_JWT_SECRET", "SUPABASE_DB_PASSWORD", "POSTGRES_PASSWORD",
+    "SERVICE_ROLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY",
+    "ANON_KEY", "SUPABASE_ANON_KEY",
+)
 
 
 def _real(value: str) -> bool:

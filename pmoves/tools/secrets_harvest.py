@@ -180,6 +180,22 @@ for _k in ("JWT_SECRET", "SUPABASE_JWT_SECRET"):
 for _k in ("SUPABASE_DB_PASSWORD", "POSTGRES_PASSWORD"):
     HARVEST_SPECS[_k] = HarvestSpec(_SUPABASE_STATE, _DB_NOTE, authority=_DB_AUTHORITY)
 
+# ROLE KEYS. Signed under the JWT secret above, and refereed by the RUNNING Kong:
+# its key-auth is an exact-string match on the consumer key it started with
+# (CIPHER_TOKEN_STORE_RECOVERY_2026-10-22.md, "Kong is the last key-holder"), so
+# a key that merely VERIFIES under the live secret is still refused at the
+# gateway. Every label of a role takes Kong's one value, in compose's mapping:
+#   docker-compose.yml supabase-kong  SUPABASE_SERVICE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-${SERVICE_ROLE_KEY:-}}
+#   docker-compose.yml supabase-kong  SUPABASE_ANON_KEY=${ANON_KEY:-${SUPABASE_ANON_KEY:-}}
+# Harvest-only: when no Kong runs, fill_self_generated (secrets_sync) mints them.
+_SERVICE_AUTHORITY = (("supabase-kong", "SUPABASE_SERVICE_KEY"),)
+_ANON_AUTHORITY = (("supabase-kong", "SUPABASE_ANON_KEY"),)
+_ROLE_NOTE = "Kong admits only the exact consumer key it started with"
+for _k in ("SERVICE_ROLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY"):
+    HARVEST_SPECS[_k] = HarvestSpec(_SUPABASE_STATE, _ROLE_NOTE, authority=_SERVICE_AUTHORITY)
+for _k in ("ANON_KEY", "SUPABASE_ANON_KEY"):
+    HARVEST_SPECS[_k] = HarvestSpec(_SUPABASE_STATE, _ROLE_NOTE, authority=_ANON_AUTHORITY)
+
 
 @dataclass
 class Decision:

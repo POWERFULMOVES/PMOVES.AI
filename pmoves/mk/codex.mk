@@ -283,7 +283,12 @@ SECRETS_CARRY_KEYS ?= \
   JWT_SECRET \
   SUPABASE_JWT_SECRET \
   SUPABASE_DB_PASSWORD \
-  POSTGRES_PASSWORD
+  POSTGRES_PASSWORD \
+  SERVICE_ROLE_KEY \
+  SUPABASE_SERVICE_ROLE_KEY \
+  SUPABASE_SERVICE_KEY \
+  ANON_KEY \
+  SUPABASE_ANON_KEY
 
 .PHONY: secrets-ensure-generated secrets-harvest secrets-harvest-check
 secrets-ensure-generated: ensure-env-shared ## Recover live secrets from the running fleet, THEN mint only what is genuinely absent. Idempotent; never overwrites a live value.
