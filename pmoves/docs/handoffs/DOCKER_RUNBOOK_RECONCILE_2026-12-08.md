@@ -24,9 +24,39 @@
 
 Largest PMOVES volumes: minio-data 135.5 GB, tensorzero-clickhouse-data 103.1 GB, hi-rag-gpu-hf-cache 16.12 GB.
 
-`make -C pmoves docker-prune-all` result:
+`make -C pmoves docker-prune-all` result: **exit 0** on 5090 at about 15:10Z.
 
-<!-- PRUNE_RESULT_PENDING -->
+Inside the Docker VM, before -> after:
+
+| Type | Before | After | Note |
+|---|---|---|---|
+| Images | 177 (101 active), 386.9 GB | 94 (94 active), 220.2 GB | step 2 reported 159 GB reclaimed |
+| Containers | 108, 60.4 GB | 99, 56.3 GB | 4.18 GB of stopped containers removed |
+| Local volumes | 113, 493.4 GB | 107, 339.3 GB | inactive buildx state volumes swept; `pmoves_*` data volumes untouched |
+| Build cache | 415 entries, 85.6 GB | 378 entries, 83.3 GB | the `until=72h` filter left 38.4 GB marked reclaimable |
+| **Total inside the VM** | **1026 GB** | **699 GB** | about 327 GB freed |
+
+Host side, after the prune:
+
+| Item | Value |
+|---|---|
+| `docker_data.vhdx` | still 1010.8 GB |
+| C: free | 8.5 GB on 2026-12-07 -> 5.8 GB after the prune |
+
+None of the reclaim inside the VM reached the host. This is the measured proof that
+the vhdx does not shrink when space is freed inside it, and that compaction is the
+host-side lever. Compaction still has no primary-source provenance (§3).
+
+Other host-side consumers on C:, measured read-only. These are operator-owned
+observations, not recommendations; nothing here has a sourced procedure:
+
+| Consumer | Size |
+|---|---|
+| Ubuntu-22.04 `ext4.vhdx` | 961.7 GB |
+| a second WSL distro `ext4.vhdx` | 30.2 GB |
+| `hiberfil.sys` | 75 GB |
+| `pagefile.sys` | 84 GB |
+| Docker Desktop log directory | 74 MB |
 
 The policy-check fix the tool prints is Linux-only (`sudo bash pmoves/scripts/pmoves-daemon-log-rotation.sh`). On Docker Desktop the route is Settings -> Docker Engine, mirroring `deploy/provision/daemon.json`, then an operator-owned restart, then recreating containers. That sequence is now written down in `PMOVES_DISK_CLEANUP.md`.
 
@@ -97,9 +127,10 @@ Nothing here was promoted or synced. Gitlink promotion and fork sync belong to t
 ## 5. Operator-owned items
 
 1. **Docker Desktop log rotation on 5090** (and the other Docker Desktop nodes): planned window -> `make -C pmoves docker-disk-preflight` PASS -> Settings -> Docker Engine merge of `deploy/provision/daemon.json` -> Apply & restart -> `make -C pmoves docker-mcp-secrets-hydrate` -> `make -C pmoves recreate-svc SVC=<name>` per service -> `make -C pmoves docker-host-policy-check`. Restart is operator-owned. Whether Docker Desktop honours `live-restore` across its own restart is unmeasured; plan for a full outage.
-2. **vhdx compaction / sparse conversion of the existing `docker_data.vhdx`**: no primary-source procedure found. Needs an operator decision and a source before anyone runs anything.
+2. **vhdx compaction / sparse conversion of the existing `docker_data.vhdx`**: no primary-source procedure found. Needs an operator decision and a source before anyone runs anything. It is the remaining host-side lever for Docker's share of C: on 5090: the prune freed about 327 GB inside the VM and none of it reached the host (§1).
 3. **`.wslconfig` `sparseVhd` / `autoMemoryReclaim`** on 5090: applies only through `wsl --shutdown` (stops every distro). Planned window only. `sparseVhd` is documented for new VHDs only.
 4. **Fork sync and gitlink promotion**: via the `fleet-fork-sync` road, after a fresh audit.
+5. **Other C: consumers on 5090** (Ubuntu-22.04 `ext4.vhdx`, `hiberfil.sys`, `pagefile.sys`; §1): observations only. No change is recommended because none has a sourced procedure here.
 
 ## 6. Verification run by the delivery agent
 

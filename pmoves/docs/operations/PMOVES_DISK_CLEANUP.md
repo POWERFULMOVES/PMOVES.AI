@@ -208,8 +208,11 @@ Scripts behind them:
 - **Each WSL distro's `ext4.vhdx`.**
 
 Treat both as grow-only. Deleting data inside the VM frees space inside the
-filesystem; nothing read for this page documents a way to hand that space back to
-Windows for an existing, non-sparse vhdx.
+filesystem, but the vhdx file keeps its size. Measured on 5090 on 2026-12-08:
+`docker-prune-all` freed about 327 GB inside the VM, the vhdx stayed at 1010.8 GB,
+and C: free space went down, not up (table below). Nothing read for this page
+documents a way to hand that space back to Windows for an existing, non-sparse
+vhdx.
 
 ### Levers that have provenance
 
@@ -255,6 +258,8 @@ wsl/basic-commands). Those pages also do not say who manages Docker Desktop's
 `make -C pmoves docker-disk-preflight`: **PASS** (vhdx on internal NVMe, header
 ok, 0 disk events in 72 h, disk Healthy, VM init logs clean).
 
+Before the prune (`docker system df`):
+
 | Item | Value |
 |---|---|
 | `docker_data.vhdx` size | 1,085,312,860,160 bytes (about 1011 GiB) |
@@ -266,3 +271,30 @@ ok, 0 disk events in 72 h, disk Healthy, VM init logs clean).
 
 `docker system df` cannot see BuildKit state held in `buildx_buildkit_*` volumes
 (see the BuildKit section above), so the build-cache line is a floor.
+
+`make -C pmoves docker-prune-all`, exit 0, before -> after inside the VM:
+
+| Type | Before | After |
+|---|---|---|
+| Images | 177 (101 active), 386.9 GB | 94 (94 active), 220.2 GB |
+| Containers | 108, 60.4 GB | 99, 56.3 GB |
+| Local volumes | 113, 493.4 GB | 107, 339.3 GB (inactive buildx state volumes swept; `pmoves_*` data volumes untouched) |
+| Build cache | 415 entries, 85.6 GB | 378 entries, 83.3 GB (`until=72h` left 38.4 GB marked reclaimable) |
+| **Total** | **1026 GB** | **699 GB** |
+
+Host side after the prune: `docker_data.vhdx` still 1010.8 GB; C: free 5.8 GB,
+down from 8.5 GB the day before. The volume line is the BuildKit leak again:
+the only volumes `docker-prune-all` removes are dangling `buildx_buildkit_*`
+state volumes, so the 154 GB drop was builder state that `docker system df`
+does not count as build cache.
+
+Other host-side consumers on 5090's C:, measured read-only. They are listed as
+operator-owned observations only; this page has no sourced procedure for any of them:
+
+| Consumer | Size |
+|---|---|
+| Ubuntu-22.04 `ext4.vhdx` | 961.7 GB |
+| a second WSL distro `ext4.vhdx` | 30.2 GB |
+| `hiberfil.sys` | 75 GB |
+| `pagefile.sys` | 84 GB |
+| Docker Desktop log directory | 74 MB |
