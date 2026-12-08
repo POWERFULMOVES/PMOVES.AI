@@ -57,6 +57,7 @@ observations, not recommendations; nothing here has a sourced procedure:
 | `hiberfil.sys` | 75 GB |
 | `pagefile.sys` | 84 GB |
 | Docker Desktop log directory | 74 MB |
+| user-profile Temp directory | 31 GB (du, read-only; some entries permission-denied, so a floor) |
 
 The policy-check fix the tool prints is Linux-only (`sudo bash pmoves/scripts/pmoves-daemon-log-rotation.sh`). On Docker Desktop the route is Settings -> Docker Engine, mirroring `deploy/provision/daemon.json`, then an operator-owned restart, then recreating containers. That sequence is now written down in `PMOVES_DISK_CLEANUP.md`.
 
