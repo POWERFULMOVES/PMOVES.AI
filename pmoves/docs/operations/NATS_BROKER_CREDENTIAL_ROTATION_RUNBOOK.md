@@ -130,8 +130,31 @@ cutover, new-node deploy and redeploy.
 `docker restart` is **not** enough at any step: a restarted container keeps its
 frozen environment. Only recreation picks up the new value.
 
-`--dry-run` is not a `docker compose up` flag. `config --quiet` is the dry-run
-primitive, and `up --no-recreate --wait` is the no-op rehearsal.
+`--dry-run` exists only as a **global** flag (`docker compose --dry-run up ...`),
+not as an `up` option. The 2026-10 chain recorded it as nonexistent, which was
+wrong. This runbook still gates on `config --quiet` ("Only validate the
+configuration, don't print anything"), because that resolves interpolation
+through `with-env.sh` exactly as the real recreate will. `up --no-recreate --wait`
+is the no-op rehearsal.
+
+Provenance, checked 2026-12-08:
+- Official docs:
+  - [compose CLI](https://docs.docker.com/reference/cli/docker/compose/) and
+    [compose up](https://docs.docker.com/reference/cli/docker/compose/up/): the
+    `--wait`, `--wait-timeout`, `--no-recreate`, `--force-recreate`, `--no-deps`
+    and `--pull always|missing|never` flags;
+  - [compose restart](https://docs.docker.com/reference/cli/docker/compose/restart/):
+    "changes are not reflected after running this command";
+  - [variable interpolation](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/):
+    the shell environment ranks above `--env-file`;
+  - [NATS monitoring](https://docs.nats.io/running-a-nats-service/nats_admin/monitoring):
+    `/connz` with `limit` and `num_connections`.
+- Local, on SPARK:
+  - Docker Compose v5.2.0 lists the global `--dry-run`;
+  - `nats-server --help` (v2.11.8) lists `--user`, `--pass`, `-m/--http_port` and
+    `-sd/--store_dir`;
+  - a live `/connz` entry carries `ip`. `name` appears only when the client sets
+    one, which is why step 1.3 reads it with `.get("name","")`.
 
 ## 5. Verify
 
