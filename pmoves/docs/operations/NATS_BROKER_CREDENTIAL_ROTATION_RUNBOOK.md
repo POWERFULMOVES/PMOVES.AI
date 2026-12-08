@@ -33,6 +33,38 @@ Never print, paste, or commit the value at any step. Every tool below prints
 | A node that held the value is retired or re-imaged | Yes, if the old disk is not wiped |
 | Routine hygiene | Operator's call; no schedule is defined yet |
 
+## 0.5 Preconditions: stop here if any fails
+
+The first attempt on SPARK (2026-12-08) stopped at this step. Each check below
+is read-only.
+
+1. **The compose project must resolve.** Run the step 1.2 dry-run, and also the
+   exact invocation `make up-bus` uses, with its trailing `up -d nats` swapped for
+   `config --quiet` (see `make -n up-bus`). If either fails, **do not rotate**.
+   The broker takes the password as flags when its container is created, so a
+   rotated value that cannot be recreated means an outage. On SPARK it failed
+   with `required variable SECRET_KEY is missing a value` (tokenism-simulator).
+   That is fail-closed since 1fd84fc07 (2026-10-11), and no funnel source on main
+   provides the key. Every running container came back after the reboot through
+   its restart policy, not compose, which hid the problem. Provision the missing
+   key through the funnel (`make secrets-rotate KEY=SECRET_KEY`) before rotating
+   NATS, in the same window, because of point 2.
+2. **Know the CHIT bundle's provenance.** If
+   `${XDG_CONFIG_HOME:-~/.config}/pmoves/chit/env.cgp.json.provenance` exists,
+   the bundle was pulled by CI. `secrets-rotate` replaces it with a local export
+   that lacks the prod-only keys, and the next funnel drops them from the tier
+   files (see `pull_chit_bundle.sh`; measured on the 4090, 2026-09-03). Plan the
+   re-pull: `PMOVES_NODE=<node> make -C pmoves secrets-pull` after the rotation,
+   and `gh workflow run sync-secrets-local.yml` first if the 1-day artifact has
+   expired. `NATS_PASSWORD` is node-local, not delivered by that workflow, so
+   the re-pull does not revert it.
+3. **Check the CI-side copy.** `sync-secrets-local.yml` delivers the GitHub secret
+   `NATS_SPARK_PASSWORD`, described as "NATS leaf node auth for DGX Spark".
+   Whether it equals the broker password is not recorded. If it does, the
+   operator must also update it with `gh secret set`, piping the value from a
+   file and never writing it on the command line. Otherwise it is a stale copy
+   of the old value.
+
 ## 1. Inventory: who holds the value (read-only)
 
 Rotation breaks every holder you do not update. Inventory **before** touching
