@@ -175,6 +175,14 @@ tracked:
     freshness_days: 90
     severity: P2
     description: "Sanctioned host probe on every node (Glances, pinned release) — install, loopback/tailnet-only start-up, one-shot sitrep, blind spots, and the 2026-10-06 z890 Docker Desktop auto-update incident. Consulted when a node is already in trouble."
+  # Enrolled 2026-12-08. It named a make target that never existed and gave the
+  # Windows nodes raw prune lines the damage-control guard refuses, and nothing
+  # could see either. It now carries a dated make-target map with file:line
+  # anchors and dated 5090 disk measurements; both rot, so CI should see it age.
+  - path: pmoves/docs/operations/PMOVES_DISK_CLEANUP.md
+    freshness_days: 90
+    severity: P2
+    description: "Fleet Docker disk cleanup + log rotation — Linux and Docker Desktop make-target roads, the BuildKit builder leak, nightly coverage, the reconciled docker make-target map, and Windows/WSL2 vhdx growth (levers with provenance vs operator-owned open items)"
 
   # ── Access-path + secrets-road docs (enrolled 2026-09-04) ──────────────────
   # These describe how an operator or agent REACHES the fleet and how credentials

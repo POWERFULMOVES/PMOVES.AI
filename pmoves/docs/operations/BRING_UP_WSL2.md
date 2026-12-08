@@ -208,9 +208,17 @@ docker compose logs agent-zero
 cd pmoves
 make down          # Stop all services
 make clean-networks # Remove networks
-docker system prune -a --volumes  # Clean Docker (careful!)
+make docker-prune-all  # Clean Docker: containers, old images, build cache, inactive builders (volumes kept)
 make first-run     # Start fresh
 ```
+
+This "Reset Everything" now **keeps all data volumes**: it resets containers,
+networks and images, not data. Volume prune is banned fleet-wide
+(`.claude/PATTERNS.md` rows 38-41): data volumes can be briefly unreferenced while
+their container is down. To wipe one service's data on purpose, use
+`make volume-list` then `make volume-reset SERVICE=<name>`. That covers only the
+seven services in `VALID_SERVICES` (`pmoves/mk/infra.mk:11`); any other volume has
+no make road. Disk runbook: `PMOVES_DISK_CLEANUP.md`.
 
 ## WSL2-Specific Considerations
 
