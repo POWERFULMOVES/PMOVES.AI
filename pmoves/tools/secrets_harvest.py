@@ -123,6 +123,12 @@ class HarvestSpec:
     # unless the operator names which side wins. Empty for the ensure keys, whose
     # behaviour is unchanged: fill empty slots, never judge a filled one.
     authority: Tuple[Tuple[str, str], ...] = ()
+    # For a Supabase role key: the JWT ``role`` claim the authority's value must
+    # carry. When set, the authority is trusted only for a value that is a LIVE
+    # role key -- HS256, this role, verifying under the running PostgREST's
+    # secret, not expired. Kong admits any string it started with, so an exact
+    # match at the gateway does not make the key valid behind it.
+    jwt_role: Optional[str] = None
 
 
 # MEASURED against pmoves/docker-compose.yml on this branch, not assumed:
@@ -192,9 +198,38 @@ _SERVICE_AUTHORITY = (("supabase-kong", "SUPABASE_SERVICE_KEY"),)
 _ANON_AUTHORITY = (("supabase-kong", "SUPABASE_ANON_KEY"),)
 _ROLE_NOTE = "Kong admits only the exact consumer key it started with"
 for _k in ("SERVICE_ROLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY"):
-    HARVEST_SPECS[_k] = HarvestSpec(_SUPABASE_STATE, _ROLE_NOTE, authority=_SERVICE_AUTHORITY)
+    HARVEST_SPECS[_k] = HarvestSpec(_SUPABASE_STATE, _ROLE_NOTE, authority=_SERVICE_AUTHORITY,
+                                    jwt_role="service_role")
 for _k in ("ANON_KEY", "SUPABASE_ANON_KEY"):
-    HARVEST_SPECS[_k] = HarvestSpec(_SUPABASE_STATE, _ROLE_NOTE, authority=_ANON_AUTHORITY)
+    HARVEST_SPECS[_k] = HarvestSpec(_SUPABASE_STATE, _ROLE_NOTE, authority=_ANON_AUTHORITY,
+                                    jwt_role="anon")
+
+
+def _live_jwt_secret(
+    container_envs: Mapping[str, Mapping[str, str]], services: Mapping[str, str],
+) -> Optional[str]:
+    """The ONE secret the running PostgREST verifies with, or None if unknown."""
+    values = set(_authority_values(HARVEST_SPECS["JWT_SECRET"], container_envs, services).values())
+    return values.pop() if len(values) == 1 else None
+
+
+def _role_key_unfit(
+    spec: HarvestSpec, value: str,
+    container_envs: Mapping[str, Mapping[str, str]], services: Mapping[str, str],
+) -> Optional[str]:
+    """Why the authority's role key must NOT be adopted, or None when it is live.
+
+    Never returns or embeds the value."""
+    import time
+    from pmoves.tools.secrets_self_generated import _is_live_role_key
+
+    secret = _live_jwt_secret(container_envs, services)
+    if secret is None:
+        return "no single running PostgREST secret to verify it against"
+    if not _is_live_role_key(value, spec.jwt_role or "", secret, int(time.time())):
+        return ("it is not a live %s key under the running PostgREST secret "
+                "(expired, wrong role claim, or signed with another secret)" % spec.jwt_role)
+    return None
 
 
 @dataclass
@@ -418,6 +453,20 @@ def classify_authority(
         return Decision(key, STATE_SATISFIED, "absent and no %s running -- left to init" % where)
 
     live = distinct[0]
+    if spec.jwt_role:
+        unfit = _role_key_unfit(spec, live, container_envs, services)
+        if unfit is not None:
+            # Not a refusal: a Kong holding a dead key is not a referee. Leave the
+            # slot to fill_self_generated (which mints under the live secret) and
+            # say Kong must be recreated to pick the new key up. Refusing here
+            # would re-fire on every funnel after each re-mint.
+            return Decision(
+                key, STATE_SATISFIED, "running %s NOT adopted: %s" % (where, unfit),
+                warning=("%s: %s holds a key that is not fit to adopt (%s). It was not "
+                         "harvested. The generate step mints a live one; recreate Kong "
+                         "afterwards so it serves that key." % (key, where, unfit)),
+                holders=tuple(sorted(holders)),
+            )
     if filled and existing == live:
         return Decision(key, STATE_SATISFIED, "matches the running %s" % where)
     if filled and key in keep_source:

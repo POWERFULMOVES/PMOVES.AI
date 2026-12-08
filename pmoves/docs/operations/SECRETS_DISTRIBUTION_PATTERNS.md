@@ -181,14 +181,23 @@ funnel, with the OLD stack still running:
    (exit 3) and names each key. That refusal is the safety: nothing has been
    materialized from the invented values.
 3. Re-run naming the winner:
-   `SECRETS_HARVEST_ADOPT_LIVE="JWT_SECRET SUPABASE_JWT_SECRET SUPABASE_DB_PASSWORD POSTGRES_PASSWORD" make -C pmoves secrets-funnel-from-prod`.
+   `SECRETS_HARVEST_ADOPT_LIVE="JWT_SECRET SUPABASE_JWT_SECRET SUPABASE_DB_PASSWORD POSTGRES_PASSWORD SERVICE_ROLE_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_SERVICE_KEY ANON_KEY SUPABASE_ANON_KEY" make -C pmoves secrets-funnel-from-prod`.
+   The plan is all-or-nothing, so every refused key must be named. The five
+   role keys are refereed by the running `supabase-kong` (its key-auth is an
+   exact-string match on the key it started with), and Kong's value is adopted
+   only when it is a LIVE role key: HS256, the right `role` claim, verifying
+   under the running PostgREST secret, not expired. An unfit Kong key is
+   neither harvested nor refused; the harvest says so and leaves the slot to
+   step 4.
    The four ensure keys (`SECRET_KEY_BASE`, `VAULT_ENC_KEY`, both Logflare
    tokens) are harvested by the same step when the running containers agree;
    when they disagree it refuses, and the value is chosen with `secrets-rotate`.
    `make -C pmoves secrets-harvest-check` shows every verdict without writing.
-4. `fill_self_generated` re-mints anon/service_role under the adopted secret
-   (any key `signed_with_other_secret`, and expired ones), then
-   `make -C pmoves supa-env-fix-tier-ui`.
+4. When step 3 adopted Kong's live role keys, `fill_self_generated` leaves
+   them alone (they verify under the adopted secret). It re-mints anon /
+   service_role only where Kong's key was unfit or no Kong ran (any key
+   `signed_with_other_secret`, and expired ones); Kong must then be recreated
+   to serve the new key. Then `make -C pmoves supa-env-fix-tier-ui`.
 5. Verify `SUPABASE_SECRET_KEY` / `SUPABASE_PUBLISHABLE_KEY` are EMPTY in the new
    env (a populated pair is the duplicate-credential Kong crash loop, #2593/#2595),
    then recreate Supabase and cipher from the new checkout and run

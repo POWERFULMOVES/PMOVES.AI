@@ -754,21 +754,30 @@ def test_make_wiring_carry_keys_harvested_never_minted_and_rotate_names_its_key(
 # key matched no Kong consumer. Harvest-only, like the JWT secret they are
 # signed with: a role key is never minted here (fill_self_generated mints).
 # ---------------------------------------------------------------------------
-FAKE_SERVICE_LIVE = "eyJ.service-role-live-fixture." + "s" * 12
-FAKE_ANON_LIVE = "eyJ.anon-live-fixture." + "a" * 12
-FAKE_SERVICE_OTHER = "eyJ.service-role-other-checkout." + "o" * 12
+import pytest  # noqa: E402
+from pmoves.tools.secrets_self_generated import derive_supabase_jwt as _mint  # noqa: E402
+
+# Real HS256 tokens: the harvest now adopts Kong's key only when it is a LIVE
+# role key under the running PostgREST secret (FAKE_JWT_LIVE below).
+FAKE_SERVICE_LIVE = _mint(FAKE_JWT_LIVE, "service_role")
+FAKE_ANON_LIVE = _mint(FAKE_JWT_LIVE, "anon")
+FAKE_SERVICE_OTHER = _mint(FAKE_JWT_INVENTED, "service_role")
 ROLE_KEYS = ("SERVICE_ROLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY",
              "ANON_KEY", "SUPABASE_ANON_KEY")
 
 
-def _kong_stack():
+def _kong_stack(service=None, anon=None, postgrest=True):
     containers = {
-        "pmoves-supabase-kong-1": {"SUPABASE_SERVICE_KEY": FAKE_SERVICE_LIVE,
-                                   "SUPABASE_ANON_KEY": FAKE_ANON_LIVE},
+        "pmoves-supabase-kong-1": {
+            "SUPABASE_SERVICE_KEY": FAKE_SERVICE_LIVE if service is None else service,
+            "SUPABASE_ANON_KEY": FAKE_ANON_LIVE if anon is None else anon},
         # a consumer started elsewhere carries its own copy: not a vote
         "pmoves-cipher-api-1": {"SUPABASE_SERVICE_KEY": FAKE_SERVICE_OTHER},
     }
     services = {"pmoves-supabase-kong-1": "supabase-kong", "pmoves-cipher-api-1": "cipher-api"}
+    if postgrest:
+        containers["pmoves-supabase-postgrest-1"] = {"PGRST_JWT_SECRET": FAKE_JWT_LIVE}
+        services["pmoves-supabase-postgrest-1"] = "supabase-postgrest"
     return ServiceProbe(containers, services)
 
 
@@ -793,6 +802,34 @@ def test_a_role_key_kong_does_not_hold_needs_adopt_live_by_name(tmp_path):
                  adopt_live={"SERVICE_ROLE_KEY"})
     sh.apply_plan(plan, env_path=env)
     assert env.read_text(encoding="utf-8") == f"SERVICE_ROLE_KEY={FAKE_SERVICE_LIVE}\n"
+
+
+@pytest.mark.parametrize("label, service, anon", [
+    ("expired", _mint(FAKE_JWT_LIVE, "service_role", iat=1, exp=2), None),
+    ("other secret", FAKE_SERVICE_OTHER, None),
+    ("service key in anon slot", None, _mint(FAKE_JWT_LIVE, "service_role")),
+    ("not a jwt", "not-a-jwt-at-all-xxxxxxxxxxxx", None),
+])
+def test_kong_holding_an_unfit_role_key_is_not_adopted_and_not_refused(tmp_path, label, service, anon):
+    # P2 from review: Kong admits any string it started with, so its key is only
+    # adopted when it is LIVE under the running PostgREST secret. An unfit one is
+    # neither harvested nor refused -- refusing would re-fire after every re-mint.
+    key = "ANON_KEY" if anon is not None else "SERVICE_ROLE_KEY"
+    for env_text in ("", f"{key}=already-set-by-generate\n"):
+        env = _env(tmp_path, env_text)
+        d = _for(_plan(env, _kong_stack(service=service, anon=anon), keys=(key,)), key)
+        assert d.state == sh.STATE_SATISFIED, label
+        assert d.value is None and "NOT adopted" in d.reason, label
+        assert "recreate Kong" in (d.warning or ""), label
+        bad = service if service is not None else anon
+        assert bad not in (d.reason + (d.warning or "") + d.detail), label
+
+
+def test_role_key_without_a_running_postgrest_is_not_adopted(tmp_path):
+    env = _env(tmp_path)
+    plan = _plan(env, _kong_stack(postgrest=False), keys=ROLE_KEYS)
+    assert all(d.state == sh.STATE_SATISFIED and d.value is None for d in plan)
+    assert all("no single running PostgREST secret" in d.reason for d in plan)
 
 
 def test_role_keys_ride_the_carry_list_and_the_generate_overlay():
