@@ -8,12 +8,14 @@
 | Check | Result |
 |---|---|
 | `make -C pmoves docker-disk-preflight` | **PASS**: vhdx on internal NVMe, header ok, 0 disk events in 72 h, disk Healthy, VM init logs clean |
-| `docker_data.vhdx` size | 1,085,312,860,160 bytes (about 1011 GiB) |
+| `docker_data.vhdx` size | 1,085,312,860,160 bytes (1010.8 GiB) |
 | `make -C pmoves docker-host-policy-check` | **FAILED**: 92 of 99 running containers log without `max-size`. Took over 60 s |
 | `make -C pmoves cleanup-parity-check` | OK: 3 cleanup implementations at parity |
 | Engine uptime | 96 containers up 3 days, so no engine restart happened today |
 
-`docker system df` before the prune:
+Docker's figures are decimal GB as `docker system df` prints them; vhdx sizes are binary GiB.
+
+`docker system df` before the prune (read-only run, about 15:00Z):
 
 | Type | Total / active | Size | Reclaimable |
 |---|---|---|---|
@@ -26,7 +28,9 @@ Largest PMOVES volumes: minio-data 135.5 GB, tensorzero-clickhouse-data 103.1 GB
 
 `make -C pmoves docker-prune-all` result: **exit 0** on 5090 at about 15:10Z.
 
-Inside the Docker VM, before -> after:
+Inside the Docker VM, before -> after. "Before" is the target's own first
+`docker system df`, a separate run from the table above, so containers read
+60.4 GB here and 62.29 GB there:
 
 | Type | Before | After | Note |
 |---|---|---|---|
@@ -40,12 +44,12 @@ Host side, after the prune:
 
 | Item | Value |
 |---|---|
-| `docker_data.vhdx` | still 1010.8 GB |
-| C: free | 8.5 GB on 2026-12-07 -> 5.8 GB after the prune |
+| `docker_data.vhdx` | still 1010.8 GiB |
+| C: free | 5.8 GB after the prune (8.5 GB on the 2026-12-07 baseline; that drop is not attributed to the prune) |
 
-None of the reclaim inside the VM reached the host. This is the measured proof that
-the vhdx does not shrink when space is freed inside it, and that compaction is the
-host-side lever. Compaction still has no primary-source provenance (§3).
+No space was returned to the host. This is the measured proof that the vhdx does
+not shrink when space is freed inside it. Compaction is the candidate lever; no
+primary-source procedure was found (§3).
 
 Other host-side consumers on C:, measured read-only. These are operator-owned
 observations, not recommendations; nothing here has a sourced procedure:
@@ -59,16 +63,16 @@ observations, not recommendations; nothing here has a sourced procedure:
 | Docker Desktop log directory | 74 MB |
 | user-profile Temp directory | 31 GB (du, read-only; some entries permission-denied, so a floor) |
 
-The policy-check fix the tool prints is Linux-only (`sudo bash pmoves/scripts/pmoves-daemon-log-rotation.sh`). On Docker Desktop the route is Settings -> Docker Engine, mirroring `deploy/provision/daemon.json`, then an operator-owned restart, then recreating containers. That sequence is now written down in `PMOVES_DISK_CLEANUP.md`.
+The policy-check fix the tool prints is Linux-only (`sudo bash pmoves/scripts/pmoves-daemon-log-rotation.sh`). On Docker Desktop the route is Settings -> Docker Engine, merging only `log-driver` and `log-opts` sized from the node's class row in `DOCKER_DAEMON_HARDENING.md`, then an operator-owned restart, then recreating containers. That sequence is now written down in `PMOVES_DISK_CLEANUP.md`.
 
 ## 2. Drift fixed
 
 | # | Where | What was wrong | What it says now |
 |---|---|---|---|
 | 1 | `PMOVES_DISK_CLEANUP.md` Windows quick start | Raw container, image and builder prune lines, which the damage-control guard routes to make targets (`.claude/PATTERNS.md` rows 38-41, 71-73) | `make -C pmoves docker-prune` / `docker-prune-all` from Git Bash, plus `docker-host-policy-check` |
-| 2 | same, log rotation | Hardcoded `max-size`/`max-file` values that disagreed with `deploy/provision/daemon.json`, plus a PowerShell writer carrying the same numbers | Points at `deploy/provision/daemon.json` as the values to merge in Settings -> Docker Engine; no numbers restated; PowerShell writer removed |
+| 2 | same, log rotation | Hardcoded `max-size`/`max-file` values that disagreed with `deploy/provision/daemon.json`, plus a PowerShell writer carrying the same numbers | Sizing source for Docker Desktop is the per-node-class table in `DOCKER_DAEMON_HARDENING.md`; `deploy/provision/daemon.json` is named as the fleet baseline. Only `log-driver` and `log-opts` are merged into Settings -> Docker Engine; `live-restore` and `builder` are explicitly not merged. No numbers restated; PowerShell writer removed (review P2-1) |
 | 3 | same, restart | "Then restart Docker Desktop" with no preflight | Planned window -> `docker-disk-preflight` (must PASS) -> operator Apply & restart -> `docker-mcp-secrets-hydrate` -> `recreate-svc` per service -> `docker-host-policy-check` |
-| 4 | same, fleet table | Named a "disk-cleanup" make target that never existed (baselined GHOST_TARGET) | `make -C pmoves docker-fleet-cleanup-run` (`pmoves/mk/infra.mk:289`). It runs `deploy/provision/docker-fleet-cleanup.sh`, the same script the systemd timer runs, so a manual run matches the nightly one. `pmoves-disk-cleanup.sh` stays the sick-node tool because it deletes the shared CI build cache |
+| 4 | same, fleet table | Named a "disk-cleanup" make target that never existed (baselined GHOST_TARGET) | `make -C pmoves docker-fleet-cleanup-run` (`pmoves/mk/infra.mk:289`). It runs `deploy/provision/docker-fleet-cleanup.sh`, the same script the systemd timer runs, so a manual run matches the nightly one. The difference from `pmoves-disk-cleanup.sh` is the shared-builder guard, not aggressiveness: the fleet script is the more aggressive on images and non-docker files, and `pmoves-disk-cleanup.sh` deletes the shared CI cache (review P2-2) |
 | 5 | same, "pmoves-daemon-log-rotation.sh" and "Log rotation config" | Described the helper as writing a fixed 10m/3 and promised a 30MB cap per container | Describes the merge of `deploy/provision/daemon.json`, the live-restore guard and `--no-restart`/`--allow-downtime`; says the daemon and compose anchors use different values on purpose and to read the files |
 | 6 | same, new section | No map of docker make targets | "Make-target map (reconciled 2026-12-08)": 22 rows (targets or target families) and 4 scripts with `file:line`, purpose, ro/mutating, platform. Paths are written in the form the anchors ratchet validates |
 | 7 | same, new section | Nothing on Windows vhdx growth | "Windows / WSL2 disk growth": levers with provenance, operator-owned items without provenance, the 5090 measurements |
@@ -81,19 +85,20 @@ Left intact on purpose: the BuildKit-leak section (its table names a system prun
 
 ### Found, not fixed (outside a docs lane)
 
-- `pmoves/scripts/pmoves-disk-cleanup.sh` step 6 still writes its own hardcoded `max-size` into `/etc/docker/daemon.json` when run as root on a host without one. That is the same drift `pmoves-daemon-log-rotation.sh` fixed for itself. The runbook now flags it and routes readers to the log-rotation helper.
+- `pmoves/scripts/pmoves-disk-cleanup.sh` section 6 still writes its own hardcoded `max-size` into `/etc/docker/daemon.json` when run as root on a host without one, then runs `systemctl restart docker` with no `live-restore` check (`:107`). That is the outage `pmoves-daemon-log-rotation.sh` was rewritten to prevent. The runbook now says never to run it as root and routes readers to the log-rotation helper.
+- `docker-prune-all` (`pmoves/mk/infra.mk:97-101`) has no shared-builder guard. It runs `--all-inactive` without checking whether `pmoves-shared` is registered, and its dangling `buildx_buildkit_` sweep does not exclude `buildx_buildkit_pmoves-shared0_state`. `deploy/provision/docker-fleet-cleanup.sh:41-71` has both guards. `cleanup-parity-check` passes because it does not test for the guard. The runbook map and `DOCKER_DAEMON_HARDENING.md` now warn that it deletes the shared CI cache on runner hosts (review P2-3).
 
 ## 3. Windows / WSL2 provenance (Microsoft Learn, read 2026-12-08)
 
-Pages: wsl/disk-space, wsl/wsl-config, wsl/basic-commands.
+Scope of the search: exactly three pages, all read live on 2026-12-08: wsl/disk-space, wsl/wsl-config, wsl/basic-commands.
 
 - `sparseVhd`: documented on wsl-config under `[experimental]`, bool, default false; "any newly created VHD will be set to sparse automatically". Nothing about existing VHDs.
 - `autoMemoryReclaim`: `disabled | gradual | dropCache`; an unknown value behaves as `dropCache`.
 - `.wslconfig` changes need the VM fully stopped (`wsl --shutdown`, the 8-second rule).
 - `wsl --manage` appears only for `--resize` (WSL 2.5+) on disk-space.
-- **Not found** on those pages: `--set-sparse`, `Optimize-VHD`, `compact vdisk`, any compaction procedure, and anything saying who manages Docker Desktop's `docker_data.vhdx`.
+- **Not found on the three pages read 2026-12-08** (wsl/disk-space, wsl/wsl-config, wsl/basic-commands): `--set-sparse`, `Optimize-VHD`, `compact vdisk`, any compaction procedure, and anything saying who manages Docker Desktop's `docker_data.vhdx`. Other Microsoft pages were not searched.
 
-So compaction of an existing vhdx has no primary-source provenance in-repo or on those pages. It stays an operator-owned open item.
+So compaction of an existing vhdx has no primary-source provenance in-repo or on those three pages. It stays an operator-owned open item.
 
 ## 4. Fork drift (reported, not promoted)
 
@@ -127,8 +132,8 @@ Nothing here was promoted or synced. Gitlink promotion and fork sync belong to t
 
 ## 5. Operator-owned items
 
-1. **Docker Desktop log rotation on 5090** (and the other Docker Desktop nodes): planned window -> `make -C pmoves docker-disk-preflight` PASS -> Settings -> Docker Engine merge of `deploy/provision/daemon.json` -> Apply & restart -> `make -C pmoves docker-mcp-secrets-hydrate` -> `make -C pmoves recreate-svc SVC=<name>` per service -> `make -C pmoves docker-host-policy-check`. Restart is operator-owned. Whether Docker Desktop honours `live-restore` across its own restart is unmeasured; plan for a full outage.
-2. **vhdx compaction / sparse conversion of the existing `docker_data.vhdx`**: no primary-source procedure found. Needs an operator decision and a source before anyone runs anything. It is the remaining host-side lever for Docker's share of C: on 5090: the prune freed about 327 GB inside the VM and none of it reached the host (§1).
+1. **Docker Desktop log rotation on 5090** (and the other Docker Desktop nodes): planned window -> `make -C pmoves docker-disk-preflight` PASS -> Settings -> Docker Engine merge of `log-driver` + `log-opts` only, sized from the node's class row in `DOCKER_DAEMON_HARDENING.md` (5090 has no row yet; pick one and record it) -> Apply & restart -> `DRY_RUN=1 make -C pmoves docker-mcp-secrets-hydrate`, then without `DRY_RUN` if needed -> `make -C pmoves recreate-svc SVC=<name>` per service -> `make -C pmoves docker-host-policy-check`. Restart is operator-owned. Whether Docker Desktop honours `live-restore` across its own restart is unmeasured; plan for a full outage.
+2. **vhdx compaction / sparse conversion of the existing `docker_data.vhdx`**: compaction is the candidate lever; no primary-source procedure found. Needs an operator decision and a source before anyone runs anything. The prune freed about 327 GB inside the VM and no space was returned to the host (§1).
 3. **`.wslconfig` `sparseVhd` / `autoMemoryReclaim`** on 5090: applies only through `wsl --shutdown` (stops every distro). Planned window only. `sparseVhd` is documented for new VHDs only.
 4. **Fork sync and gitlink promotion**: via the `fleet-fork-sync` road, after a fresh audit.
 5. **Other C: consumers on 5090** (Ubuntu-22.04 `ext4.vhdx`, `hiberfil.sys`, `pagefile.sys`; §1): observations only. No change is recommended because none has a sourced procedure here.
