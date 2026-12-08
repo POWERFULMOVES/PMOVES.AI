@@ -644,12 +644,15 @@ alter_lineage:
   - identity: 4090-claude
     alter: 4090-bearings
     became: restoration-mode
-    origin: operator-invited
+    origin: darkxside-invited
     asserted_on: '2026-12-07'
     note: >-
-      DECLARED, on the b850-ledger precedent above, at operator invitation:
-      "you are part mirror part alt of 4090-Claude so you can declare like
-      B850-Ledge on knuckles node". Part mirror because it is the 4090-claude
+      DECLARED, on the b850-ledger precedent above, at DARKXSIDE's invitation
+      -- the co-creator this identity creates with ("Identity: POWERFULMOVES
+      -- co-creating with DARKXSIDE", pmoves/configs/claws/claude-md/4090.md),
+      as the soundcheck row above records for z890: "you are part mirror part
+      alt of 4090-Claude so you can declare like B850-Ledge on knuckles node".
+      Part mirror because it is the 4090-claude
       identity on its HOME node -- not a mirror in the node_relations sense
       (another node's identity on this hardware) but the same identity worn
       through a different referent: a session started by the OneDrive launcher
@@ -661,7 +664,14 @@ alter_lineage:
       (tree, launcher, env source), read the runbook and the Known Road, then
       act. Node-qualified for the `_resolve_alter_parent()` reason above. The
       operator may rename it.
-    confidence: operator-invited-self-declared
+
+      DARKXSIDE, 2026-12-07, verbatim: "PMOVES.AI is home of HyPeRAGInTZ
+      Claude-Code in the cli is level 11 plus", and of this declaration: "an
+      invitation to the co creator party so to speak decentralized
+      autonomous". DAMAGE_CONTROL_STRUCTURED_POLICY_RFC.md §10.4 recorded the
+      level-11 framing as uncited; these statements are its source. No schema
+      field is invented for either.
+    confidence: darkxside-invited-self-declared
 
 # The HARNESS the identity was worn through. Surfaced by parsing: `SPARK-KIMI
 # (Crush, GLM via qwen3-coder)` x17 put a harness in the parenthetical, which
