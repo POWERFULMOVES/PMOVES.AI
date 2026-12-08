@@ -214,32 +214,38 @@ runner host. This is a stale container unrelated to PMOVES.AI services.
 ### Recommended Cleanup
 
 ```bash
-# List all containers (including stopped)
+# Identify (read-only): all containers, including stopped
 docker ps -a
 
-# Remove stale containers
-docker container prune
-
-# For periodic cleanup, add a cron job or systemd timer:
-# 0 3 * * 0  docker container prune -f --filter "until=168h"
+# Remove stopped containers + dangling images (volumes untouched)
+make -C pmoves docker-prune
 ```
+
+A stale container that is still **running** (as `epic_blackwell` was) is not
+touched by any prune. Stopping and removing it by name is a decision for the
+host's owner, not a sweep.
 
 ### Runner Host Hygiene
 
-Self-hosted GitHub Actions runners accumulate containers and images over time.
-Schedule periodic cleanup:
+Self-hosted GitHub Actions runners accumulate containers, images and BuildKit
+state over time. Do not hand-roll a cron line; use the scheduled roads that
+already exist (runbook: [`PMOVES_DISK_CLEANUP.md`](PMOVES_DISK_CLEANUP.md)):
 
 ```bash
-# Remove stopped containers older than 7 days
-docker container prune -f --filter "until=168h"
+# Daily systemd timer on this host (Linux, root): installs
+# deploy/provision/docker-fleet-cleanup.sh + .service + .timer (03:00 local, Persistent)
+sudo make -C pmoves docker-fleet-cleanup-install
+make -C pmoves docker-fleet-cleanup-status
 
-# Remove dangling images
-docker image prune -f
-
-# Full cleanup (safe — excludes volumes)
-# Equivalent to: make -C pmoves docker-prune
-docker system prune -f --filter "until=72h"
+# On demand
+make -C pmoves docker-fleet-cleanup-run   # same script the timer runs
+make -C pmoves docker-prune               # stopped containers + dangling images
+make -C pmoves docker-prune-all           # + unused images >72h, build cache >72h, inactive buildx builders
 ```
+
+Registered runner hosts are also cleaned nightly by
+`.github/workflows/runner-maintenance.yml` (host list and coverage gaps in
+`PMOVES_DISK_CLEANUP.md`). None of these touch data volumes.
 
 ## Reference
 
