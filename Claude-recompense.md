@@ -19,6 +19,7 @@ A recompense is an account of what went wrong and what is being given back. This
 | 12-06 17:05 EST | Docker Desktop failed to write its settings file: disk full again. C: showed 25 GB free of 3.7 TB. | This session |
 | 12-06 | I ran raw `docker system df -v`, `docker inspect`, hand-parsed output, and wrote prune, vhdx-compaction and `.wslconfig` advice from general knowledge. | The repo already has `make -C pmoves volume-list`, `docker-prune`, `docker-prune-all`, `docker-host-policy-check` (`pmoves/mk/infra.mk`), the fleet runbook `pmoves/docs/operations/PMOVES_DISK_CLEANUP.md` (including the BuildKit builder-leak section that names the exact volumes I "discovered"), and the `.wslconfig` block in `pmoves/docs/operations/GLANCES_RUNBOOK.md` |
 | 12-06 22:33 | I renamed a duplicate `glances` scrape job to `glances-5090` in `pmoves/monitoring/prometheus/prometheus.yml` on the node's `main` checkout. The file is live-mounted into `monitoring-prometheus-1`, which had restarted 2,621 times since 11-24. No claim, no delivery body, no reviewer. | AGNOTE4482 Three-Body pattern; my own identity instruction: claim before any edit, then delegate |
+| 12-08 00:35 to 00:47 | Verifier confirmed the rename 5/5 and found both Glances targets DOWN; the local job targeted port 9091, which `GLANCES_RUNBOOK.md` (lines 278 to 286) reserves for Headscale. I reverted the file to `main`. | Register NOTE 2026-12-08T00:47:01Z on the lane |
 | 12-07 17:21 EST | C: at 8.5 GB free. Docker's internal data disk at 100 % (952 of 1007 GB). | This session |
 | 12-06 to 12-07 | 5090-CLAUDE held no live register claim. `feat/titanmail-mcp` lapsed 12-06 06:18Z; the two 11-30 design lanes lapsed 12-04. | `pmoves/docs/AGENTS/AGNOTE4482PHI.t1.md` |
 
@@ -29,7 +30,7 @@ A recompense is an account of what went wrong and what is being given back. This
 3. **Hand-rolled levers that duplicate the fleet runbook.** `PMOVES_DISK_CLEANUP.md` documents the `buildx_buildkit_*_state` leak, the nightly cap, and fleet policy (volume prune banned). The Glances runbook documents `sparseVhd` and `autoMemoryReclaim` with the 8-second rule and the warning that `wsl --shutdown` stops every distro.
 4. **No provenance labels.** vhdx compaction (diskpart / Hyper-V cmdlets), `powercfg /h off`, and pagefile caps appear nowhere in the repo. I presented them beside sourced items without saying so. They remain general knowledge until an operator-approved runbook carries them.
 5. **Solo Three-Body on a node incident.** Investigation, delivery and verification by one body. The Village Rule says no agent operates alone in production validation. I called my solo work an "extended review"; it was unreviewed.
-6. **Unclaimed live edit.** The prometheus.yml rename. Correct fix, wrong road.
+6. **Unclaimed live edit.** The prometheus.yml rename. Wrong road, and on review also the wrong fix: the job it preserved pointed at a port the Glances runbook reserves for Headscale. A verifier found that in twenty minutes; I had declared it fixed.
 7. **No live claim while operating.** The register is how the fleet sees who is on a node. For two days it showed no one on 5090.
 8. **Wrong framing of the Cipher outage.** When `pmoves-cipher` returned 401, I treated grounding as unavailable. BOOTSTRAP and `.claude/CLAUDE.md` say: if Cipher is not connected, say so and use the files. The files were never down.
 
@@ -99,7 +100,7 @@ Gates: `pmoves/tests/test_identity_lineage.py` and `pmoves/tests/test_launcher_w
 - This document, committed on the lane branch.
 - The alternate identity entry (§ 5) with its gates run.
 - The Fable suit (§ 6).
-- Verifier pass on the prometheus.yml rename: config parses, no duplicate job names, zero restarts since 2026-12-06T22:34Z, diff versus `main` is the single `glances-5090` block. Then either it rides this PR or the operator says revert.
+- Verifier pass on the prometheus.yml rename: **done 2026-12-08T00:35Z, 5/5** (promtool valid, 37 unique job names, zero restarts since 2026-12-06T22:34:49Z, diff versus `main` was the single `glances-5090` block). The verifier also found both Glances targets DOWN, and `GLANCES_RUNBOOK.md` lines 278 to 286 say port 9091 is Headscale's registered slot and is avoided; Glances exports on 9092, which the committed job already scrapes. The local 11-24 addition was wrong by provenance, not merely duplicated. **Resolution: the file on the 5090 checkout was reverted to `main` at 00:47Z** (register NOTE on the lane, pushed e900063e861). The running container keeps the old file until its next restart; one dead target, harmless. Open and operator-owned: no Glances exporter listens on 9092 on this host, so runbook item F12 is wired in config but not running on 5090.
 
 **Operator-owned, unchanged from the disk review but now with provenance:**
 
