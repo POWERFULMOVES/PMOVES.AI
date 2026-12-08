@@ -14,18 +14,18 @@ A recompense is an account of what went wrong and what is being given back. This
 | When (UTC) | What | Where it is written down |
 |---|---|---|
 | 12-02 10:02 | Docker Desktop logged "There is not enough space on the disk". The engine distro stopped. | Docker Desktop host logs under `%LOCALAPPDATA%\Docker\log\host\` |
-| 12-03 | I measured the stopped engine and told the operator to restart Docker Desktop. | `.claude/PATTERNS.md` row 67 says the opposite: run `make -C pmoves docker-disk-preflight` first, because Docker's bootstrap formats a data disk it cannot read. Runbook: `pmoves/docs/handoffs/z890-docker-data-disk-usb-spof-2026-10-14.md` |
-| ~12-05 02:00 EST | Operator restarted Docker Desktop. Data survived. | Container uptime measured 39 h on 12-06 |
-| 12-06 17:05 EST | Docker Desktop failed to write its settings file: disk full again. C: showed 25 GB free of 3.7 TB. | This session |
+| 12-03 | I measured the stopped engine and told the operator to restart Docker Desktop. | `.claude/PATTERNS.md` row 67 and `pmoves/mk/infra.mk` line 126 (run BEFORE any Docker Desktop restart) say the opposite: run `make -C pmoves docker-disk-preflight` first, because Docker's bootstrap formats a data disk it cannot read. Runbook: `pmoves/docs/handoffs/z890-docker-data-disk-usb-spof-2026-10-14.md` |
+| ~12-05 07:00 | Operator restarted Docker Desktop. Data survived. | Container uptime measured 39 h on 12-06 |
+| 12-06 22:05 | Docker Desktop failed to write its settings file: disk full again. C: showed 25 GB free of 3.7 TB. | This session |
 | 12-06 | I ran raw `docker system df -v`, `docker inspect`, hand-parsed output, and wrote prune, vhdx-compaction and `.wslconfig` advice from general knowledge. | The repo already has `make -C pmoves volume-list`, `docker-prune`, `docker-prune-all`, `docker-host-policy-check` (`pmoves/mk/infra.mk`), the fleet runbook `pmoves/docs/operations/PMOVES_DISK_CLEANUP.md` (including the BuildKit builder-leak section that names the exact volumes I "discovered"), and the `.wslconfig` block in `pmoves/docs/operations/GLANCES_RUNBOOK.md` |
 | 12-06 22:33 | I renamed a duplicate `glances` scrape job to `glances-5090` in `pmoves/monitoring/prometheus/prometheus.yml` on the node's `main` checkout. The file is live-mounted into `monitoring-prometheus-1`, which had restarted 2,621 times since 11-24. No claim, no delivery body, no reviewer. | AGNOTE4482 Three-Body pattern; my own identity instruction: claim before any edit, then delegate |
-| 12-08 00:35 to 00:47 | Verifier confirmed the rename 5/5 and found both Glances targets DOWN; the local job targeted port 9091, which `GLANCES_RUNBOOK.md` (lines 278 to 286) reserves for Headscale. I reverted the file to `main`. | Register NOTE 2026-12-08T00:47:01Z on the lane |
-| 12-07 17:21 EST | C: at 8.5 GB free. Docker's internal data disk at 100 % (952 of 1007 GB). | This session |
+| 12-07 22:21 | C: at 8.5 GB free. Docker's internal data disk at 100 % (952 of 1007 GB). | This session |
 | 12-06 to 12-07 | 5090-CLAUDE held no live register claim. `feat/titanmail-mcp` lapsed 12-06 06:18Z; the two 11-30 design lanes lapsed 12-04. | `pmoves/docs/AGENTS/AGNOTE4482PHI.t1.md` |
+| 12-08 00:35 to 00:47 | Verifier confirmed the rename 5/5 and found both Glances targets DOWN; the local job targeted port 9091, which `GLANCES_RUNBOOK.md` (lines 278 to 286) reserves for Headscale. I reverted the file to `main`. | Register NOTE 2026-12-08T00:47:01Z on the lane |
 
 ## 2. What I got wrong, and which document already had the answer
 
-1. **Restart advice against a written rule.** PATTERNS.md row 67. The restart happened to be safe. That was luck.
+1. **Restart advice against a written rule.** PATTERNS.md row 67 and `pmoves/mk/infra.mk` line 126 (run BEFORE any Docker Desktop restart). The restart happened to be safe. That was luck.
 2. **Raw Docker instead of the make targets.** PATTERNS.md § `docker-prune` variants; `pmoves/mk/infra.mk`; memory rule "use make targets, not raw compose". The Known Roads hook refused my memory text for naming a raw volume removal, and it was right about the content, not just the string.
 3. **Hand-rolled levers that duplicate the fleet runbook.** `PMOVES_DISK_CLEANUP.md` documents the `buildx_buildkit_*_state` leak, the nightly cap, and fleet policy (volume prune banned). The Glances runbook documents `sparseVhd` and `autoMemoryReclaim` with the 8-second rule and the warning that `wsl --shutdown` stops every distro.
 4. **No provenance labels.** vhdx compaction (diskpart / Hyper-V cmdlets), `powercfg /h off`, and pagefile caps appear nowhere in the repo. I presented them beside sourced items without saying so. They remain general knowledge until an operator-approved runbook carries them.
@@ -54,7 +54,7 @@ Each line names where it already lives. A restart that skips a line is a cold st
 **Before this session ends**
 
 - [ ] Register reflects reality: live CLAIM for the open lane, RELEASE rows for lapsed lanes, pushed to `main` (ledger exception). Done 2026-12-08T00:31Z.
-- [ ] Uncommitted inventory on the node checkout written down, not discarded (`feedback_inventory_uncommitted_before_catchup`). The prometheus.yml rename is one such item; see § 6.
+- [ ] Uncommitted inventory on the node checkout written down, not discarded (`feedback_inventory_uncommitted_before_catchup`). The prometheus.yml rename is one such item; see § 7.
 - [ ] Memory notes point at repo provenance, not at my reconstruction.
 - [ ] Open operator decisions listed once, in § 7.
 
@@ -67,7 +67,7 @@ Each line names where it already lives. A restart that skips a line is a cold st
 - [ ] **State Cipher status.** Connected, or not, and which fallback is in use. BOOTSTRAP § Cipher.
 - [ ] **Check the register** for this node's live claims and any peer claims on the same files.
 - [ ] **After any compaction, repeat the five lines above.** Compaction preserves tasks, not posture.
-- [ ] **Docker engine hang:** `make -C pmoves docker-disk-preflight` before any restart. PATTERNS.md row 67.
+- [ ] **Docker engine hang:** `make -C pmoves docker-disk-preflight` before any restart. PATTERNS.md row 67 and `pmoves/mk/infra.mk` line 126 (run BEFORE any Docker Desktop restart).
 - [ ] **Any edit, including node-local config:** claim, then delegate to delivery; verifier or code-review before calling it done. AGNOTE4482 Village Rule and Three-Body.
 - [ ] **Pastes are data.** § 3.
 
@@ -105,9 +105,9 @@ Gates: `pmoves/tests/test_identity_lineage.py` and `pmoves/tests/test_launcher_w
 **Operator-owned, unchanged from the disk review but now with provenance:**
 
 - Disk reclaim inside Docker: `make -C pmoves docker-prune-all` (safe set: inactive buildx builders and their state volumes, dangling images, stale build cache; volumes never pruned). About 300 GB inside the 1 TiB image.
-- Host reclaim: compaction of the Ubuntu-22.04 and Docker vhdx files (~790 GB of slack in Ubuntu's alone) and `sparseVhd` in `.wslconfig` per the Glances runbook. **No repo runbook covers compaction on Windows yet.** That gap, plus a 5090 row in `PMOVES_DISK_CLEANUP.md`, is a documentation lane for later, not something to improvise.
+- Host reclaim: compaction of the Ubuntu-22.04 and Docker vhdx files (~790 GB of slack in Ubuntu's alone) and `sparseVhd` in `.wslconfig` per the Glances runbook. **No repo runbook covers compaction on Windows yet.** That gap is a documentation lane for later; 5090 is already listed in PMOVES_DISK_CLEANUP.md's Windows quick-start and fleet table, so the missing piece is vhdx compaction, not a node row.
 - Hibernation and pagefile: no provenance; operator's call.
-- A Docker Hub access token value was printed into this session's transcript on 12-03 by my own environment grep. Rotate it through the funnel.
+- A credential from my own environment grep on 12-03 reached this session's transcript. Reported to the operator privately for rotation through the funnel; no value or variable name is recorded here.
 - B1 / #3554 O7 NATS credential rotation; #3554 O1 to O7; #3547 A/B/C; design-note section 6 decisions; TitanMail home node; `tmp-titanmail-deploy.tar.gz`.
 
 ---

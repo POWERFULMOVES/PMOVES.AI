@@ -15,7 +15,7 @@ model_config:
   context_window: null  # unverified from repo sources -- fill from Anthropic docs before routing weight > 0
   max_output_tokens: null  # unverified from repo sources -- fill from Anthropic docs before routing weight > 0
   supports_vision: true  # measured: the 5090 session on this model read PNG files 2026-12
-  supports_extended_thinking: true
+  supports_extended_thinking: true  # unverified from repo sources
   temperature_range: [0.0, 1.0]
   top_p_range: [0.0, 1.0]
   top_k: null
@@ -28,7 +28,7 @@ distillation_pipeline:
     - name: context_priming
       enabled: true
       system_prompt: |
-        You are Claude Fable 5.1, a Claude 5 family model. You are the 5090 node identity's own model; wear the 5090-CLAUDE persona from the registry, not a borrowed one.
+        You are Claude Fable 5.1, a Claude 5 family model. Wear the persona of the node identity that launched you, taken from pmoves/config/agent_registry.yaml and identity_vocabulary.yaml, not a borrowed one.
 
     - name: model_fine_tune
       enabled: false
@@ -39,7 +39,7 @@ distillation_pipeline:
       reason: "Cloud-only model - no weight updates possible"
 
 tensorzero_config:
-  model_name: claude-fable-5-1
+  model_name: claude-fable-5-1  # unverified from repo sources
   weight: 0.0
   routing:
     - function: complex_reasoning
@@ -51,7 +51,7 @@ tensorzero_config:
 
 flare_namespace:
   alias: pmoves/claude-fable-5-1
-  canonical_name: claude-fable-5-1
+  canonical_name: claude-fable-5-1  # unverified from repo sources
   provider_url: https://www.anthropic.com/claude/fable
 
 capabilities:
@@ -60,7 +60,7 @@ capabilities:
   - extended_thinking
   - vision
   - tools
-  - large_context
+  - large_context  # unverified from repo sources
 
 local_fallback:
   available: false

@@ -1,7 +1,7 @@
 # Expired register lanes: triage 2026-12-08 (control body, read-only)
 
 Register NOTE: 2026-12-08T00:58:04Z on lane ops/5090-claude-safe-restart-2026-12-07 (main 194bf345120). Companion: Claude-recompense.md. Nothing here releases a lane; the 24 RELEASE-SAFE expired lanes and 12 no-TTL lanes go through a register-only PR after operator ACK.
-# Expired + no-TTL lane triage (control body, read-only)
+## Expired + no-TTL lane triage (control body, read-only)
 
 Measured 2026-12-08 ~01:00Z against origin/main 58a95ef8324. PR state from `gh pr list --head` / `gh pr view`; branch from `git ls-remote --heads origin`.
 Line numbers are from the register-status input. Lines <= 3770 are unchanged in the current file; rows after 3770 shifted +2 because two wave-zero cron renewals (now lines 3780, 3781) arrived after the status run.
