@@ -52,16 +52,17 @@ not shrink when space is freed inside it. Compaction is the candidate lever; no
 primary-source procedure was found (§3).
 
 Other host-side consumers on C:, measured read-only. These are operator-owned
-observations, not recommendations; nothing here has a sourced procedure:
+observations, not recommendations; nothing here has a sourced procedure. The GiB
+figures were measured in binary units (file size / 1073741824, and `du -h`):
 
 | Consumer | Size |
 |---|---|
-| Ubuntu-22.04 `ext4.vhdx` | 961.7 GB |
-| a second WSL distro `ext4.vhdx` | 30.2 GB |
-| `hiberfil.sys` | 75 GB |
-| `pagefile.sys` | 84 GB |
+| Ubuntu-22.04 `ext4.vhdx` | 961.7 GiB |
+| a second WSL distro `ext4.vhdx` | 30.2 GiB |
+| `hiberfil.sys` | 75 GiB |
+| `pagefile.sys` | 84 GiB |
 | Docker Desktop log directory | 74 MB |
-| user-profile Temp directory | 31 GB (du, read-only; some entries permission-denied, so a floor) |
+| user-profile Temp directory | 31 GiB (du, read-only; some entries permission-denied, so a floor) |
 
 The policy-check fix the tool prints is Linux-only (`sudo bash pmoves/scripts/pmoves-daemon-log-rotation.sh`). On Docker Desktop the route is Settings -> Docker Engine, merging only `log-driver` and `log-opts` sized from the node's class row in `DOCKER_DAEMON_HARDENING.md`, then an operator-owned restart, then recreating containers. That sequence is now written down in `PMOVES_DISK_CLEANUP.md`.
 

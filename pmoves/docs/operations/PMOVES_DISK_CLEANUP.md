@@ -330,13 +330,14 @@ state volumes, so the 154 GB drop was builder state that `docker system df`
 does not count as build cache.
 
 Other host-side consumers on 5090's C:, measured read-only. They are listed as
-operator-owned observations only; this page has no sourced procedure for any of them:
+operator-owned observations only; this page has no sourced procedure for any of them.
+The GiB figures were measured in binary units (file size / 1073741824, and `du -h`):
 
 | Consumer | Size |
 |---|---|
-| Ubuntu-22.04 `ext4.vhdx` | 961.7 GB |
-| a second WSL distro `ext4.vhdx` | 30.2 GB |
-| `hiberfil.sys` | 75 GB |
-| `pagefile.sys` | 84 GB |
+| Ubuntu-22.04 `ext4.vhdx` | 961.7 GiB |
+| a second WSL distro `ext4.vhdx` | 30.2 GiB |
+| `hiberfil.sys` | 75 GiB |
+| `pagefile.sys` | 84 GiB |
 | Docker Desktop log directory | 74 MB |
-| user-profile Temp directory | 31 GB (du, read-only; some entries permission-denied, so a floor) |
+| user-profile Temp directory | 31 GiB (du, read-only; some entries permission-denied, so a floor) |
