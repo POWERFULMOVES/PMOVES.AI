@@ -298,3 +298,4 @@ operator-owned observations only; this page has no sourced procedure for any of 
 | `hiberfil.sys` | 75 GB |
 | `pagefile.sys` | 84 GB |
 | Docker Desktop log directory | 74 MB |
+| user-profile Temp directory | 31 GB (du, read-only; some entries permission-denied, so a floor) |
