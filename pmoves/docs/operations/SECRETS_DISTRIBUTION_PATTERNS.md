@@ -2,7 +2,7 @@
 
 **Scope:** How GitHub Secrets reach the runtime nodes that need them. Three patterns indexed by fleet topology + node lifecycle stage.
 
-**Last updated:** 2026-05-18
+**Last updated:** 2026-12-07
 
 ---
 
@@ -153,6 +153,64 @@ gh workflow run sync-secrets-local.yml --repo POWERFULMOVES/PMOVES.AI \
 3. **If Pattern B:** install `gh` + authenticate; schedule (cron / systemd timer / Task Scheduler) to run the pull script daily or on demand; verify `$XDG_CONFIG_HOME/pmoves/chit/env.cgp.json` lands; `make -C pmoves secrets-funnel`.
 4. **If Pattern C:** N/A until Longbow.
 5. **Verify** with `make -C pmoves secrets-audit` and a service smoke check that reads a synced secret.
+
+## Operator runbook — move a node's stack to a new checkout
+
+The bundle carries the fleet's secrets, not the node's own. Since #3498 the
+Supabase JWT secret and DB password are **node-sovereign**: they never ship in
+any pattern above, so a fresh checkout's `ensure-env-shared` invents new ones.
+The database volume (`pmoves_supabase-db-data`, named, so it survives the move)
+still holds the old ones, and Postgres role passwords are fixed at volume init.
+Recreating Supabase from the new checkout without carrying them locks every
+service out of its own data. Measured on the 4090 move off OneDrive to
+`C:\dev` (2026-11-30): JWT secret, DB password, anon and service key all
+mismatched the running stack after a clean funnel.
+
+The old checkout is not needed: the RUNNING stack is both the referee and the
+source. The funnel's harvest (`tools/secrets_harvest.py`) reads the JWT secret
+from `supabase-postgrest` (`PGRST_JWT_SECRET`) and the DB password from
+`supabase-db` (`POSTGRES_PASSWORD`) by compose service label, host-side
+`docker inspect` only, and never prints a value. So the move is clone, init,
+funnel, with the OLD stack still running:
+
+1. Clone, then `git submodule update --init PMOVES-supabase` (Kong's
+   declarative config and entrypoint are bind-mounted from it; a missing source
+   becomes an empty directory on Docker Desktop, not an error).
+2. `make -C pmoves secrets-funnel-from-prod` (pull, harvest, materialize). Init
+   has just invented its own JWT secret and DB password, so the harvest REFUSES
+   (exit 3) and names each key. That refusal is the safety: nothing has been
+   materialized from the invented values.
+3. Re-run naming the winner:
+   `SECRETS_HARVEST_ADOPT_LIVE="JWT_SECRET SUPABASE_JWT_SECRET SUPABASE_DB_PASSWORD POSTGRES_PASSWORD SERVICE_ROLE_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_SERVICE_KEY ANON_KEY SUPABASE_ANON_KEY" make -C pmoves secrets-funnel-from-prod`.
+   The plan is all-or-nothing, so every refused key must be named. The five
+   role keys are refereed by the running `supabase-kong` (its key-auth is an
+   exact-string match on the key it started with), and Kong's value is adopted
+   only when it is a LIVE role key: HS256, the right `role` claim, verifying
+   under the running PostgREST secret, not expired. An unfit Kong key is
+   neither harvested nor refused; the harvest says so and leaves the slot to
+   step 4.
+   The four ensure keys (`SECRET_KEY_BASE`, `VAULT_ENC_KEY`, both Logflare
+   tokens) are harvested by the same step when the running containers agree;
+   when they disagree it refuses, and the value is chosen with `secrets-rotate`.
+   `make -C pmoves secrets-harvest-check` shows every verdict without writing.
+4. When step 3 adopted Kong's live role keys, `fill_self_generated` leaves
+   them alone (they verify under the adopted secret). It re-mints anon /
+   service_role only where Kong's key was unfit or no Kong ran (any key
+   `signed_with_other_secret`, and expired ones); Kong must then be recreated
+   to serve the new key. Then `make -C pmoves supa-env-fix-tier-ui`.
+5. Verify `SUPABASE_SECRET_KEY` / `SUPABASE_PUBLISHABLE_KEY` are EMPTY in the new
+   env (a populated pair is the duplicate-credential Kong crash loop, #2593/#2595),
+   then recreate Supabase and cipher from the new checkout and run
+   `make -C pmoves cipher-auth-check CONTAINER=1 PROBE=1`.
+6. Only then mint per-agent tokens (the `cipher-token-provision` target, #3540).
+
+A deliberate rotation of one of these keys is not a disagreement to settle:
+`secrets-rotate` passes `SECRETS_HARVEST_KEEP_SOURCE=<KEY>` to its own funnel
+run. Rotating `JWT_SECRET` alone still refuses on `SUPABASE_JWT_SECRET`, by
+design: compose reads `SUPABASE_JWT_SECRET` first, so a half-rotated pair splits.
+
+The compose project name comes from the `pmoves/` directory, so the named
+volumes are reused; nothing in this runbook copies or deletes volume data.
 
 ---
 
