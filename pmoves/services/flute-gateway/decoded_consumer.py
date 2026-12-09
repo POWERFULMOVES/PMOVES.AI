@@ -18,7 +18,6 @@ import os
 import signal
 import sys
 from typing import Any, Dict
-from urllib.parse import urlparse, urlunparse
 
 from nats.aio.client import Client as NATS
 
@@ -49,22 +48,6 @@ def _resolve_nats_url() -> str:
     if user and password:
         return f"nats://{user}:{password}@{host}:{port}"
     return f"nats://{host}:{port}"
-
-
-def _redact_url(url: str) -> str:
-    """Strip credentials from URL for safe logging."""
-    try:
-        parsed = urlparse(url)
-        # Redact all user-info, not just user:password — token-only URLs
-        # (nats://TOKEN@host) put the secret in `username` with no password.
-        if parsed.username or parsed.password:
-            host = parsed.hostname or ""
-            if parsed.port:
-                host = f"{host}:{parsed.port}"
-            return urlunparse(parsed._replace(netloc=f"***@{host}"))
-    except Exception:
-        pass
-    return url
 
 
 def _validate_decoded_packet(payload: Dict[str, Any]) -> bool:
