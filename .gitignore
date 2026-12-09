@@ -403,3 +403,4 @@ pmoves/tools/comfyui/_input/
 
 # Local model weights (runbook_drift JEV_MODEL default lives here). Rooted, as above.
 /research/models/
+pmoves/chit/bundles/
