@@ -6,7 +6,6 @@ Wiring the actual transports is the 5090 voice-layer lane's job.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
 ENGINES = ("omnivoice", "flute", "utts")
@@ -14,7 +13,7 @@ ENGINES = ("omnivoice", "flute", "utts")
 # Deterministic hints, ordered by priority. Realtime/low-latency -> Flute relay,
 # studio cloning/UTTS pipeline -> utts, long-form narration -> OmniVoice.
 _HINTS = (
-    ("flute", ("realtime", "stream", "low-latency")),
+    ("flute", ("realtime", "stream", "low-latency", "live")),
     ("utts", ("clone", "studio", "ultimate-tts", "voice-clone")),
     ("omnivoice", ("narration", "audiobook", "longform", "long-form")),
 )
@@ -43,7 +42,7 @@ def select_engine(
                 return eng, "explicit hint matched keyword '" + h + "' -> " + eng
     for eng, kws in _HINTS:
         for kw in kws:
-            if re.search(r"\b" + re.escape(kw) + r"\b", lower):
+            if kw in lower:
                 return eng, "text keyword '" + kw + "' -> " + eng
     if default not in ENGINES:
         raise ValueError("unknown engine: " + default)
