@@ -131,6 +131,20 @@ identities:
     register_form: "5090-CLAUDE"
     note: Primary workhorse lane. 51 entries across 8 spellings.
 
+  # Second steward session on 5090 (safe-restart alternate while the primary is
+  # live). PMOVES_REGISTER_IDENTITY=5090-CLAUDE-ALT names it; node_identity.py
+  # refuses it on any other node. Declared before use, per the doctrine at the
+  # head of this file. Account: Claude-recompense.md (lane
+  # ops/5090-claude-safe-restart-2026-12-07).
+  - canonical: 5090-claude-alt
+    aliases: ["5090-CLAUDE-ALT"]
+    node: "5090"
+    register_form: "5090-CLAUDE-ALT"
+    note: >-
+      0 entries at declaration (2026-12-07). Second steward session on 5090;
+      register form `5090-CLAUDE-ALT`. The name is the operator's to change
+      before merge; the shape follows b850-claude-funnel.
+
   - canonical: z890-claude
     aliases: ["Z890-CLAUDE", "claude_z890"]
     node: z890
