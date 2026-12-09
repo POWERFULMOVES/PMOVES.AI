@@ -975,7 +975,7 @@ Wave 0 of the [gap-fill roadmap](../docs/superpowers/plans/2026-05-15-pmoves-gap
 | `governance/signoff-gate.sh` | PreToolUse Bash | Blocks `gh pr merge` without 3-body ACK in `AGNOTE4482_SIGNOFF_CHECKLIST.md` |
 | `governance/known-roads-enforcer.py` | PreToolUse Bash | Redirects raw `docker compose up/restart/down` → `make -C pmoves up-*` |
 | `governance/claim-collision-pre.py` | PreToolUse Write/Edit | Blocks dual claims on `AGNOTE4482PHI.t1.md` |
-| `session-env-check.sh` (modified) | SessionStart | Appends Emperor-CHIT-Humility disclosure to `additionalContext` |
+| `session-env-check.sh` (modified) | SessionStart | Appends AGInT-CHIT-Humility disclosure to `additionalContext` |
 
 Operator opt-in snippet:
 ```jsonc

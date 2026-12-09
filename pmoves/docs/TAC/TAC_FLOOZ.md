@@ -241,7 +241,7 @@ Per `pmoves/docs/architecture/PMOVES_MOF_ARCHITECTURE.md`: every PMOVES node is 
 5. **Operator data flow** — how does Wealth/Firefly actually emit `finance.event.v1`? Phase A may need a small adapter sidecar if Firefly doesn't speak NATS natively (it doesn't, as of last audit).
 6. **W6-P3 (Voice binding) intersection** — that lane (5090-claude, READY) needs to verify with live Flute. FlOO$ Phase C depends on W6-P3 closing. Sequencing: W6-P3 verification → FlOO$ Phase A → FlOO$ Phase B → FlOO$ Phase C.
 
-## Emperor-CHIT-Humility Disclosure
+## AGInT-CHIT-Humility Disclosure
 
 **Have (verified in this session):** CGP v0.2 packet shape from `bpm_encoder.py:404`; ToKenism inbound subject `tokenism.prosodic.bpm.v1` from `beats_to_voice.py:65`; BPM parameter space + tempo labels; MiniMax character archetype payload schema from PR #1484; no `finance.*` or `flooz.*` subjects currently in `nats-subjects.md`; no FlOO$ prior art in `pmoves/docs/`.
 
