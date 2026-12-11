@@ -20,7 +20,6 @@ from __future__ import annotations
 import argparse
 import json as json_mod
 import os
-import socket
 import sys
 from dataclasses import dataclass, asdict
 from pathlib import Path
@@ -222,44 +221,44 @@ def _fetch_remote_theme(agent_id: str) -> Optional[AgentTheme]:
         return None
 
 
-# Module-level ON PURPOSE. `botz_cli.py` kept a byte-identical copy of this
-# map, so `botz_cli whoami` still returned "unknown" on PMOVES-4090 after the
-# theme resolver was fixed -- two maps, one fix. Caught in review. One map,
-# imported, is the only shape where fixing it once fixes it everywhere.
-# Keys are HOSTNAME fragments. Two of the original three were hostnames
-# ("z890", "powerfulmoves") and the third was a description of the hardware
-# ("laptop") -- so when the 4090 was named PMOVES-4090, nothing matched and
-# the node resolved to "unknown". Measured 2026-08-30 on that machine:
-# hostname PMOVES-4090, signature `4090-claude` defined, --whoami returned
-# "unknown (not in signatures)".
-#
-# "laptop" is kept for any host still named that way, but the hostname key
-# is the one that should match. Add nodes here by their REAL hostname; a
-# description of the machine is not an identity, and renaming the box
-# silently breaks the binding.
-_HOST_MAP = {
-    "z890": "z890-claude",
-    "pmoves-z890": "z890-claude",
-    "powerfulmoves": "5090-claude",
-    "pmoves-powerfulmoves": "5090-claude",
-    "pmoves-4090": "4090-claude",
-    "4090": "4090-claude",
-    "laptop": "4090-claude",
-    "pmoves-laptop": "4090-claude",
-}
+# ONE resolver, not a hostname map (lane C, 2026-12-10). This module used to
+# own `_HOST_MAP`, a substring table from hostname fragments to signature ids,
+# and botz_cli and nats_agent_inbox imported it. It was a second source of node
+# identity beside pmoves/configs/node-vocabulary.yaml, and it drifted: the B850
+# (Knuckles) matched nothing, and "powerfulmoves" -- which the vocabulary
+# declares `kind: unresolved` (an org name, not a machine) -- mapped to
+# 5090-claude by guess. Node -> card now comes from node_identity.py, the same
+# resolver the launchers and the SessionStart hook read. A hostname that does
+# not resolve is fixed by an alias in node-vocabulary.yaml or PMOVES_NODE_ID,
+# not by a second table here.
 
-def _resolve_whoami() -> str:
-    """Resolve current agent identity from environment, hostname, or gateway."""
-    # 1. Explicit env var (set by BoTZ session or Claude Code hook)
+
+def _resolver_card() -> tuple[Optional[str], str]:
+    """(signing-card agent id, why) from pmoves/tools/node_identity.py."""
+    try:
+        try:
+            import node_identity as ni  # run as a script: tools/ is sys.path[0]
+        except ImportError:
+            from pmoves.tools import node_identity as ni
+        harness = os.environ.get("PMOVES_HARNESS") or "claude-code"
+        node, identity, why = ni.resolve_identity(harness)
+        card, card_why = ni.resolve_cipher_agent_id(harness, node, identity=identity)
+    except Exception as exc:  # resolver unavailable (no PyYAML, unreadable config)
+        return None, f"node_identity resolver unavailable ({type(exc).__name__})"
+    return (card or None), (card_why if card else f"{why}; {card_why}")
+
+
+def _whoami_with_source() -> tuple[str, str]:
+    """Resolve (agent_id, source): env, then the resolver, then the gateway."""
+    # 1. Explicit env var (set by BoTZ session or the Claude Code SessionStart hook)
     agent_id = os.environ.get("PMOVES_AGENT_ID")
     if agent_id:
-        return agent_id
+        return agent_id, "env"
 
-    # 2. Hostname heuristic — match against known node patterns
-    hostname = socket.gethostname().lower()
-    for pattern, aid in _HOST_MAP.items():
-        if pattern in hostname:
-            return aid
+    # 2. The node identity resolver (node-vocabulary.yaml), never a hostname guess
+    card, why = _resolver_card()
+    if card:
+        return card, "resolver"
 
     # 3. Gateway fallback
     try:
@@ -268,19 +267,21 @@ def _resolve_whoami() -> str:
         req.add_header("Accept", "application/json")
         with urlopen(req, timeout=3) as resp:
             data = json_mod.loads(resp.read())
-        return data.get("agent_id", "unknown")
+        return data.get("agent_id", "unknown"), "gateway"
     except Exception:
-        # Say WHY, not just "unknown". A bare "unknown" reads as "this node has
-        # no identity"; the truth is usually "this hostname matched no pattern",
-        # which is a one-line fix somebody can actually make.
+        # Say WHY, not just "unknown": the resolver's own reason names the fix.
         print(
-            f"[whoami] hostname {socket.gethostname()!r} matched no _HOST_MAP "
-            f"pattern, PMOVES_AGENT_ID is unset, and the BoTZ gateway is "
-            f"unreachable. Add the hostname to _HOST_MAP in "
-            f"pmoves/tools/agent_terminal_theme.py, or export PMOVES_AGENT_ID.",
+            f"[whoami] PMOVES_AGENT_ID is unset, the node identity resolver gave no "
+            f"card ({why}), and the BoTZ gateway is unreachable. Set PMOVES_NODE_ID "
+            f"or add this hostname as an alias in pmoves/configs/node-vocabulary.yaml.",
             file=sys.stderr,
         )
-        return "unknown"
+        return "unknown", "fallback"
+
+
+def _resolve_whoami() -> str:
+    """Resolve current agent identity (id only; see _whoami_with_source)."""
+    return _whoami_with_source()[0]
 
 
 # ---------------------------------------------------------------------------
@@ -378,11 +379,11 @@ def main() -> int:
 
     # --- whoami: resolve identity and display ---
     if args.whoami:
-        agent_id = _resolve_whoami()
+        agent_id, source = _whoami_with_source()
         agent = load_agent(agent_id)
         node = load_node(agent_id)
         if args.json_out:
-            result = {"agent_id": agent_id, "source": "env" if os.environ.get("PMOVES_AGENT_ID") else "heuristic"}
+            result = {"agent_id": agent_id, "source": source}
             if agent:
                 result["theme"] = {"glyph": agent.glyph, "color": agent.color, "accent": agent.accent, "voice": agent.voice}
                 result["display_name"] = agent.display_name

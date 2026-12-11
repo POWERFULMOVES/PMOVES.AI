@@ -50,7 +50,10 @@ import socket
 
 import pytest
 
-_IDENTITY_ENV = ("PMOVES_AGENT_ID", "PMOVES_REGISTER_IDENTITY")
+# The node-identity overrides too: since lane C the canonical step is
+# node_identity.py, which reads them before the hostname.
+_IDENTITY_ENV = ("PMOVES_AGENT_ID", "PMOVES_REGISTER_IDENTITY", "PMOVES_NODE_ID",
+                 "PMOVES_NODE_IDENTITY", "PMOVES_CIPHER_AGENT_ID", "PMOVES_HARNESS")
 
 
 @pytest.fixture
@@ -105,7 +108,7 @@ def test_canonical_identity_survives_a_broken_resolver(clean_identity_env):
 
 
 def test_canonical_identity_reuses_the_sitrep_resolver(clean_identity_env):
-    """The real agent_terminal_theme resolver, via its hostname map (no gateway call)."""
+    """The real resolver chain: agent_terminal_theme -> node_identity.py (vocabulary alias, no gateway call)."""
     clean_identity_env.setattr(socket, "gethostname", lambda: "PMOVES-4090")
     assert nats_agent_inbox._load_whoami() is not None
     assert nats_agent_inbox._canonical_identity() == "4090-claude"
