@@ -1459,7 +1459,8 @@ SIGNED_SCOPE = "trail signed (hmac `{mac}`)."
 
 
 def _signed_payload(env, monkeypatch, tamper=False, agent=SIGNER_AGENT_ID, at=None,
-                    bind=True, name="graphiti_signed_land_test.json", mutate=None):
+                    bind=True, name="graphiti_signed_land_test.json", mutate=None,
+                    owner=SIGNER_ROW_OWNER):
     """A trail payload signed with a THROWAWAY key, written where land looks."""
     monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-test-key-not-a-fleet-secret")
     cs = env.mod._load_chit_security()
@@ -1467,7 +1468,7 @@ def _signed_payload(env, monkeypatch, tamper=False, agent=SIGNER_AGENT_ID, at=No
     # THE WHOLE ROW with the MAC removed (review round 2, P2-a): header, kind,
     # owner, branch and scope are all covered, not a scope substring.
     bound = hashlib.sha256(
-        _signed_row(env, "").rstrip(b"\n")).hexdigest()
+        _signed_row(env, "", owner=owner).rstrip(b"\n")).hexdigest()
     doc = cs.sign_cgp({"agent_id": agent, "timestamp": at.isoformat(),
                        "summary": f"row-sha256 {bound}" if bind else "an unrelated trail"})
     value = doc["sig"]["hmac"]
@@ -2198,3 +2199,38 @@ def test_a_row_added_to_the_source_after_the_dry_run_fails_expect_sha(land_env):
           _row(env, "NOTE", scope="sneaked in after the dry run."))
     assert _land(env, expect_sha=sha) == env.mod.EXIT_UNMEASURED
     assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+
+# Round 3 (P2-a binding): `crush_glm52` is an agent_registry.yaml KEY whose
+# `signature:` is `crush`. It is deliberately NOT a vocabulary alias
+# (pmoves/tests/test_identity_lineage.py pins keys sharing a signature as
+# unaliased, so the collision gate keeps reporting real clashes), so the MAC
+# fold resolves a registry key through its row's signature instead -- and
+# identity_vocabulary.yaml is not touched.
+
+def test_a_crush_glm52_signed_payload_binds_to_a_crush_row(land_env, monkeypatch):
+    env = land_env
+    value = _signed_payload(env, monkeypatch, agent="crush_glm52", owner=PEER)
+    _peer(env, _signed_row(env, value, owner=PEER))
+    assert _land(env) == 0
+    note = env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
+    assert f"hmac {value[:8]}.. ok_unpinned" in note
+
+
+def test_a_crush_glm52_payload_does_not_bind_to_a_5090_row(land_env, monkeypatch, capsys):
+    env = land_env
+    value = _signed_payload(env, monkeypatch, agent="crush_glm52",
+                            owner=SIGNER_ROW_OWNER)
+    _peer(env, _signed_row(env, value, owner=SIGNER_ROW_OWNER))
+    assert _land(env) == env.mod.EXIT_REFUSED
+    out = capsys.readouterr().out
+    assert "signed as `crush`, the row owner is `5090-claude`" in out, out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_the_registry_fold_leaves_the_vocabulary_unaliased(land_env):
+    """The boundary test_identity_lineage pins, observed from this side too."""
+    gate = land_env.mod._load_gate()
+    lineage = gate._load_lineage()
+    assert lineage.canonical_identity("crush_glm52", lineage.load_vocabulary()) is None

@@ -1975,16 +1975,56 @@ def _parse_iso(value):
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+AGENT_REGISTRY = REPO_ROOT / "pmoves" / "config" / "agent_registry.yaml"
+_REGISTRY_SIGNATURES = None
+
+
+def _registry_signature(agent_id: str):
+    """`agents.<agent_id>.signature` from agent_registry.yaml, or None.
+
+    None when the id is not a registry key, the row declares no signature, or
+    the registry cannot be read -- and then the caller uses the identity
+    vocabulary exactly as before. Read once per process.
+    """
+    global _REGISTRY_SIGNATURES
+    if _REGISTRY_SIGNATURES is None:
+        _REGISTRY_SIGNATURES = {}
+        try:
+            import yaml  # noqa: PLC0415 -- declared in the PEP 723 block
+            data = yaml.safe_load(AGENT_REGISTRY.read_text(encoding="utf-8")) or {}
+            for key, entry in (data.get("agents") or {}).items():
+                sig = entry.get("signature") if isinstance(entry, dict) else None
+                if isinstance(sig, str) and sig.strip():
+                    _REGISTRY_SIGNATURES[str(key)] = sig.strip()
+        except Exception as exc:  # noqa: BLE001 -- degrade loudly, to the vocabulary
+            print(f"register-land: note - agent_registry.yaml unreadable "
+                  f"({type(exc).__name__}); MAC signers fold through the "
+                  "identity vocabulary only.", file=sys.stderr)
+    return _REGISTRY_SIGNATURES.get(agent_id)
+
+
 def _mac_binding_problem(doc: dict, value: str, row: dict, lineage, vocab) -> str:
     """Why this signed payload is NOT about this row, or "" when it is."""
     body = {k: v for k, v in doc.items() if k != "sig"}
     agent = body.get("agent_id")
     if not isinstance(agent, str) or not agent.strip():
         return "the signed payload names no agent_id"
-    signer = lineage.canonical_identity(agent, vocab) if lineage else None
+    signature = _registry_signature(agent)
+    if lineage is None:
+        signer = None
+    elif signature is not None:
+        # A REGISTRY KEY folds through its own row's `signature:`. Keys that
+        # share a signature (crush_glm52 and crush) are deliberately NOT
+        # vocabulary aliases -- the collision gate keys on identity, and
+        # test_identity_lineage.py pins that boundary -- so the vocabulary
+        # alone cannot name crush_glm52's signer, while its registry row can.
+        signer = lineage.canonical_identity(signature, vocab)
+    else:
+        signer = lineage.canonical_identity(agent, vocab)
     owner = lineage.canonical_identity(row["owner"], vocab) if lineage else None
     if signer is None:
-        return (f"the payload's agent_id `{agent}` resolves to no registered "
+        via = (f" (registry signature `{signature}`)" if signature is not None else "")
+        return (f"the payload's agent_id `{agent}`{via} resolves to no registered "
                 "identity, so it cannot be bound to the row's owner")
     if signer != owner:
         return (f"the payload was signed as `{signer}`, the row owner is "
