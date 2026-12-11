@@ -1545,3 +1545,54 @@ def test_land_never_reads_an_env_file(land_env):
     secret.write_text("NOT_READ=1\n")
     with pytest.raises(env.mod.SyncRefused, match="never reads"):
         env.mod.land_rows(env.repo, secret, LANDER, "upstream", False, now=LAND_NOW)
+
+
+# P1-b (review of #3574): a landed RELEASE skipped the release road's baton
+# rules. One baton row closes ONE lane, and a baton that closes nothing is
+# refused -- exactly as `register-release BATON_FROM=` refuses them.
+
+def _commit_base(env, extra: bytes) -> bytes:
+    base = LAND_BASE.encode("utf-8") + extra
+    env.reg.write_bytes(base)
+    _lgit(env.repo, "commit", "-q", "--allow-empty", "-am", "claims")
+    _lgit(env.repo, "branch", "-f", "upstream")
+    return base
+
+
+def test_a_landed_baton_closing_an_extra_lane_is_refused(land_env, capsys):
+    """The reviewer's probe C: a baton naming feat/a whose scope also DECLARES
+    `branch: feat/b` would close both of the holder's lanes."""
+    env = land_env
+    base = _commit_base(env,
+        _row(env, "CLAIM", branch="feat/a", at=LAND_NOW - timedelta(hours=5)) + b"\n"
+        + _row(env, "CLAIM", branch="feat/b", at=LAND_NOW - timedelta(hours=5)) + b"\n")
+    rel = _row(env, "RELEASE", owner="5090-CLAUDE", branch="feat/a", baton_from=PEER,
+               scope="carrying it; also branch: `feat/b` done.")
+    env.src.write_bytes(base + rel + b"\n")
+    assert _land(env) == env.mod.EXIT_REFUSED
+    cap = capsys.readouterr()
+    assert "One baton row, one lane" in cap.out + cap.err
+    assert env.reg.read_bytes() == base
+
+
+def test_a_landed_baton_that_closes_nothing_is_refused(land_env, capsys):
+    env = land_env
+    base = _commit_base(env, b"")
+    rel = _row(env, "RELEASE", owner="5090-CLAUDE", branch="feat/never-held",
+               baton_from=PEER, scope="carrying it.")
+    env.src.write_bytes(base + rel + b"\n")
+    assert _land(env) == env.mod.EXIT_REFUSED
+    cap = capsys.readouterr()
+    assert "a baton that closes nothing" in cap.out + cap.err
+    assert env.reg.read_bytes() == base
+
+
+def test_a_landed_valid_baton_lands(land_env):
+    env = land_env
+    base = _commit_base(env,
+        _row(env, "CLAIM", branch="feat/a", at=LAND_NOW - timedelta(hours=5)) + b"\n")
+    rel = _row(env, "RELEASE", owner="5090-CLAUDE", branch="feat/a", baton_from=PEER,
+               scope="carrying it.")
+    env.src.write_bytes(base + rel + b"\n")
+    assert _land(env) == 0
+    assert rel + b"\n" in env.reg.read_bytes()

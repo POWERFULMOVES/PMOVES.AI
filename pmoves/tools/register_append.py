@@ -68,6 +68,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Annotated, Literal
 
 try:  # POSIX. Absent on this fleet's Windows nodes, which get the fallback below.
@@ -2142,12 +2143,19 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
                         if rc is not None:
                             row_problems.append((rc, "the collision gate refused this "
                                                  "row (its reason is printed above)"))
-                        if gate.baton_declared(row):
-                            events = gate.baton_events_in(ledger + row)
-                            if not events or events[-1].problem:
-                                row_problems.append((EXIT_REFUSED, "not a valid baton: "
-                                                     + (events[-1].problem if events
-                                                        else "no baton event")))
+                        if info["kind"] == "RELEASE":
+                            # THE RELEASE ROAD'S OWN READING, in full (review
+                            # P1-b): one baton row closes one lane, a baton that
+                            # closes nothing is refused, a scope that DECLARES
+                            # `baton-from:` without the field is refused.
+                            reading = SimpleNamespace(
+                                owner=info["owner"], branch=info["branch"],
+                                baton_from=info["baton_from"])
+                            rc = _check_release_reading(row, ledger, reading, gate)
+                            if rc is not None:
+                                row_problems.append((rc, "the release road refuses "
+                                                     "this RELEASE (its reason is "
+                                                     "printed above)"))
                     except Exception as exc:  # noqa: BLE001 -- report, never guess
                         row_problems.append((EXIT_UNMEASURED, "the collision gate raised "
                                              f"{type(exc).__name__}: {exc}"))
@@ -2811,14 +2819,20 @@ def _check_release_reading(row: str, existing: str, args, gate):
         print(f"register-append: refusing - {problem}. Nothing was written.",
               file=sys.stderr)
         return EXIT_UNMEASURED
-    events = gate.baton_events_in(ledger + row)
-    event = events[-1] if events else None
-    if event is None or event.problem:
+    # EVERY event on the new row, not `events[-1]`: the new row is the last
+    # line, and the last EVENT is only that row's if nothing else is read as a
+    # baton after it. Matched by line number, which cannot be wrong that way.
+    new_line = (ledger + row).count("\n")
+    mine = [e for e in gate.baton_events_in(ledger + row) if e.lineno == new_line]
+    bad = [e for e in mine if e.problem]
+    if len(mine) != 1 or bad:
         print("register-append: NOT MEASURED - the rendered row does not read "
-              "back as a valid baton ("
-              + (event.problem if event else "no baton event") + "). "
+              "back as exactly one valid baton ("
+              + ("; ".join(e.problem for e in bad) if bad
+                 else f"{len(mine)} baton events on the row") + "). "
               "Nothing was written.", file=sys.stderr)
         return EXIT_UNMEASURED
+    event = mine[0]
     # A baton closes every lane it DECLARES with `branch:`, and a scope may
     # carry more `branch:` markers than --branch. The write road is narrower:
     # one baton row, one lane.
