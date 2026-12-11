@@ -2058,6 +2058,28 @@ def _land_order_problem(gate, ledger: str, row: str, ts: str) -> str:
             "re-open a lane released since). Re-file it with the current clock")
 
 
+def _union_ledger(ref_blob: bytes, target: bytes) -> str:
+    """Lane state as the REF UNION the target, for the order guard and the gate.
+
+    Review of #3574 (P2): both read the target's working tree alone, so a
+    checkout behind the ref could not see a CLAIM the ref already carries --
+    a colliding peer CLAIM landed, and an old RELEASE closed nothing locally
+    while closing a newer CLAIM once merged. The union is the ref's register
+    followed by the target's ledger rows the ref lacks: the order a rebase
+    onto the ref produces.
+    """
+    ref_text = ref_blob.decode("utf-8", "replace")
+    if ref_text and not ref_text.endswith("\n"):
+        ref_text += "\n"
+    on_ref = {_match_form(_as_text(ln)) for ln in _split_lines(ref_blob)}
+    extra = []
+    for ln in _split_lines(target):
+        text = _as_text(ln)
+        if _SYNC_ROW_RE.match(_match_form(text)) and _match_form(text) not in on_ref:
+            extra.append(text + "\n")
+    return ref_text + "".join(extra)
+
+
 def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
               rows_file=None, coordinated: bool = False,
               literal_assignments: bool = False, now: datetime | None = None) -> int:
@@ -2127,7 +2149,7 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
 
         problems = [(EXIT_REFUSED, f"named in ROWS but not a ledger row of the "
                      f"source: {_show(r)!r}") for r in absent]
-        ledger = current.decode("utf-8", "replace")
+        ledger = _union_ledger(ref_blob, current)
         landed, owners, chit = [], [], []
         now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
         for body in absent:

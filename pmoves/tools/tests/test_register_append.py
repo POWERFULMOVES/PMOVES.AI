@@ -1674,3 +1674,35 @@ def test_prose_about_hmac_is_not_a_signature(land_env):
     _peer(env, _row(env, "NOTE", scope="uses hmac.compare_digest; the hmac field is "
                                        "never computed."))
     assert _land(env) == 0
+
+
+# P2 (review of #3574): lane state is the REF UNION the target. A checkout
+# behind the ref read only its own working tree, so a lane the ref holds was
+# invisible to both the order guard and the collision gate.
+
+def _ref_gains(env, rows: bytes) -> None:
+    _lgit(env.repo, "checkout", "-q", "upstream")
+    env.reg.write_bytes(LAND_BASE.encode("utf-8") + rows)
+    _lgit(env.repo, "commit", "-qam", "ref moved on")
+    _lgit(env.repo, "checkout", "-q", "main")
+
+
+def test_the_order_guard_reads_the_ref_too(land_env, capsys):
+    """The reviewer's probe D: the ref carries a NEWER claim the target lacks."""
+    env = land_env
+    newer = _row(env, "CLAIM", branch="feat/l", at=LAND_NOW - timedelta(hours=1))
+    older_rel = _row(env, "RELEASE", branch="feat/l", at=LAND_NOW - timedelta(hours=3))
+    _ref_gains(env, newer + b"\n")
+    env.src.write_bytes(LAND_BASE.encode("utf-8") + older_rel + b"\n" + newer + b"\n")
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert "out of order" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_the_collision_gate_reads_the_ref_too(land_env, capsys):
+    env = land_env
+    _ref_gains(env, _row(env, "CLAIM", owner="4090-CLAUDE", branch="feat/z") + b"\n")
+    _peer(env, _row(env, "CLAIM", branch="feat/z"))
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert "already claimed by `4090-CLAUDE`" in capsys.readouterr().err
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
