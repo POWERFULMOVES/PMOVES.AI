@@ -25,10 +25,14 @@ CLI:
     python pmoves/tools/node_identity.py --format shell   # eval-able exports
     python pmoves/tools/node_identity.py --format cmd     # bare KEY=VALUE for
                                                           # Windows `for /f`
+    python pmoves/tools/node_identity.py --format json [--role delivery-agent]
+                                                          # one JSON object for
+                                                          # hooks and helpers
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import socket
 import sys
@@ -543,6 +547,60 @@ def resolve_host_roots(
     return roots, f"host roots from {registry_identity} scope (host_access: node)"
 
 
+JSON_SCHEMA = "pmoves.node_identity.v1"
+
+
+def identity_record(harness: str = "claude-code", role: str | None = None) -> dict[str, Any]:
+    """The stable machine form of everything `main` resolves, as one dict.
+
+    One resolver, many callers: the SessionStart / SubagentStart hooks, the
+    cipher headersHelper, and the former hostname re-derivers read THIS
+    instead of re-deriving identity from the hostname. Keys are always present;
+    an unresolved value is null with its reason under `why`, never a guess.
+
+    `identity` is the registry key (claude_b850), the same namespace as
+    resolve_identity. `identity_name` is the name the session IS (B850-CLAUDE)
+    and `register_form` the owner string it signs with.
+
+    `role` is the agent type a subagent runs as. A subagent acts FOR the
+    identity that spawned it (TAC_HARNESS_OVERLAY_MAP.md § Subagent identity
+    model): it keeps the parent's identity, card and token, and `acting_as`
+    appends the role tag -- `B850-CLAUDE (Knuckles) / delivery-agent`. The role
+    never changes `cipher_agent_id`; cipher refuses any spelling that is not a
+    signing card.
+    """
+    node, identity, why = resolve_identity(harness)
+    cipher_id, cipher_why = resolve_cipher_agent_id(harness, node, identity=identity)
+    if identity:
+        reg_name, reg_form, reg_why = resolve_register_name(identity, node)
+    else:
+        reg_name, reg_form, reg_why = None, None, "no register name: identity unresolved"
+    host_roots, host_why = resolve_host_roots(identity)
+    role = (role or "").strip() or None
+    acting_as = None
+    if reg_form:
+        acting_as = f"{reg_form} / {role}" if role else reg_form
+    return {
+        "schema": JSON_SCHEMA,
+        "ok": bool(identity),
+        "harness": harness,
+        "node": node,
+        "identity": identity,
+        "identity_name": reg_name,
+        "register_form": reg_form,
+        "cipher_agent_id": cipher_id,
+        "role": role,
+        "acting_as": acting_as,
+        "host_roots": host_roots,
+        "why": {
+            "identity": why,
+            "cipher_agent_id": cipher_why,
+            "register_form": reg_why,
+            "host_roots": host_why,
+        },
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -554,16 +612,24 @@ def main(argv: list[str] | None = None) -> int:
         help="emit eval-able POSIX exports instead of a human line",
     )
     parser.add_argument(
-        "--format", choices=("human", "shell", "cmd"), default=None,
+        "--format", choices=("human", "shell", "cmd", "json"), default=None,
         help=(
             "output form. `cmd` emits UNQUOTED KEY=VALUE for Windows `for /f` "
             "-- cmd.exe has no eval and would take POSIX quotes literally, so "
-            "the .bat launcher cannot consume --shell"
+            "the .bat launcher cannot consume --shell. `json` emits one "
+            f"{JSON_SCHEMA} object (always exit 0; read `ok`)"
         ),
+    )
+    parser.add_argument(
+        "--role", default=None,
+        help="json only: the agent type a subagent runs as (role tag, never an identity)",
     )
     args = parser.parse_args(argv)
 
     fmt = args.format or ("shell" if args.shell else "human")
+    if fmt == "json":
+        print(json.dumps(identity_record(args.harness, args.role), sort_keys=True))
+        return 0
     node, identity, why = resolve_identity(args.harness)
     cipher_id, cipher_why = resolve_cipher_agent_id(args.harness, node, identity=identity)
     # Only looked up for a BOUND identity: naming a session whose registry
