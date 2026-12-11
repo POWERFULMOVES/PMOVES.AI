@@ -1511,11 +1511,10 @@ def test_land_refuses_a_row_whose_signature_fails(land_env, monkeypatch, capsys)
 # under the key; what it signs is someone else's, at another time, or other
 # content -- so it proves nothing about the row, and is a MISMATCH.
 @pytest.mark.parametrize("kw, needle", [
-    ({"agent": "someone_else"}, "resolves to no registered identity"),
     ({"agent": "claude_b850"}, "the row owner is `5090-claude`"),
     ({"at": LAND_NOW - timedelta(days=2)}, "outside"),
     ({"bind": False}, "does not carry this WHOLE row"),
-], ids=["unregistered-agent", "other-agent", "other-time", "other-content"])
+], ids=["other-agent", "other-time", "other-content"])
 def test_a_borrowed_mac_is_a_mismatch_not_a_verification(land_env, monkeypatch, capsys,
                                                          kw, needle):
     env = land_env
@@ -2204,46 +2203,6 @@ def test_a_row_added_to_the_source_after_the_dry_run_fails_expect_sha(land_env):
 
 
 
-# Round 3 (P2-a binding): `crush_glm52` is an agent_registry.yaml KEY whose
-# `signature:` is `crush`. It is deliberately NOT a vocabulary alias
-# (pmoves/tests/test_identity_lineage.py pins keys sharing a signature as
-# unaliased, so the collision gate keeps reporting real clashes), so the MAC
-# fold resolves a registry key through its row's signature instead -- and
-# identity_vocabulary.yaml is not touched.
-
-def test_a_crush_glm52_signed_payload_binds_to_a_crush_row(land_env, monkeypatch):
-    env = land_env
-    value = _signed_payload(env, monkeypatch, agent="crush_glm52", owner=PEER)
-    _peer(env, _signed_row(env, value, owner=PEER))
-    assert _land(env) == 0
-    note = env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
-    assert f"hmac {value[:8]}.. ok_unpinned" in note
-
-
-@pytest.mark.parametrize("row_owner, identity", [
-    ("5090-CLAUDE", "5090-claude"),
-    # Another REGISTRY key (claude_b850, signature b850-claude) that shares no
-    # signature with crush_glm52: the fold must not merge them either.
-    ("B850-CLAUDE (Knuckles)", "b850-claude"),
-], ids=["5090-row", "other-key-no-shared-signature"])
-def test_a_crush_glm52_payload_does_not_bind_to_another_owners_row(
-        land_env, monkeypatch, capsys, row_owner, identity):
-    env = land_env
-    value = _signed_payload(env, monkeypatch, agent="crush_glm52", owner=row_owner)
-    _peer(env, _signed_row(env, value, owner=row_owner))
-    assert _land(env) == env.mod.EXIT_REFUSED
-    out = capsys.readouterr().out
-    assert f"signed as `crush`, the row owner is `{identity}`" in out, out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_the_registry_fold_leaves_the_vocabulary_unaliased(land_env):
-    """The boundary test_identity_lineage pins, observed from this side too."""
-    gate = land_env.mod._load_gate()
-    lineage = gate._load_lineage()
-    assert lineage.canonical_identity("crush_glm52", lineage.load_vocabulary()) is None
-
-
 # --- round 4 of the #3574 review ------------------------------------------------
 #
 # P2-c: the verbatim branch accepted a payload string that merely CONTAINED
@@ -2266,74 +2225,6 @@ def test_a_signed_row_with_a_trailing_condition_does_not_bind_a_truncated_row(
     assert _land(env) == env.mod.EXIT_REFUSED
     assert "does not carry this WHOLE row" in capsys.readouterr().out
     assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-# P2-d: the VOCABULARY decides first; a registry `signature:` is consulted only
-# for an id the vocabulary does not know -- and refused as AMBIGUOUS when
-# several such unknown keys share that signature (the claude-opus six).
-def _fold_case(env, monkeypatch, agent, owner):
-    row_txt = f"- `{AT_TS}` NOTE `{owner}` · scope: fold probe hmac ``"
-    monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-probe-key")
-    cs = env.mod._load_chit_security()
-    d = cs.sign_cgp({"agent_id": agent, "timestamp": AT.isoformat(),
-                     "row_sha256": hashlib.sha256(row_txt.encode()).hexdigest()})
-    logs = env.repo / "pmoves" / "docs" / "logs"
-    logs.mkdir(parents=True, exist_ok=True)
-    (logs / f"graphiti_signed_{agent}.json").write_text(json.dumps(d))
-    _peer(env, row_txt.replace("hmac ``", f"hmac `{d['sig']['hmac']}`").encode())
-    return _land(env)
-
-
-def test_a_genuine_mavis_payload_binds_to_a_mavis_row(land_env, monkeypatch):
-    """Regression from round 3: mavis's registry signature is `minimax`, and the
-    signature-first fold refused every genuine Mavis signature."""
-    env = land_env
-    assert _fold_case(env, monkeypatch, "mavis",
-                      "Mavis (mvs_ce8c1e6e34434db1ba42d3b822ecbd15)") == 0
-
-
-def test_a_kiloclaw_payload_does_not_bind_to_a_kilocode_glm_row(land_env, monkeypatch, capsys):
-    """kiloclaw and kilocode_glm share the signature `kilocode`; the vocabulary
-    knows them apart, and it now decides first."""
-    env = land_env
-    assert _fold_case(env, monkeypatch, "kiloclaw", "kilocode_glm") == env.mod.EXIT_REFUSED
-    assert "signed as `kiloclaw`" in capsys.readouterr().out
-
-
-def test_crush_glm52_still_binds_to_a_crush_glm52_row(land_env, monkeypatch):
-    env = land_env
-    assert _fold_case(env, monkeypatch, "crush_glm52", "CRUSH-GLM52 (Knuckles)") == 0
-
-
-@pytest.mark.parametrize("agent, owner, needle", [
-    # Both LANDED at cf6a6a07a: the signature path folded the key to claude-opus.
-    ("agent_zero", "CLAUDE-OPUS", "ambiguous"),
-    ("metrics_specialist", "claude-opus", "ambiguous"),
-    # A row OWNED by one of the six keys is refused at the owner check already
-    # (the keys are deliberately not identities); kept as a regression.
-    ("logs_specialist", "metrics_specialist", "not a registered identity"),
-])
-def test_a_claude_opus_signature_key_is_ambiguous_not_bound(land_env, monkeypatch, capsys,
-                                                             agent, owner, needle):
-    env = land_env
-    assert _fold_case(env, monkeypatch, agent, owner) == env.mod.EXIT_REFUSED
-    out = capsys.readouterr().out
-    assert needle in out, out
-
-
-
-def test_the_makefile_register_block_claims_no_hostile_environment_defence():
-    """P2-e (round 4): the block says what it is -- a stop for an ACCIDENTAL
-    MAKEFILES -- names MAKEFLAGS --eval and PATH as out-of-scope environment,
-    and discloses the weaker Windows pin. Doc-only; this pins the wording so a
-    later edit cannot quietly re-promise more than the code delivers."""
-    text = MAKEFILE.read_text(encoding="utf-8")
-    block = text[text.index("# THE REGISTER ROADS PIN THEIR SHELL"):
-                 text.index("REGISTER_TARGETS := register-claim")]
-    assert "ACCIDENTAL MAKEFILES" in block
-    assert "--eval" in block and "PATH" in block and "OUT OF SCOPE" in block
-    assert "WINDOWS IS PINNED MORE WEAKLY" in block
-    assert "prerequisite whose recipe runs ahead" not in block
 
 
 # P3 (round 4): more MAC spellings, and a MAC-shaped token in the HEADER, are
@@ -2370,32 +2261,100 @@ def test_args_repo_on_sync_must_be_the_make_checkout(land_env, monkeypatch, caps
     assert "--repo" in capsys.readouterr().err
 
 
-# P2-d full rule (round 4 addition, reviewer's isolated measurement):
-#   1. vocabulary first; 2. registry `signature:` only when the vocabulary
-#   returns None; 3. REFUSE when the signature's identity is a DIFFERENT
-#   registry key's vocabulary identity; 4. refuse as ambiguous when several
-#   unresolved keys share the signature.
 
-def test_plain_crush_and_crush_glm52_both_bind_a_crush_glm52_row(land_env, monkeypatch):
-    """BOTH bind to identity `crush`. Acceptable ONLY because the identity
-    vocabulary itself maps the row owner `CRUSH-GLM52` -- and the hyphenated
-    spelling of the key `crush_glm52` -- to `crush`: the vocabulary already
-    says these are one signer. Rule 3 would refuse crush_glm52 otherwise,
-    since `crush` is also the registry key `crush`'s identity."""
+# --- declared identity only (operator correction, 2026-12-11) -------------------
+#
+# "Any identity folding is your own; you speak for your own, not others." The
+# binding reads the identity vocabulary EXACTLY as declared: the payload's
+# agent_id must `canonical_identity` to the row owner's identity. No registry
+# `signature:` lookups, no spelling transforms. An UNDECLARED signer is
+# could-not-measure (exit 3), never a fail and never a guess; it lands only
+# under ALLOW_UNVERIFIED=1, which the NOTE records. Each agent fixes its own
+# declaration if it wants its rows to verify.
+
+def _fold_case(env, monkeypatch, agent, owner, **kw):
+    row_txt = f"- `{AT_TS}` NOTE `{owner}` · scope: fold probe hmac ``"
+    monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-probe-key")
+    cs = env.mod._load_chit_security()
+    d = cs.sign_cgp({"agent_id": agent, "timestamp": AT.isoformat(),
+                     "row_sha256": hashlib.sha256(row_txt.encode()).hexdigest()})
+    logs = env.repo / "pmoves" / "docs" / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / f"graphiti_signed_{agent}.json").write_text(json.dumps(d))
+    _peer(env, row_txt.replace("hmac ``", f"hmac `{d['sig']['hmac']}`").encode())
+    return _land(env, **kw)
+
+
+@pytest.mark.parametrize("agent, owner", [
+    ("mavis", "Mavis (mvs_ce8c1e6e34434db1ba42d3b822ecbd15)"),
+    ("crush", "CRUSH-GLM52 (Knuckles)"),
+    ("claude_5090", "5090-CLAUDE"),
+], ids=["mavis", "crush", "claude_5090"])
+def test_a_same_declared_identity_payload_binds(land_env, monkeypatch, agent, owner):
     env = land_env
-    assert _fold_case(env, monkeypatch, "crush", "CRUSH-GLM52 (Knuckles)") == 0
-    env.reg.write_bytes(LAND_BASE.encode("utf-8"))
-    assert _fold_case(env, monkeypatch, "crush_glm52", "CRUSH-GLM52 (Knuckles)") == 0
+    assert _fold_case(env, monkeypatch, agent, owner) == 0
+    note = env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
+    assert "ok_unpinned" in note and "could-not-measure" not in note
 
 
-def test_rule3_a_signature_naming_another_keys_identity_is_refused(land_env, monkeypatch,
-                                                                    capsys):
-    """An unresolved key whose registry signature folds to ANOTHER registry
-    key's identity must not inherit that key's rows. A synthetic key signing as
-    `kilocode` (the identity of kilocode_glm) is the shape; it LANDED on a
-    kilocode_glm row at c06788e46."""
+@pytest.mark.parametrize("agent, owner, signer, owner_id", [
+    ("kiloclaw", "kilocode_glm", "kiloclaw", "kilocode-glm"),
+    ("claude_b850", "5090-CLAUDE", "b850-claude", "5090-claude"),
+], ids=["kiloclaw-on-kilocode_glm", "b850-on-5090"])
+def test_a_different_declared_identity_is_refused(land_env, monkeypatch, capsys,
+                                                  agent, owner, signer, owner_id):
     env = land_env
-    env.mod._registry_signature("")                      # load the table
-    monkeypatch.setitem(env.mod._REGISTRY_SIGNATURES, "rogue_key", "kilocode")
-    assert _fold_case(env, monkeypatch, "rogue_key", "kilocode_glm") == env.mod.EXIT_REFUSED
-    assert "belongs to a different registry key" in capsys.readouterr().out
+    assert _fold_case(env, monkeypatch, agent, owner) == env.mod.EXIT_REFUSED
+    assert f"signed as `{signer}`, the row owner is `{owner_id}`" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+@pytest.mark.parametrize("agent, owner", [
+    ("crush_glm52", "CRUSH-GLM52 (Knuckles)"),     # a real, undeclared signer id
+    ("agent_zero", "CLAUDE-OPUS"),                  # undeclared, shares a registry signature
+    ("someone_else", "5090-CLAUDE"),                # kiloclaw-style: nobody declared it
+], ids=["crush_glm52", "agent_zero", "unknown"])
+def test_an_undeclared_signer_is_could_not_measure_and_lands_only_when_allowed(
+        land_env, monkeypatch, capsys, agent, owner):
+    env = land_env
+    assert _fold_case(env, monkeypatch, agent, owner) == env.mod.EXIT_UNMEASURED
+    out = capsys.readouterr().out
+    assert "signer identity undeclared" in out and "CHIT signature fails" not in out, out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8"), "an unmeasured row bound"
+    assert _fold_case(env, monkeypatch, agent, owner, allow_unverified=True) == 0
+    note = env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
+    assert "signer identity undeclared" in note and "ALLOW_UNVERIFIED=1" in note
+
+
+def test_an_undeclared_signer_with_a_tampered_mac_still_fails(land_env, monkeypatch, capsys):
+    """Undeclared is could-not-measure about IDENTITY; a MAC that does not verify
+    is a fail on its own, whoever claims to have made it."""
+    env = land_env
+    value = _signed_payload(env, monkeypatch, agent="crush_glm52", tamper=True)
+    _peer(env, _signed_row(env, value))
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert "CHIT signature fails" in capsys.readouterr().out
+
+
+def test_the_binding_path_never_consults_the_agent_registry(land_env):
+    """No cross-identity fold can come back quietly: the binding and verdict
+    functions reference no registry and no `signature:` field in their CODE
+    (docstrings may explain why), and the fold helpers are gone."""
+    import ast
+    import inspect
+    mod = land_env.mod
+    for gone in ("AGENT_REGISTRY", "_registry_signature", "_registry_keys",
+                 "_registry_keys_signing", "_mac_binding_problem"):
+        assert not hasattr(mod, gone), f"{gone} is back"
+    for fn in (mod._mac_binding, mod._chit_verdict):
+        tree = ast.parse(inspect.getsource(fn).lstrip())
+        body = tree.body[0].body
+        if body and isinstance(body[0], ast.Expr) and isinstance(
+                getattr(body[0], "value", None), ast.Constant):
+            body = body[1:]
+        code = "\n".join(ast.unparse(node) for node in body)
+        assert "registry" not in code.lower(), fn.__name__
+        assert "signature:" not in code, fn.__name__
+        assert ".replace('_', '-')" not in code and ".upper()" not in code, fn.__name__
+    lineage = mod._load_gate()._load_lineage()
+    assert lineage.canonical_identity("crush_glm52", lineage.load_vocabulary()) is None

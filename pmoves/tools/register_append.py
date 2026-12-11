@@ -1988,113 +1988,40 @@ def _parse_iso(value):
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-AGENT_REGISTRY = REPO_ROOT / "pmoves" / "config" / "agent_registry.yaml"
-_REGISTRY_SIGNATURES = None
-_REGISTRY_KEYS = None
+def _mac_binding(doc: dict, value: str, row: dict, lineage, vocab) -> tuple:
+    """(status, why) binding this signed payload to this row.
 
+    status: "ok" (bound), "fail" (the payload is about something else -- a
+    different DECLARED identity, another time, other content), or "cnm" (the
+    signer's identity is UNDECLARED: it cannot be measured, so it is neither a
+    pass nor a fail).
 
-def _registry_signature(agent_id: str):
-    """`agents.<agent_id>.signature` from agent_registry.yaml, or None.
-
-    None when the id is not a registry key, the row declares no signature, or
-    the registry cannot be read -- and then the caller uses the identity
-    vocabulary exactly as before. Read once per process.
+    THE TOOL READS DECLARED IDENTITY; IT NEVER FOLDS ANOTHER AGENT'S IDENTITY.
+    The payload's agent_id must resolve through the identity vocabulary EXACTLY
+    as declared -- `canonical_identity`, no spelling transforms, no
+    agent_registry lookups -- to the same identity as the row owner. An earlier
+    round folded undeclared keys through their registry `signature:` and
+    decided that one agent's key "was" another identity; the operator ruled
+    that out of bounds ("you speak for your own, not others"). An agent whose
+    signer id is undeclared fixes its own declaration if it wants its rows to
+    verify; this tool does not do it for them.
     """
-    global _REGISTRY_SIGNATURES, _REGISTRY_KEYS
-    if _REGISTRY_SIGNATURES is None:
-        _REGISTRY_SIGNATURES = {}
-        _REGISTRY_KEYS = []
-        try:
-            import yaml  # noqa: PLC0415 -- declared in the PEP 723 block
-            data = yaml.safe_load(AGENT_REGISTRY.read_text(encoding="utf-8")) or {}
-            for key, entry in (data.get("agents") or {}).items():
-                _REGISTRY_KEYS.append(str(key))
-                sig = entry.get("signature") if isinstance(entry, dict) else None
-                if isinstance(sig, str) and sig.strip():
-                    _REGISTRY_SIGNATURES[str(key)] = sig.strip()
-        except Exception as exc:  # noqa: BLE001 -- degrade loudly, to the vocabulary
-            print(f"register-land: note - agent_registry.yaml unreadable "
-                  f"({type(exc).__name__}); MAC signers fold through the "
-                  "identity vocabulary only.", file=sys.stderr)
-    return _REGISTRY_SIGNATURES.get(agent_id)
-
-
-def _registry_keys() -> list:
-    """Every agent_registry.yaml agent key, with or without a `signature:`."""
-    _registry_signature("")          # loads the table on first use
-    return sorted(set(_REGISTRY_KEYS or []) | set(_REGISTRY_SIGNATURES or {}))
-
-
-def _registry_keys_signing(signature: str) -> list:
-    """Every agent_registry.yaml key whose `signature:` is `signature`."""
-    _registry_signature("")          # loads the table on first use
-    return [k for k, s in (_REGISTRY_SIGNATURES or {}).items() if s == signature]
-
-
-def _mac_binding_problem(doc: dict, value: str, row: dict, lineage, vocab) -> str:
-    """Why this signed payload is NOT about this row, or "" when it is."""
     body = {k: v for k, v in doc.items() if k != "sig"}
     agent = body.get("agent_id")
     if not isinstance(agent, str) or not agent.strip():
-        return "the signed payload names no agent_id"
-    # THE VOCABULARY DECIDES FIRST (review round 4, P2-d). Round 3 let the
-    # registry `signature:` override it for every key, which refused every
-    # genuine Mavis signature (mavis signs as `minimax`) and bound a kiloclaw
-    # payload to kilocode_glm rows (both sign as `kilocode`). The registry is
-    # consulted only for an id the vocabulary does not know -- crush_glm52,
-    # deliberately unaliased -- and only when that id is the ONLY unknown key
-    # carrying its signature. The claude-opus signature is carried by six
-    # unknown keys (agent_zero and the specialists); which of them signed is
-    # not decidable, so that bind is refused as ambiguous, never accepted.
-    signature = None
-    if lineage is None:
-        signer = None
-    else:
-        signer = lineage.canonical_identity(agent, vocab)
-        if signer is None:
-            signature = _registry_signature(agent)
-            if signature is not None:
-                unknown = [k for k in _registry_keys_signing(signature)
-                           if lineage.canonical_identity(k, vocab) is None]
-                if len(unknown) > 1:
-                    return (f"the payload's agent_id `{agent}` is known only by its "
-                            f"registry signature `{signature}`, which {len(unknown)} "
-                            "registry keys the vocabulary does not name also carry "
-                            f"({', '.join(sorted(unknown))}); which of them signed is "
-                            "ambiguous, so the MAC binds no row")
-                signer = lineage.canonical_identity(signature, vocab)
-                # RULE 3 (round 4): the signature's identity may not be ANOTHER
-                # registry key's own vocabulary identity -- that would hand an
-                # unresolved key the other key's rows (a key signing as
-                # `kilocode` inheriting kilocode_glm's). The one exemption is
-                # when the vocabulary already names THIS key's own spelling as
-                # that identity: `CRUSH-GLM52` folds to `crush`, so crush_glm52
-                # and the `crush` key are one signer by the vocabulary's own word.
-                if signer is not None:
-                    others = [k for k in _registry_keys()
-                              if k != agent and lineage.canonical_identity(k, vocab) == signer]
-                    own_spelling = lineage.canonical_identity(
-                        agent.replace("_", "-").upper(), vocab)
-                    if others and own_spelling != signer:
-                        return (f"the payload's agent_id `{agent}` is known only by its "
-                                f"registry signature `{signature}`, whose identity "
-                                f"`{signer}` belongs to a different registry key "
-                                f"({', '.join(sorted(others))}); the MAC binds no row")
+        return "fail", "the signed payload names no agent_id"
+    signer = lineage.canonical_identity(agent, vocab) if lineage else None
     owner = lineage.canonical_identity(row["owner"], vocab) if lineage else None
-    if signer is None:
-        via = (f" (registry signature `{signature}`)" if signature is not None else "")
-        return (f"the payload's agent_id `{agent}`{via} resolves to no registered "
-                "identity, so it cannot be bound to the row's owner")
-    if signer != owner:
-        return (f"the payload was signed as `{signer}`, the row owner is "
-                f"`{owner}` -- a borrowed MAC")
+    if signer is not None and signer != owner:
+        return "fail", (f"the payload was signed as `{signer}`, the row owner is "
+                        f"`{owner}` -- a borrowed MAC")
     signed_at = _parse_iso(body.get("timestamp"))
     row_at = datetime.strptime(row["ts"], _TS_FMT).replace(tzinfo=timezone.utc)
     if signed_at is None:
-        return "the signed payload carries no readable timestamp"
+        return "fail", "the signed payload carries no readable timestamp"
     if abs(signed_at - row_at) > MAC_BIND_SKEW:
-        return (f"the payload was signed at {signed_at.isoformat()}, outside "
-                f"{int(MAC_BIND_SKEW.total_seconds() // 60)}m of the row's {row['ts']}")
+        return "fail", (f"the payload was signed at {signed_at.isoformat()}, outside "
+                        f"{int(MAC_BIND_SKEW.total_seconds() // 60)}m of the row's {row['ts']}")
     bound = row["text"]
     for mac in _mac_candidates(bound) | {value}:
         bound = bound.replace(mac, "")
@@ -2103,9 +2030,13 @@ def _mac_binding_problem(doc: dict, value: str, row: dict, lineage, vocab) -> st
     # P2-c): a signed row with a trailing condition CONTAINS its own truncation,
     # so a containment test bound a forged row cut short before the condition.
     if not any(s == bound or digest in s for s in _payload_strings(body)):
-        return ("the signed payload does not carry this WHOLE row (verbatim, or "
-                "its sha256, with the MAC removed) -- it signs other content")
-    return ""
+        return "fail", ("the signed payload does not carry this WHOLE row (verbatim, "
+                        "or its sha256, with the MAC removed) -- it signs other content")
+    if signer is None:
+        return "cnm", (f"signer identity undeclared: the payload's agent_id "
+                       f"`{agent}` is not declared in the identity vocabulary, so "
+                       "whether it is the row owner cannot be measured")
+    return "ok", ""
 
 
 def _chit_verdict(row: dict, roots, lineage=None, vocab=None) -> tuple[str, str]:
@@ -2140,10 +2071,12 @@ def _chit_verdict(row: dict, roots, lineage=None, vocab=None) -> tuple[str, str]
             statuses.append("cnm")
             continue
         # BINDING FIRST: it needs no key, so a borrowed MAC is refused even on
-        # a node that could not have verified it.
-        bound = _mac_binding_problem(doc, value, row, lineage, vocab)
-        if bound:
-            verdicts.append(f"hmac {tag}.. FAIL mismatch ({bound})")
+        # a node that could not have verified it. An UNDECLARED signer is not a
+        # fail: the MAC is still verified (a tampered one is a fail on its own),
+        # and the row is could-not-measure if that is all that is left.
+        bind_status, bind_why = _mac_binding(doc, value, row, lineage, vocab)
+        if bind_status == "fail":
+            verdicts.append(f"hmac {tag}.. FAIL mismatch ({bind_why})")
             statuses.append("fail")
             continue
         try:
@@ -2168,7 +2101,12 @@ def _chit_verdict(row: dict, roots, lineage=None, vocab=None) -> tuple[str, str]
             statuses.append("fail")
             continue
         status = res.status
-        if status is cs.SignatureStatus.OK:
+        if status in (cs.SignatureStatus.OK, cs.SignatureStatus.OK_UNPINNED) \
+                and bind_status == "cnm":
+            verdicts.append(f"hmac {tag}.. could-not-measure ({bind_why}; the MAC "
+                            f"itself verifies as {status.value})")
+            statuses.append("cnm")
+        elif status is cs.SignatureStatus.OK:
             verdicts.append(f"hmac {tag}.. ok (kid {res.kid}; key pinned to that kid)")
             statuses.append("ok")
         elif status is cs.SignatureStatus.OK_UNPINNED:
