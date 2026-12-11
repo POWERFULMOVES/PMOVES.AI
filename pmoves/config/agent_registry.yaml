@@ -235,6 +235,44 @@ agents:
       workloads, with an infra + governance lane -- a preference, not an
       exclusive claim. claude-pmoves launches it as the main session with full
       tools; it delegates coordination to the node_steward role.
+  claude_b850_ledger:
+    name: "LEDGE (B850 Ledger)"
+    class: standard
+    # Same shape as claude_b850: a Claude Code session, not a service. LEDGE is
+    # the b850-ledger alter of b850-claude registered as its own identity
+    # (identity_vocabulary.yaml `b850-ledger`, register form
+    # `B850-LEDGER (Knuckles)`), so B850-CLAUDE can call it as a peer.
+    primary_type: ui
+    secondary_type: agent
+    port: null
+    health: null
+    layers:
+      - L0
+      - L2
+      - L4
+    evolution_stage: stage_1
+    # Card 00000000-0000-4000-8000-000000000057 (b850-ledger), H half only and
+    # INACTIVE until the operator issues its key. Unique signature, so this key
+    # is aliased in identity_vocabulary.yaml (registry-key doctrine).
+    signature: b850-ledger
+    # Deliberately empty, as claude_b850. The room manifest's
+    # policies.publish.allowed_subjects is a CEILING, not a declaration that
+    # this session publishes (#2734).
+    nats:
+      publishes: []
+      subscribes: []
+    topology:
+      node_affinity: [pmoves-b850]
+      team: orchestration
+      ci_runner: null
+      compose_profile: null
+    description: >-
+      LEDGE -- evidence-mode alt of B850 Claude on Knuckles: claim register,
+      CHIT-signed trails, verification of peer claims, data-tier measurement
+      discipline. Owns b850-ledger.room.evidence (stage rehearsal; activation
+      is the operator's). Reachable by B850-CLAUDE over ACP once a launcher
+      binds PMOVES_REGISTER_IDENTITY=B850-LEDGER; no ACP surface is declared
+      here until one is measured.
   claude_spark:
     name: "SPARK Claude"
     class: standard
