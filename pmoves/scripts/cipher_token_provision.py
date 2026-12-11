@@ -56,6 +56,15 @@ MINTER = PMOVES_DIR / "scripts" / "mint_cipher_token.py"
 REVOKER = PMOVES_DIR / "scripts" / "revoke_cipher_token.py"
 CARD_READER = PMOVES_DIR / "tools" / "cipher_identity.py"
 TOKEN_RE = re.compile(r"^cipher_[0-9a-f]{32}$")
+# HOST form. The minter's own default reads SUPABASE_REST_URL, and with-env.sh
+# sets that to http://supabase-kong:8000/rest/v1 -- a compose-network name that
+# no host resolver answers. This tool runs on the host, so it never inherits
+# that value: --rest-url (make: REST_URL=) is the only way to point elsewhere,
+# e.g. a split node whose Supabase lives on another machine.
+DEFAULT_REST_URL = "http://localhost:8000/rest/v1"
+REST_URL_ENV = "CIPHER_PROVISION_REST_URL"
+AGENT_ENV = "CIPHER_PROVISION_AGENT"
+SCOPES_ENV = "CIPHER_PROVISION_SCOPES"
 
 
 def _load(path: Path, name: str):
@@ -143,27 +152,32 @@ def _load_minter():
     return _load(MINTER, "_pmoves_mint_cipher_token")
 
 
-def revoke_minted(agent: str, token: str, revoker=None) -> int:
+def revoke_minted(agent: str, token: str, revoker=None, rest_url: str = DEFAULT_REST_URL) -> int:
     """Retire exactly the token just minted. auth.ts maps cipher_<hex> to this uuid."""
     token_uuid = str(uuid.UUID(hex=token[len("cipher_"):]))
     revoker = revoker or _load(REVOKER, "_pmoves_revoke_cipher_token")
     argv = sys.argv
     try:
         # The revoker never echoes token_uuid; it prints AGENT/REVOKED counts only.
-        sys.argv = [str(REVOKER), "--agent", agent, "--token-uuid", token_uuid]
+        sys.argv = [str(REVOKER), "--agent", agent, "--token-uuid", token_uuid,
+                    "--rest-url", rest_url]
         return revoker.main()
     finally:
         sys.argv = argv
 
 
-def mint(agent: str, scopes: str, minter=None) -> tuple[int, str]:
+def mint(agent: str, scopes: str, minter=None, rest_url: str = DEFAULT_REST_URL) -> tuple[int, str]:
     """Run the real minter with --emit fd into a pipe; return (rc, token)."""
     minter = minter or _load_minter()
     r, w = os.pipe()
     argv = sys.argv
     try:
+        # --rest-url is ALWAYS passed: the minter's own default would read the
+        # docker-internal SUPABASE_REST_URL. The service key is not in argv; the
+        # minter reads it from the environment (the Make target puts exactly
+        # that one variable there).
         sys.argv = [str(MINTER), "--agent", agent, "--scopes", scopes,
-                    "--emit", "fd", "--emit-fd", str(w)]
+                    "--rest-url", rest_url, "--emit", "fd", "--emit-fd", str(w)]
         rc = minter.main()
     finally:
         sys.argv = argv
@@ -175,12 +189,21 @@ def mint(agent: str, scopes: str, minter=None) -> tuple[int, str]:
 
 def main(argv: list[str] | None = None, minter=None, cards=None, revoker=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--agent", required=True, help="signing-card agent_id, e.g. 4090-claude")
-    ap.add_argument("--scopes", default="memory:read,memory:write")
+    # Defaults come from the environment because that is how the Make target
+    # passes them: never as recipe text a shell would parse (see the Makefile).
+    ap.add_argument("--agent", default=os.environ.get(AGENT_ENV, ""),
+                    help=f"this node's cipher_agent_id, e.g. b850-claude (env {AGENT_ENV})")
+    ap.add_argument("--scopes", default=os.environ.get(SCOPES_ENV) or "memory:read,memory:write")
     ap.add_argument("--env-file", default=str(DEFAULT_ENV_FILE))
+    ap.add_argument("--rest-url", default=os.environ.get(REST_URL_ENV) or DEFAULT_REST_URL,
+                    help=f"Supabase REST base reachable FROM THIS HOST (default {DEFAULT_REST_URL}; "
+                         f"env {REST_URL_ENV}; make REST_URL=). Never SUPABASE_REST_URL, "
+                         "which with-env.sh sets to a compose-network name")
     ap.add_argument("--replace", action="store_true",
                     help="overwrite an existing key (the old row stays valid until revoked)")
     args = ap.parse_args(argv)
+    if not args.agent:
+        ap.error(f"--agent (or {AGENT_ENV}) is required")
 
     if cards is None:
         cards, card_err = active_cards()
@@ -207,7 +230,7 @@ def main(argv: list[str] | None = None, minter=None, cards=None, revoker=None) -
               f"make -C pmoves cipher-revoke-token AGENT={args.agent}", file=sys.stderr)
         return 2
 
-    rc, token = mint(args.agent, args.scopes, minter=minter)
+    rc, token = mint(args.agent, args.scopes, minter=minter, rest_url=args.rest_url)
     if rc != 0:
         print(f"error: mint failed (rc={rc}); {env_file} was not touched", file=sys.stderr)
         return rc
@@ -220,7 +243,7 @@ def main(argv: list[str] | None = None, minter=None, cards=None, revoker=None) -
     try:
         action = upsert(env_file, key, token)
     except OSError as e:
-        rrc = revoke_minted(args.agent, token, revoker=revoker)
+        rrc = revoke_minted(args.agent, token, revoker=revoker, rest_url=args.rest_url)
         del token
         outcome = ("the token just minted was revoked" if rrc == 0 else
                    f"the token just minted could NOT be revoked (rc={rrc}); retire it: "

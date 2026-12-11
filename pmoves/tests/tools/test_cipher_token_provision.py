@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import sys
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -167,9 +168,77 @@ def test_a_failed_bind_revokes_exactly_the_token_just_minted(tmp_path, monkeypat
         assert secret not in out.out + out.err
 
 
-def test_make_target_loads_env_and_calls_the_script():
+def _recipe():
     mk = (REPO_ROOT / "pmoves" / "Makefile").read_text(encoding="utf-8")
-    start = mk.index("cipher-token-provision:")
-    recipe = mk[start:mk.index("cipher-revoke-token:", start)]
+    start = mk.index("cipher-token-provision: export")
+    return mk[start:mk.index("cipher-revoke-token:", start)]
+
+
+def test_make_target_loads_only_the_service_key_and_calls_the_script():
+    recipe = _recipe()
     assert "with-env.sh" in recipe and "scripts/cipher_token_provision.py" in recipe
     assert "--emit" not in recipe  # the script owns the emit mode, not the caller
+    # with-env.sh runs in a SUBSHELL whose only output is the service key; the
+    # python process is not started from a shell that sourced it (#3540 P1-1).
+    assert "exec $(PYTHON) scripts/cipher_token_provision.py" not in recipe
+    sourced_then_exec = [ln for ln in recipe.splitlines()
+                         if "with-env.sh" in ln and "cipher_token_provision.py" in ln]
+    assert not sourced_then_exec, sourced_then_exec
+    assert 'SUPABASE_SERVICE_KEY="$$svc"' in recipe
+
+
+# ----------------------------------------------------------------------------
+# P1-1: the REST URL is the HOST form, never the inherited docker-internal one.
+# ----------------------------------------------------------------------------
+
+def _real_minter(monkeypatch, urlopen):
+    m = P._load_minter()
+    monkeypatch.setattr(m.urllib.request, "urlopen", urlopen)
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "svc-key-not-for-output")
+    return m
+
+
+def test_the_minter_is_pointed_at_the_host_rest_url_not_the_inherited_one(tmp_path, monkeypatch):
+    # with-env.sh's value. A minter left to its own default would dial this.
+    monkeypatch.setenv("SUPABASE_REST_URL", "http://supabase-kong:8000/rest/v1")
+    monkeypatch.delenv(P.REST_URL_ENV, raising=False)
+    dialled = []
+
+    def refuse(req, *a, **kw):
+        dialled.append(req.full_url)
+        raise urllib.error.URLError(OSError(111, "Connection refused"))
+
+    m = _real_minter(monkeypatch, refuse)
+    env = tmp_path / ".env.local"
+    env.write_text("A=1\n", encoding="utf-8")
+    P.main(["--agent", "4090-claude", "--env-file", str(env)], minter=m)
+    assert dialled == ["http://localhost:8000/rest/v1/cipher_agent_tokens"], dialled
+
+
+def test_rest_url_override_reaches_the_minter(tmp_path, monkeypatch):
+    dialled = []
+
+    def refuse(req, *a, **kw):
+        dialled.append(req.full_url)
+        raise urllib.error.URLError(OSError(111, "Connection refused"))
+
+    m = _real_minter(monkeypatch, refuse)
+    P.main(["--agent", "4090-claude", "--env-file", str(tmp_path / ".env.local"),
+            "--rest-url", "http://supabase.knuckles.example:8000/rest/v1"], minter=m)
+    assert dialled == ["http://supabase.knuckles.example:8000/rest/v1/cipher_agent_tokens"]
+
+
+def test_an_unreachable_rest_url_is_a_clean_exit_and_the_file_is_untouched(tmp_path, monkeypatch, capsys):
+    def unresolvable(req, *a, **kw):
+        raise urllib.error.URLError(OSError(-2, "Name or service not known"))
+
+    m = _real_minter(monkeypatch, unresolvable)
+    env = tmp_path / ".env.local"
+    env.write_bytes(b"A=1\n")
+    rc = P.main(["--agent", "4090-claude", "--env-file", str(env)], minter=m)
+    assert rc != 0
+    assert env.read_bytes() == b"A=1\n"
+    out = capsys.readouterr()
+    assert "Traceback" not in out.err
+    assert "could not reach Supabase" in out.err
+    assert "svc-key-not-for-output" not in out.out + out.err
