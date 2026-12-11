@@ -551,6 +551,41 @@ agents:
       instructions: ["CLAUDE.md", ".claude/CLAUDE.md"]
       skills_dir: ".claude/skills"
       launcher: "deploy/provision/claude-pmoves.sh"
+      # native_seams: the four allowed layers mapped onto Claude Code's OWN
+      # surfaces (lane C, read 2026-12-10). Prose, launcher steps replaced and
+      # open questions: TAC_HARNESS_OVERLAY_MAP.md § Claude Code native seams.
+      # status: proposed = mapped, not built; unchanged = stays in the launcher.
+      native_seams:
+        read_date: "2026-12-10"
+        identity:
+          surface: ["SessionStart hookSpecificOutput.additionalContext", "SubagentStart additionalContext (input: agent_id, agent_type)"]
+          source: "https://code.claude.com/docs/en/hooks"
+          resolver: "pmoves/tools/node_identity.py"
+          replaces: ["pmoves/scripts/claude-pmoves.sh:145", "pmoves/scripts/claude-pmoves.sh:179-216"]
+          status: proposed
+        env:
+          surface: "$CLAUDE_ENV_FILE (SessionStart/Setup/CwdChanged/FileChanged hooks; reaches Bash tool commands only, not hooks, MCP servers or headersHelper)"
+          source: "https://code.claude.com/docs/en/hooks"
+          exports: [PMOVES_AGENT_ID, AGENT_ID, PMOVES_REGISTER_IDENTITY, PM_IDENT_CIPHER_ID, PMOVES_HARNESS]
+          status: proposed
+        mcp_roster:
+          surface: "project-root .mcp.json (${VAR} / ${VAR:-default} expansion)"
+          source: "https://code.claude.com/docs/en/mcp"
+          generator: "pmoves/tools/mcp_config_generator.py <- pmoves/config/mcp_inventory.json"
+          replaces: ["deploy/provision/claude-pmoves.sh:487-628 (partly)"]
+          status: proposed
+          open_question: "root .mcp.json is gitignored and written per node by mcp-toolkit-connect (Q1 in the map)"
+        cipher_auth:
+          surface: "headersHelper on pmoves-cipher-local only (project .mcp.json helpers get no TOKEN/SECRET/PASSWORD/KEY/AUTH env; read the per-identity key from a file)"
+          source: "https://code.claude.com/docs/en/mcp"
+          replaces: ["pmoves/scripts/claude-pmoves.sh:218-233", "deploy/provision/claude-pmoves.sh:231-237", "deploy/provision/claude-pmoves.sh:460-469"]
+          status: proposed
+        routing:
+          status: unchanged
+        subagent_identity: "acts FOR the spawning identity with a role tag, e.g. 'B850-CLAUDE (Knuckles) / delivery-agent'; parent's card and token"
+        acp_settings_sources:
+          verified: "@agentclientprotocol/claude-agent-acp 0.117.0 dist/v1/acp-agent.js:8476, dist/v2/agent.js:1102"
+          unverified: "0.79.0 (the claude-acp registry pin)"
     nats:
       publishes: []
       subscribes: []
