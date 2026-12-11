@@ -134,10 +134,11 @@ def test_roster_never_writes_a_secret_or_a_placeholder(project):
 
 
 def test_roster_removes_a_needs_env_server_an_earlier_run_wrote(project):
-    """The root roster must not keep alive a server the launcher would drop."""
+    """The root roster must not keep alive a server the launcher would drop.
+    An earlier (pre-filter) run wrote the generator's own rendering, so the
+    entry is the generator's and is removed."""
     root, env = project
-    stale = {"type": "http", "url": "http://localhost:8105/mcp",
-             "headers": {"Authorization": "Bearer ${CIPHER_API_TOKEN}"}}
+    stale = _rendered()["pmoves-cipher-local"]
     hand = {"type": "http", "url": "http://127.0.0.1:1/mcp"}
     (root / ".mcp.json").write_text(json.dumps({"mcpServers": {
         "pmoves-cipher-local": stale, "MCP_DOCKER": MCP_DOCKER, "hand-added": hand}}),
@@ -232,7 +233,7 @@ def test_a_tailnet_url_server_is_excluded_and_cannot_come_back(project, tmp_path
     inv.write_text(json.dumps(inventory), encoding="utf-8")
     env["PMOVES_ROSTER_INVENTORY"] = str(inv)
     env["TS_Z890"] = "tailnet-host-value-must-not-be-written"
-    stale = {"type": "http", "url": "http://${TS_Z890}:9999/mcp"}
+    stale = {"description": "x", "type": "http", "url": "http://${TS_Z890}:9999/mcp"}  # as generated
     (root / ".mcp.json").write_text(json.dumps({"mcpServers": {
         "fleet-only": stale, "MCP_DOCKER": MCP_DOCKER}}), encoding="utf-8")
     proc = _run(ROSTER, env)
@@ -245,6 +246,61 @@ def test_a_tailnet_url_server_is_excluded_and_cannot_come_back(project, tmp_path
     assert "fleet-only" in [l for l in proc.stderr.splitlines() if "needs launcher env" in l][0]
 
 
+def test_hand_entries_under_inventory_keys_survive(project):
+    """Review r2 P3-b: a working hand `huggingface` entry was deleted. The
+    generator now removes/replaces ONLY entries it wrote; a hand entry under an
+    inventory key -- excluded (needs env) or env-free -- is kept untouched."""
+    root, env = project
+    assert "huggingface" in _needs_env() and "composio" in _expected()
+    hand_hf = {"type": "http", "url": "https://hf.example/mcp",
+               "headers": {"Authorization": "Bearer hand-pasted-by-operator"}}
+    hand_composio = {"type": "http", "url": "http://127.0.0.1:7777/mcp"}
+    (root / ".mcp.json").write_text(json.dumps({"mcpServers": {
+        "huggingface": hand_hf, "composio": hand_composio, "MCP_DOCKER": MCP_DOCKER}}),
+        encoding="utf-8")
+    proc = _run(ROSTER, env)
+    servers = _servers(root)
+    assert servers["huggingface"] == hand_hf
+    assert servers["composio"] == hand_composio
+    assert servers["MCP_DOCKER"] == MCP_DOCKER
+    kept = [l for l in proc.stderr.splitlines() if l.startswith("KEPT hand-configured")]
+    assert kept and "huggingface" in kept[0] and "composio" in kept[0]
+
+
+def test_an_entry_the_generator_wrote_earlier_is_replaced_by_manifest(project):
+    """Ownership survives an inventory change: an entry whose hash the sidecar
+    recorded is the generator's even though it no longer equals the rendering."""
+    import hashlib
+    root, env = project
+    old = {"type": "http", "url": "http://127.0.0.1:1/old-generated"}
+    (root / ".mcp.json").write_text(json.dumps({"mcpServers": {"composio": old}}), encoding="utf-8")
+    sha = hashlib.sha256(json.dumps(old, sort_keys=True).encode("utf-8")).hexdigest()
+    (root / ".mcp.json.pmoves-generated.json").write_text(
+        json.dumps({"entries": {"composio": sha}}), encoding="utf-8")
+    _run(ROSTER, env)
+    assert _servers(root)["composio"] == _expected()["composio"]
+    manifest = root / ".mcp.json.pmoves-generated.json"
+    assert stat.S_IMODE(manifest.stat().st_mode) == 0o600
+    assert set(json.loads(manifest.read_text(encoding="utf-8"))["entries"]) == set(_expected())
+
+
+def test_roster_takes_a_fresh_0600_backup_every_run(project):
+    import time
+    root, env = project
+    hand = {"type": "http", "url": "http://127.0.0.1:3/mcp"}
+    (root / ".mcp.json").write_text(json.dumps({"mcpServers": {"hand": hand}}), encoding="utf-8")
+    _run(ROSTER, env)
+    time.sleep(1.1)
+    _run(ROSTER, env)
+    baks = sorted(root.glob(".mcp.json.pre-root-roster.*.bak"))
+    assert len(baks) == 2
+    for bak in baks:
+        assert stat.S_IMODE(bak.stat().st_mode) == 0o600
+        assert json.loads(bak.read_text(encoding="utf-8"))["mcpServers"]["hand"] == hand
+
+
 def test_root_roster_is_gitignored():
-    proc = subprocess.run(["git", "check-ignore", "-q", ".mcp.json"], cwd=str(REPO_ROOT))
-    assert proc.returncode == 0, "root .mcp.json must stay gitignored (per node)"
+    for name in (".mcp.json", ".mcp.json.pmoves-generated.json",
+                 ".mcp.json.pre-root-roster.20261211T000000Z-1.bak"):
+        proc = subprocess.run(["git", "check-ignore", "-q", name], cwd=str(REPO_ROOT))
+        assert proc.returncode == 0, f"{name} must stay gitignored (per node)"

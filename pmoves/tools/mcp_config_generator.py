@@ -12,6 +12,7 @@ The generator is idempotent and safe to run from any bootstrap path.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -704,12 +705,20 @@ def write_client_config(
     use_profile: bool = True,
     root: Optional[Path] = None,
     exclude_keys: Optional[set] = None,
+    owned_manifest: Optional[Path] = None,
 ) -> Path:
     """Generate and write config for a single client.
 
-    `exclude_keys` names inventory servers to leave OUT of the output. They are
-    removed from the rendered config AND from a merged existing file, so a
-    server excluded now is not kept alive by an earlier run's entry. Keys the
+    `exclude_keys` names inventory servers to leave OUT of the output.
+
+    `owned_manifest` switches the merge to OWNERSHIP mode (the per-node root
+    .mcp.json). The generator then touches only entries it wrote itself: an
+    existing entry is the generator's when its hash is recorded in the
+    manifest sidecar from an earlier run, or when it equals what the
+    generator renders for that key now. Owned entries are replaced or (when
+    excluded) removed; any OTHER entry under an inventory key is a
+    hand-configured one and is kept untouched, named on stderr (review of
+    #3577 r2 P3-b: a working hand `huggingface` entry was deleted). Keys the
     inventory does not own (MCP_DOCKER, hand entries) are never touched.
 
     For JSON clients (Claude, Kimi, KiloCode, Crush, MiniMax) the output is merged with
@@ -725,6 +734,7 @@ def write_client_config(
     rendered = generate_for_client(client, inventory=inventory, endpoint=endpoint, context=context,
                                    allow_os_environ=allow_os_environ, profile_path=profile_path,
                                    use_profile=use_profile, root=root)
+    full_render = json.loads(json.dumps(rendered.get("mcpServers") or {}))
     if exclude_keys:
         servers = rendered.get("mcpServers")
         if isinstance(servers, dict):
@@ -744,7 +754,20 @@ def write_client_config(
         )
         return snippet_path
 
-    if merge:
+    new_manifest: Optional[Dict[str, str]] = None
+    if merge and owned_manifest is not None:
+        _backup_once(output_path)
+        existing = _load_json_or_empty(output_path)
+        final, new_manifest, kept = _merge_owned(
+            existing, rendered, full_render, set(exclude_keys or ()), _load_manifest(owned_manifest)
+        )
+        if kept:
+            print(
+                f"KEPT hand-configured entries in {output_path.name} (not written by this "
+                f"generator; left untouched): {', '.join(kept)}",
+                file=sys.stderr,
+            )
+    elif merge:
         _backup_once(output_path)
         existing = _load_json_or_empty(output_path)
         final = _deep_merge(existing, rendered)
@@ -801,7 +824,75 @@ def write_client_config(
         os.chmod(output_path, 0o600)
     except (OSError, NotImplementedError):  # pragma: no cover - platform guard
         pass
+    if new_manifest is not None and owned_manifest is not None:
+        _write_private_json(owned_manifest, {
+            "_doc": "Entries mcp_config_generator.py wrote into the sibling file "
+                    "(sha256 of each entry). Lets the generator remove or replace "
+                    "ONLY its own entries; anything else is hand-configured.",
+            "entries": new_manifest,
+        })
     return output_path
+
+
+def _entry_hash(entry: Any) -> str:
+    return hashlib.sha256(json.dumps(entry, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _load_manifest(path: Path) -> Dict[str, str]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    entries = data.get("entries") if isinstance(data, dict) else None
+    return {k: v for k, v in (entries or {}).items() if isinstance(k, str) and isinstance(v, str)}
+
+
+def _write_private_json(path: Path, payload: Dict[str, Any]) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps(payload, indent=2) + "\n")
+    try:
+        os.chmod(path, 0o600)
+    except (OSError, NotImplementedError):  # pragma: no cover - platform guard
+        pass
+
+
+def _merge_owned(
+    existing: Dict[str, Any],
+    rendered: Dict[str, Any],
+    full_render: Dict[str, Any],
+    exclude: set,
+    manifest: Dict[str, str],
+) -> Tuple[Dict[str, Any], Dict[str, str], List[str]]:
+    """Ownership merge for the root .mcp.json. Returns (final, manifest, kept)."""
+    final = json.loads(json.dumps(existing or {}))
+    servers = final.setdefault("mcpServers", {})
+    if not isinstance(servers, dict):
+        raise MCPConfigError("existing mcpServers is not an object; refusing to merge")
+
+    def owned(key: str) -> bool:
+        entry = servers.get(key)
+        return manifest.get(key) == _entry_hash(entry) or entry == full_render.get(key)
+
+    kept: List[str] = []
+    written: Dict[str, str] = {}
+    for key, entry in (rendered.get("mcpServers") or {}).items():
+        if key in servers and not owned(key):
+            kept.append(key)
+            continue
+        servers[key] = entry
+        written[key] = _entry_hash(entry)
+    for key in sorted(exclude):
+        if key not in servers:
+            continue
+        if owned(key):
+            del servers[key]
+        else:
+            kept.append(key)
+    for key, value in rendered.items():  # any top-level keys besides mcpServers
+        if key != "mcpServers":
+            final[key] = value
+    return final, written, sorted(set(kept))
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -878,7 +969,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         help=(
             "Write only servers whose rendered entry holds no ${...} placeholder, "
             "i.e. that resolve without launcher env. The rest are listed on stderr "
-            "(names only) and removed from the output file. For the per-node root "
+            "(names only); a copy THIS generator wrote earlier is removed, a "
+            "hand-configured entry is kept (ownership tracked in a 0600 "
+            "<output>.pmoves-generated.json sidecar). For the per-node root "
             ".mcp.json, which plain sessions read without the launcher."
         ),
     )
@@ -989,6 +1082,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             profile_path=args.client_profile,
             use_profile=not args.no_profile_filter,
             exclude_keys=set(excluded),
+            owned_manifest=(output.with_name(output.name + ".pmoves-generated.json")
+                            if args.env_free_only else None),
         )
         print(f"OK Wrote {client} MCP config to {written}")
 

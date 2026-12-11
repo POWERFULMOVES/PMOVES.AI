@@ -11,9 +11,11 @@
 #   * renders the PMOVES servers from origin/main's pmoves/config/mcp_inventory.json
 #     (the roster is fleet configuration, not branch content -- the rule the
 #     claude launcher already follows) through the existing generator;
-#   * MERGES into the existing file: MCP_DOCKER and anything else already there
-#     is kept, never dropped. The generator backs the file up once to
-#     .mcp.json.pre-mcp-bootstrap.bak before its first change;
+#   * MERGES by OWNERSHIP: it replaces or removes only entries it wrote itself
+#     (hashes in the 0600 sidecar .mcp.json.pmoves-generated.json, or equal to
+#     its current rendering). MCP_DOCKER and any hand-configured entry -- even
+#     one under an inventory key -- is kept and named on stderr. Every run takes
+#     a timestamped 0600 backup first (.mcp.json.pre-root-roster.<ts>.bak);
 #   * writes ONLY servers that resolve without env (--env-free-only): a server
 #     whose url/headers/args carry a ${VAR} needs the launcher's env, and a
 #     plain session (no launcher) would connect it with the literal text --
@@ -69,7 +71,15 @@ elif [ -z "${PMOVES_ROSTER_FROM_TREE:-}" ]; then
   fi
 fi
 
-echo "[mcp-root-roster] inventory: $SRC -> $TARGET (merge; placeholders kept)"
+# A FRESH per-run backup before any write on this path (review r2 P3-b),
+# timestamped, mode 0600: the file can hold hand-configured entries and values.
+if [ -f "$TARGET" ]; then
+  _bak="$TARGET.pre-root-roster.$(date -u +%Y%m%dT%H%M%SZ)-$$.bak"
+  ( umask 077 && cp "$TARGET" "$_bak" ) && chmod 600 "$_bak"
+  echo "[mcp-root-roster] backed up $TARGET -> $_bak"
+fi
+
+echo "[mcp-root-roster] inventory: $SRC -> $TARGET (ownership merge; env-free servers only)"
 PYTHONPATH="$REPO_ROOT${PYTHONPATH:+:$PYTHONPATH}" "${PM_PY[@]}" -m pmoves.tools.mcp_config_generator \
   --client claude --inventory "$INVENTORY" --output "$TARGET" --keep-placeholders --env-free-only || {
     echo "[mcp-root-roster] generator failed; $TARGET left as it was." >&2
