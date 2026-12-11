@@ -229,14 +229,25 @@ def env_exports(rec: Dict[str, Any], environ: Optional[Dict[str, str]] = None) -
     environ = os.environ if environ is None else environ
     if not rec.get("ok"):
         return {}
-    # NOT PMOVES_AGENT_ID and NOT AGENT_ID (review r2). Both are explicit
-    # operator OPT-INS: PMOVES_AGENT_ID turns on persona-session-hook.sh's
-    # per-turn NATS publish, AGENT_ID overrides who sign-trail signs as. If
-    # this env file ever reached hook processes, exporting them here would
-    # switch those on by itself. Hooks ask the resolver instead.
+    # RULE: export only values that NO resolver or launcher reads as INPUT.
+    # Everything in $CLAUDE_ENV_FILE reaches every command the model runs,
+    # including other harnesses' launchers (crush-pmoves, kimi-pmoves, ...),
+    # so an identity input exported here would make those sessions speak as
+    # B850-CLAUDE. Identity reaches the model through additionalContext only.
+    # Not exported, and why:
+    #   PMOVES_AGENT_ID / AGENT_ID -- explicit operator opt-ins (persona's
+    #     per-turn publish; the sign-trail signer) (review r2);
+    #   PMOVES_REGISTER_IDENTITY -- node_identity.resolve_register_name's input
+    #     override and nats_agent_inbox's second source: crush/kimi launched
+    #     from Claude's Bash would sign the register as B850-CLAUDE, and the
+    #     inbox would listen as it (final review P2, measured);
+    #   PM_IDENT_CIPHER_ID -- read as input by deploy/provision/claude-pmoves.sh
+    #     (:467, token bind) when that inner launcher is called directly; it is
+    #     only reset where pm-node-identity.sh runs first.
+    # Exported, and why it is safe:
+    #   PMOVES_HARNESS -- no resolver or launcher reads it as input (it is
+    #     only ever SET, by claude-pmoves.sh / .ps1, to this same value).
     wanted = {
-        "PM_IDENT_CIPHER_ID": rec.get("cipher_agent_id"),
-        "PMOVES_REGISTER_IDENTITY": rec.get("identity_name"),
         "PMOVES_HARNESS": HARNESS,
     }
     out: Dict[str, str] = {}

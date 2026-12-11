@@ -94,23 +94,21 @@ def test_session_start_discloses_identity_and_exports_env(fake, tmp_path):
     envf.touch()
     fake["CLAUDE_ENV_FILE"] = str(envf)
     ctx = _context(_helper(fake, "session-start", stdin='{"source":"startup"}'), "SessionStart")
+    # Identity reaches the model through additionalContext ...
     assert "TEST-CLAUDE (Testnode)" in ctx and "'test-claude'" in ctx
-    assert _exports(envf) == {
-        "PM_IDENT_CIPHER_ID": "test-claude", "PMOVES_REGISTER_IDENTITY": "TEST-CLAUDE",
-        "PMOVES_HARNESS": "claude-code",
-    }
+    # ... and the env file carries only what no resolver/launcher reads as input.
+    assert _exports(envf) == {"PMOVES_HARNESS": "claude-code"}
 
 
 def test_session_start_appends_and_explicit_env_wins(fake, tmp_path):
     envf = tmp_path / "env"
     envf.write_text("export OTHER_HOOK=1\n", encoding="utf-8")
     fake["CLAUDE_ENV_FILE"] = str(envf)
-    fake["PM_IDENT_CIPHER_ID"] = "operator-choice"
+    fake["PMOVES_HARNESS"] = "operator-choice"
     _helper(fake, "session-start", stdin="{}")
     exported = _exports(envf)
     assert exported["OTHER_HOOK"] == "1"          # appended, not truncated
-    assert "PM_IDENT_CIPHER_ID" not in exported    # explicit env not overridden
-    assert exported["PMOVES_REGISTER_IDENTITY"] == "TEST-CLAUDE"
+    assert "PMOVES_HARNESS" not in exported        # explicit env not overridden
 
 
 @pytest.mark.parametrize("case", ["resolved", "with-role", "operator-env-unset", "unresolved"])
@@ -130,6 +128,10 @@ def test_session_start_never_exports_the_operator_opt_ins(fake, tmp_path, case):
     text = envf.read_text(encoding="utf-8")
     names = {line.split("=", 1)[0].split()[-1] for line in text.splitlines() if "=" in line}
     assert not names & {"PMOVES_AGENT_ID", "AGENT_ID"}, text
+    # Final review P2: nothing any resolver or launcher reads as INPUT.
+    assert not names & {"PMOVES_REGISTER_IDENTITY", "PM_IDENT_CIPHER_ID",
+                        "PMOVES_NODE_IDENTITY", "PMOVES_CIPHER_AGENT_ID", "PMOVES_NODE_ID"}, text
+    assert names <= {"PMOVES_HARNESS"}, text
 
 
 @pytest.mark.parametrize("breakage", [
@@ -149,29 +151,18 @@ def test_session_start_unresolved_discloses_and_never_guesses(fake, tmp_path, br
     assert envf.read_text(encoding="utf-8") == ""   # nothing exported for a guess
 
 
-def test_session_start_withholds_values_powershell_would_reject(fake, tmp_path):
-    envf = tmp_path / "env"
-    envf.touch()
-    fake["CLAUDE_ENV_FILE"] = str(envf)
-    fake["FAKE_IDENTITY_JSON"] = json.dumps(dict(RESOLVED, identity_name="Bad Name'$(x)"))
-    _helper(fake, "session-start", stdin="{}")
-    exported = _exports(envf)
-    assert "PMOVES_REGISTER_IDENTITY" not in exported
-    assert exported["PM_IDENT_CIPHER_ID"] == "test-claude"
-
-
-@pytest.mark.parametrize("bad", ["TEST-CLAUDE\n", "TEST-CLAUDE\nexport EVIL=1"])
-def test_env_values_use_fullmatch_and_say_what_was_withheld(fake, tmp_path, bad):
-    """Review P3: `^...$` with re.match accepts a trailing newline."""
-    envf = tmp_path / "env"
-    envf.touch()
-    fake["CLAUDE_ENV_FILE"] = str(envf)
-    fake["FAKE_IDENTITY_JSON"] = json.dumps(dict(RESOLVED, identity_name=bad))
-    proc = _helper(fake, "session-start", stdin="{}")
-    text = envf.read_text(encoding="utf-8")
-    assert "PMOVES_REGISTER_IDENTITY" not in text and "EVIL" not in text
-    assert all(line.startswith("export ") for line in text.splitlines())
-    assert "PMOVES_REGISTER_IDENTITY not exported" in proc.stderr
+@pytest.mark.parametrize("bad", ["claude-code\n", "claude-code\nexport EVIL=1", "Bad Name'$(x)"])
+def test_env_values_use_fullmatch_and_say_what_was_withheld(bad, capsys):
+    """Review P3: `^...$` with re.match accepts a trailing newline. The only
+    export left is the constant PMOVES_HARNESS, so the guard is exercised on
+    env_exports directly with a patched value."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("hook_identity_mod", HELPER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.HARNESS = bad
+    assert mod.env_exports(RESOLVED, environ={}) == {}
+    assert "PMOVES_HARNESS not exported" in capsys.readouterr().err
 
 
 def test_session_start_survives_bad_stdin(fake):
@@ -442,3 +433,51 @@ def test_settings_register_both_hooks_through_the_helper():
     compact = [m for m in hooks["SessionStart"]
                if any("session-start" in h["command"] for h in m["hooks"])]
     assert "compact" in compact[0]["matcher"]  # identity is re-injected after compaction
+
+
+# ---------------------------------------------------------------- final review P2
+# The reviewer's scenario: a Claude session's SessionStart hook writes its env
+# file (REAL resolver, a resolved node), then the model's Bash runs another
+# harness's identity resolution or the NATS inbox. Sourcing the env file must
+# change NOTHING for them: this lane speaks only for its own bodies.
+
+def _real_env_file(fake, tmp_path):
+    fake.pop("PMOVES_HOOK_IDENTITY_RESOLVER")
+    fake["PMOVES_NODE_ID"] = "pmoves-b850"
+    envf = tmp_path / "claude_env"
+    envf.touch()
+    fake["CLAUDE_ENV_FILE"] = str(envf)
+    ctx = _context(_helper(fake, "session-start", stdin="{}"), "SessionStart")
+    assert "B850-CLAUDE" in ctx, "precondition: the real resolver resolved this session"
+    fake.pop("CLAUDE_ENV_FILE")
+    return envf
+
+
+def _bash(env, script, *args):
+    proc = subprocess.run([resolve_bash(), "-c", script, "probe", *args],
+                          capture_output=True, text=True, env=env, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+@pytest.mark.skipif(find_bash() is None, reason="bash required")
+@pytest.mark.parametrize("harness", ["crush", "kimi"])
+def test_sourcing_the_env_file_does_not_change_another_harness_identity(fake, tmp_path, harness):
+    envf = _real_env_file(fake, tmp_path)
+    resolver = str(REPO_ROOT / "pmoves" / "tools" / "node_identity.py")
+    cmd = '"$2" "$3" --harness "$4" --format shell'
+    without = _bash(fake, cmd, "", sys.executable, resolver, harness)
+    with_env = _bash(fake, '. "$1"; ' + cmd, str(envf), sys.executable, resolver, harness)
+    assert with_env == without
+
+
+@pytest.mark.skipif(find_bash() is None, reason="bash required")
+def test_sourcing_the_env_file_does_not_change_the_inbox_identity(fake, tmp_path):
+    envf = _real_env_file(fake, tmp_path)
+    tools = str(REPO_ROOT / "pmoves" / "tools")
+    fake["BOTZ_GATEWAY_URL"] = "http://127.0.0.1:9"
+    probe = ('"$2" -c "import json,sys; sys.path.insert(0, sys.argv[1]); import nats_agent_inbox as n; '
+             'print(json.dumps(list(n.resolve_agent_id())))" "$3"')
+    without = _bash(fake, probe, "", sys.executable, tools)
+    with_env = _bash(fake, '. "$1"; ' + probe, str(envf), sys.executable, tools)
+    assert with_env == without
