@@ -354,9 +354,11 @@ def test_timeout_before_make_is_allowed():
         assert verdict == ALLOW, f"{cmd!r}:\n{why[:400]}"
 
 
-def test_an_unrelated_read_segment_beside_a_register_line_still_passes():
+def test_a_register_line_beside_any_other_segment_is_refused_now():
+    """Round 5: the register make line must STAND ALONE -- even a harmless
+    `git status &&` in front is a second segment, and is refused."""
     verdict, why = _verdict_in_repo(f"git status && make -C pmoves register-status ARGS={REG}")
-    assert verdict == ALLOW, why[:400]
+    assert verdict == BLOCK, why[:400]
 
 
 # --- round 4 of the #3574 review: shapes still readable from the command -------
@@ -390,5 +392,97 @@ def test_bare_make_and_the_system_make_path_still_pass():
     if system:
         cmds.append(f"{system} -C pmoves register-status ARGS={REG}")
     for cmd in cmds:
+        verdict, why = _verdict_in_repo(cmd)
+        assert verdict == ALLOW, f"{cmd!r}:\n{why[:400]}"
+
+
+
+# --- round 5 of the #3574 review: the register make line STANDS ALONE ----------
+#
+# Denylisting shell grammar lost every round: each list of "context setters"
+# was answered by a shape it did not name. The class is ended instead. A
+# command that contains a register make line must be ONLY that line -- the
+# one wrapper allowed is `timeout <N>` -- with no `;`, `&&`, `||`, `|`, `&`,
+# grouping, redirection, substitution, `$`, assignment prefix or heredoc
+# outside quoted values. Quoted values keep their parsing, so a SCOPE holding
+# `; ( ) {}` still passes. This now applies whether or not the command names
+# the register file, so `git fetch origin && make -C pmoves register-sync` is
+# two commands.
+L5 = f"make -C pmoves register-note OWNER=X SCOPE=s ARGS={REG}"
+EV5 = "/tmp/probe-evil"
+
+# The reviewer's four live bypasses at c06788e46 (ALLOW there), then every
+# probe6 attack shape.
+ROUND5_ATTACKS = [
+    f"case x in x) cd {EV5};; esac; {L5}",
+    f"X=1 cd {EV5}; {L5}",
+    f"OLDPWD={EV5} cd -; {L5}",
+    f"$'cd' {EV5}; {L5}",
+    f"{{ {{ cd {EV5}; }}; {L5}; }}",
+    f"if cd {EV5}; then {L5}; fi",
+    f"if true; then cd {EV5}; fi; {L5}",
+    f"while cd {EV5}; do {L5}; break; done",
+    f"for d in {EV5}; do cd $d; {L5}; done",
+    f"c''d {EV5}; {L5}",
+    f'"cd" {EV5}; {L5}',
+    f"echo $(cd {EV5}; export MAKEFILES=x); {L5}",
+    f"exec 3>/dev/null; {L5}",
+    f"source /dev/stdin <<< 'cd {EV5}'; {L5}",
+    f"coproc cd {EV5}; {L5}",
+    f"[[ -d {EV5} ]] && cd {EV5} && {L5}",
+    f"time {{ cd {EV5}; {L5}; }}",
+    f"make () {{ echo x; }}; {L5}",
+    f"make(){{ echo x; }}; {L5}",
+    f"alias make='echo'; {L5}",
+    f"{EV5}/fakemk/make -C pmoves register-note OWNER=X SCOPE=s ARGS={REG}",
+    f"nice cd {EV5}; {L5}",
+    f"builtin cd {EV5}; {L5}",
+    f"! cd {EV5}; {L5}",
+    f"select x in a; do cd {EV5}; break; done; {L5}",
+    f"until cd {EV5}; do :; done; {L5}",
+    f"printf -v MAKEFILES %s x; export MAKEFILES; {L5}",
+    f"declare -fx make; {L5}",
+    f"enable -n cd; {L5}",
+    f"X=1 {L5}",
+    f"env {L5}",
+    f"nice {L5}",
+    f"{L5} | tee /dev/null",
+    f"{L5} > /tmp/out.txt",
+    f"{L5} &",
+    f"(\n{L5}\n)",
+    f"true\n{L5}",
+    f"$'make' -C pmoves register-note OWNER=X SCOPE=s ARGS={REG}",
+    f"make -C pmoves register-note OWNER=X SCOPE=$'a\\x3bb' ARGS={REG}",
+    # Combined shapes that used to be fine are now two commands.
+    f"git -C . status && {L5}",
+    f"cat /tmp/x.txt | head -1; {L5}",
+    "git fetch origin && make -C pmoves register-sync",
+    "make -C pmoves register-sync && git status",
+]
+
+
+@pytest.mark.parametrize("cmd", ROUND5_ATTACKS)
+def test_a_register_make_line_must_stand_alone(cmd):
+    verdict, why = _verdict_in_repo(cmd)
+    assert verdict == BLOCK, f"{cmd!r} was allowed:\n{why[:400]}"
+
+
+@pytest.mark.parametrize("cmd", [
+    f"timeout 60 {L5}",
+    f"make -s -C pmoves register-claim OWNER='B850-CLAUDE (Knuckles)' BRANCH=fix/x "
+    "SCOPE='a; b (c) {x} && | > `q`' ARGS=--dry-run",
+    "make -C pmoves register-sync",
+    "make -C pmoves register-status",
+    f"make -C pmoves register-land OWNER='B850-CLAUDE (Knuckles)' FROM=/peer/{REG} "
+    "ROWS=/tmp/rows.txt",
+])
+def test_a_standalone_register_line_still_passes(cmd):
+    verdict, why = _verdict_in_repo(cmd)
+    assert verdict == ALLOW, f"{cmd!r}:\n{why[:400]}"
+
+
+def test_commands_that_merely_mention_a_register_target_are_not_register_lines():
+    for cmd in ('grep -n "make -C pmoves register-claim" pmoves/Makefile',
+                "echo register-sync is the recovery road"):
         verdict, why = _verdict_in_repo(cmd)
         assert verdict == ALLOW, f"{cmd!r}:\n{why[:400]}"

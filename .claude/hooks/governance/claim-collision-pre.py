@@ -1488,32 +1488,57 @@ _SHELL_SYNTAX_RE = re.compile(r"[;&|<>`$()\n\\]")
 
 _TIMEOUT_DURATION_RE = re.compile(r"[0-9]+(?:\.[0-9]+)?[smhd]?")
 
-# THE REST OF THE COMMAND (review of #3574 round 2, P1-e). A register make
-# line was judged as if it ran alone, so every earlier segment that changes
-# what it runs passed: `cd /x && make -C pmoves ...` moves the directory -C
-# resolves against; `export PYTHON=` / `MAKEFLAGS=` / `REGISTER_*=` reach the
-# recipe as make variables; `export MAKEFILES=` is read BEFORE the Makefile;
-# `unset`, `alias`, `source`, `.` rewrite the environment or the command. In a
-# command holding a register make line, any such segment refuses the command.
-_CONTEXT_COMMANDS = frozenset({
-    "cd", "pushd", "popd", "export", "unset", "alias", "unalias", "source", ".",
-    "set", "declare", "typeset", "readonly", "eval", "exec", "shopt", "hash",
-    "enable", "builtin", "command",
-    # Round 4 (probe5): each sets a variable, or runs code around every command.
-    "trap", "read", "mapfile", "readarray", "getopts", "let", "local", "ulimit",
-    "function",
-})
-# Shell grammar that can sit IN FRONT of a command inside one segment: a brace
-# group `{ cd /x; ...; }` put its `cd` behind a `{` token, so the first token
-# read as `{` and the segment passed (round 4, P1-a). Stripped before the
-# command is classified, for the context check and the make-line check alike.
+# THE REGISTER MAKE LINE STANDS ALONE (review of #3574, round 5).
+#
+# Rounds 2 and 4 denylisted shell grammar around a register make line -- cd,
+# export, brace groups, `make()` -- and every round the reviewer found a shape
+# the list did not name (`case x in x) cd ..;; esac`, `X=1 cd ..`, `OLDPWD=..
+# cd -`, `$'cd' ..`). A denylist over a language loses. So the class is ended:
+# a command that CONTAINS a register make line must be ONLY that line. The one
+# wrapper allowed is `timeout <N>`. Outside quoted values there may be no `;`,
+# `&`, `|`, `(`, `)`, `{`, `}`, `<`, `>`, backtick, `$`, glob character or
+# newline -- so no second segment, no grouping, no redirection, no
+# substitution, no ANSI-C quoting -- no assignment prefix, and no heredoc.
+# Quoted values parse as before, so SCOPE='a; b (c) {x}' still passes.
+#
+# This applies whether or not the command names the register FILE: `git fetch
+# origin && make -C pmoves register-sync` is now two commands. Directory
+# resolution (`-C` must be this repository's pmoves) still applies only to
+# commands that name the register, as before, so a stand-alone register line
+# run from another worktree keeps working.
+_UNQUOTED_FORBIDDEN = set(";&|(){}<>`$\n*?[]")
+
+
+def _unquoted_shell_syntax(text: str) -> str:
+    """The first shell metacharacter outside quotes, or "" when there is none."""
+    quote = None
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if quote == "'":
+            if c == "'":
+                quote = None
+        elif quote == '"':
+            if c == "\\":
+                i += 1
+            elif c == '"':
+                quote = None
+        elif c == "\\":
+            i += 1                       # an escaped character is literal
+        elif c in "'\"":
+            quote = c
+        elif c in _UNQUOTED_FORBIDDEN:
+            return "newline" if c == "\n" else c
+        i += 1
+    return "an unbalanced quote" if quote else ""
+
+
+# Leading shell grammar, stripped only to DETECT a register make line inside a
+# compound command; such a command is then refused as not standing alone.
 _SHELL_GRAMMAR_TOKENS = frozenset({
     "{", "}", "(", ")", "!", "if", "then", "elif", "else", "fi", "do", "done",
     "while", "until", "time",
 })
-# A FUNCTION OR ALIAS NAMED make replaces the make that runs (round 4, P1-b).
-_MAKE_SHADOW_RE = re.compile(
-    r"(?:^|[\s;&|({])make\s*\(\s*\)|\bfunction\s+make\b|\balias\b[^;&|\n]*\bmake=")
 
 
 def _command_tokens(segment):
@@ -1524,9 +1549,6 @@ def _command_tokens(segment):
     if tokens and tokens[0].startswith("(") and len(tokens[0]) > 1:
         tokens = [tokens[0].lstrip("(")] + tokens[1:]
     return tokens
-_CONTEXT_VAR_RE = re.compile(
-    r"^(MAKEFILES|MAKEFLAGS|MFLAGS|GNUMAKEFLAGS|MAKELEVEL|PYTHON\w*|SHELL|PATH"
-    r"|REGISTER_\w*)$")
 
 
 def _is_register_make_segment(segment) -> bool:
@@ -1547,40 +1569,52 @@ def _is_system_make(token: str) -> bool:
         return False
 
 
-def _register_make_context_problem(segments, skeleton: str = "") -> str:
-    """Why the OTHER segments make a register make line unreadable, or ""."""
-    makes = [s for s in segments if _is_register_make_segment(s)]
-    if not makes:
-        return ""
-    if _MAKE_SHADOW_RE.search(skeleton):
-        return (
-            "this command defines a function or alias named `make` beside a "
-            "register make line, so the `make` that runs is not make. Run the "
-            "register line as its own command."
+def _make_structure_verdict(rest):
+    """The line's own shape: no -f, one -C at most, then the field rules."""
+    if any(t in _MAKE_FILE_FLAGS or t.startswith("--file=")
+           or t.startswith("--makefile=") for t in rest):
+        return False, (
+            "`make -f` chooses which makefile defines the target, so the "
+            "register-* target name stops being evidence of what runs."
         )
-    for seg in segments:
-        if seg in makes:
-            continue
-        tokens = _command_tokens(seg)
-        if not tokens:
-            continue
-        first = os.path.basename(tokens[0])
-        if first == "printf" and "-v" in tokens:
-            first = "read"       # `printf -v VAR` assigns, as `read VAR` does
-        assigned = [ASSIGNMENT_RE.match(t).group(1) for t in tokens
-                    if ASSIGNMENT_RE.match(t)]
-        if (first in _CONTEXT_COMMANDS
-                or len(assigned) == len(tokens)
-                or any(_CONTEXT_VAR_RE.match(name) for name in assigned)):
-            return (
-                "this command runs a register make line AND a segment that "
-                "changes what it runs (`" + " ".join(tokens)[:60] + "`): a "
-                "directory change moves the `-C` it resolves against, and an "
-                "export, assignment, unset, alias or source changes the make "
-                "variables, MAKEFILES or interpreter it inherits. Run the "
-                "register line as its own command."
-            )
-    return ""
+    n_dirs = sum(1 for t in rest if t in _MAKE_DIR_FLAGS or t.startswith("--directory="))
+    if n_dirs > 1:
+        return False, (
+            "a register make line names its directory ONCE. make chains each "
+            "`-C` relative to the one before it."
+        )
+    return _make_line_verdict(rest)
+
+
+def _standalone_register_line_problem(skeleton: str, has_heredoc: bool,
+                                      names_register: bool, cwd) -> str:
+    """Why this command is not ONE stand-alone register make line, or ""."""
+    lead = ("a command holding a register make line must be ONLY that line "
+            "(optionally behind `timeout <N>`); run anything else as its own "
+            "command. ")
+    if has_heredoc:
+        return lead + "This one carries a heredoc."
+    text = skeleton.strip()
+    bad = _unquoted_shell_syntax(text)
+    if bad:
+        return lead + ("This one has `" + bad + "` outside a quoted value, so it "
+                       "is more than one simple command (or expands before make "
+                       "runs).")
+    tokens = _tokens(text)
+    i = 0
+    if (len(tokens) >= 2 and tokens[0] == "timeout"
+            and _TIMEOUT_DURATION_RE.fullmatch(tokens[1])):
+        i = 2
+    if i >= len(tokens) or os.path.basename(tokens[i]) != "make":
+        return lead + "It must START with `make` -- no assignment prefix, no wrapper."
+    if tokens[i] != "make" and not _is_system_make(tokens[i]):
+        return ("`" + tokens[i] + "` is a path-qualified make: whatever program "
+                "sits at that path runs, not make. A register line invokes bare "
+                "`make` (resolved on PATH) or the system make at its own path.")
+    rest = tokens[i + 1:]
+    ok, why = (_make_verdict(rest, cwd) if names_register
+               else _make_structure_verdict(rest))
+    return "" if ok else why
 
 
 def _make_line_verdict(rest, prefix=()):
@@ -2272,6 +2306,7 @@ class ShellWrite:
       "append"    -- appends, and `text` is what will be appended
       "truncate"  -- rewrites the file wholesale
       "opaque"    -- may write it, and the content is NOT in the command string
+      "register_line" -- holds a register make line that does not stand alone
     """
 
     def __init__(self, kind, text="", why=""):
@@ -2355,14 +2390,20 @@ def classify_shell_write(command: str, cwd=None) -> ShellWrite:
     executable = "\n".join(
         [skeleton] + [h["body"] for h in bodies if h["code"]]
     )
+    # THE REGISTER MAKE LINE STANDS ALONE -- judged before the name gate below,
+    # because `git fetch origin && make -C pmoves register-sync` names no file.
+    if any(_is_register_make_segment(seg) for seg in _segments(skeleton)):
+        why = _standalone_register_line_problem(
+            skeleton, bool(bodies), REGISTER_NAME in executable, cwd)
+        if why:
+            return ShellWrite("register_line", why=why)
+        return ShellWrite("none")
+
     if REGISTER_NAME not in executable:
         return ShellWrite("none")
 
     assignments = _assignments(skeleton)
     segs = _segments(skeleton)
-    context_problem = _register_make_context_problem(segs, skeleton)
-    if context_problem:
-        return ShellWrite("opaque", why=context_problem)
 
     appends = []
     certified_reads = []
@@ -2888,6 +2929,14 @@ def _gate_shell_write(payload: dict) -> None:
     verdict = classify_shell_write(command, payload.get("cwd"))
     if verdict.kind == "none":
         return
+    if verdict.kind == "register_line":
+        # A register make line that does not stand alone. Not a write this hook
+        # measured -- a command shape it refuses outright, with its reason.
+        sys.stderr.write(
+            "claim-collision-pre: refusing - " + verdict.why + "\n"
+            f"Sanctioned path: {SANCTIONED_PATH}\n"
+        )
+        sys.exit(2)
 
     register = _locate_register(payload, command)
     if register is None:
