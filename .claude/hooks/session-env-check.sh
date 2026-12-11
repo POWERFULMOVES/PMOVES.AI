@@ -57,7 +57,19 @@ case "$NODE_HOSTNAME" in
   *SONIC*|*sonic*|*Z890*)  NODE_ID="5090-claude" ;;
   *)                        NODE_ID="4090-claude" ;;
 esac
-CIPHER_STATUS="$(curl -sf --max-time 1 http://localhost:8105/health >/dev/null 2>&1 && echo UP || echo DOWN)"
+# Cipher AUTH POSTURE, not just liveness. /health is in PUBLIC_PATHS and
+# answers 200 whether the service is enforcing or wide open (CIPHER_AUTH_RUNBOOK
+# §1: "Cipher: UP" used to read equally happily while every MCP client 401ed).
+# The discriminating probe is a no-header GET /mcp/sse (runbook §3 matrix):
+# enforcing -> 401 immediately; fail-open -> 200 (status line arrives before
+# the stream, so --max-time 2 still captures the code). 000 = unreachable.
+CIPHER_CODE="$(curl -s -o /dev/null --max-time 2 -w '%{http_code}' -H 'Accept: text/event-stream' http://localhost:8105/mcp/sse 2>/dev/null || echo 000)"
+case "$CIPHER_CODE" in
+    401) CIPHER_STATUS="UP/enforcing" ;;
+    200) CIPHER_STATUS="UP/FAIL-OPEN (no token on the wire is accepted)" ;;
+    000) CIPHER_STATUS="DOWN" ;;
+    *)   CIPHER_STATUS="UP? (HTTP $CIPHER_CODE)" ;;
+esac
 add ""
 add "PMOVES Node: $NODE_ID | Profile: pmoves-full | Cipher: $CIPHER_STATUS"
 
