@@ -501,10 +501,16 @@ register-release: ## Close a lane in the claim register (OWNER= BRANCH= SCOPE= [
 register-note: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
 register-note: export REGISTER_BRANCH = $(BRANCH)
 register-note: export REGISTER_SCOPE = $(SCOPE)
+# THE SCOPE FILE COUNTS, as it does on register-claim and register-release.
+# This guard tested REGISTER_SCOPE alone, so `ARGS='--scope-file=x'` -- the
+# road every refusal recommends for long prose -- printed usage and exited 2
+# before the tool that reads the file ever ran.
+register-note: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(ARGS))
 register-note: export REGISTER_CO_OWNERS = $(CO_OWNER)
-register-note: ## Record a fact in the register WITHOUT opening or closing a lane (OWNER= SCOPE= [BRANCH=])
-	@if [ -z "$$REGISTER_SCOPE" ]; then \
+register-note: ## Record a fact in the register WITHOUT opening or closing a lane (OWNER= SCOPE= [BRANCH=]; ARGS=--scope-file=path for long prose)
+	@if [ -z "$$REGISTER_SCOPE" ] && [ -z "$$REGISTER_SCOPE_VIA_FILE" ]; then \
 		echo "usage: make register-note OWNER='B850-CLAUDE (Knuckles)' SCOPE='the fact being recorded'"; \
+		echo "  long prose: ARGS='--scope-file=path' so it never joins a command string."; \
 		exit 2; \
 	fi
 	@$(REGISTER_PYTHON) tools/register_append.py note $(ARGS)

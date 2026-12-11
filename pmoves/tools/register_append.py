@@ -1128,6 +1128,24 @@ def _as_text(line: bytes) -> str:
     return _strip_eol(line).decode("utf-8", "surrogateescape")
 
 
+_DOUBLED_BULLET = "- - `"
+
+
+def _match_form(text: str) -> str:
+    """The row as it is MATCHED: one extra leading `- ` stripped, nothing else.
+
+    Three CRUSH rows on main begin with a doubled bullet (`- - ``ts`` ...`),
+    a hand-filing slip. `_SYNC_ROW_RE` needs the backtick straight after the
+    first bullet, so those rows were not ledger rows to this module: a
+    checkout holding the single-bullet copy of the same row classified it
+    KEEP and would have re-filed it. The gate's `open_claims_in` reads them
+    fine (its CLAIM/RELEASE regexes are unanchored), so only this module
+    disagreed. MATCHING ONLY -- the rows on main are not rewritten, and every
+    byte this module writes is still the input line verbatim.
+    """
+    return text[2:] if text.startswith(_DOUBLED_BULLET) else text
+
+
 def _row_key(text: str):
     """(ts, kind, owner, header-branch) of a ledger row, or None.
 
@@ -1147,13 +1165,16 @@ def _row_key(text: str):
 
 def classify_uncommitted(lines: list[bytes], *ref_blobs: bytes) -> list[tuple[str, bytes]]:
     """Class of each uncommitted line against the LEDGER ROWS of the given blobs."""
-    ref_rows = [t for blob in ref_blobs for t in map(_as_text, _split_lines(blob))
+    # Both sides in MATCH form (see `_match_form`): a doubled-bullet row on
+    # the ref and its single-bullet copy here are one row, in either direction.
+    ref_rows = [t for blob in ref_blobs
+                for t in (_match_form(_as_text(ln)) for ln in _split_lines(blob))
                 if _SYNC_ROW_RE.match(t)]
     ref_set = set(ref_rows)
     ref_keys = [(_row_key(r), r) for r in ref_rows]
     out = []
     for line in lines:
-        text = _as_text(line)
+        text = _match_form(_as_text(line))
         key = _row_key(text)
         if key is None:
             out.append((KEEP, line))          # not a ledger row: never guessed about
