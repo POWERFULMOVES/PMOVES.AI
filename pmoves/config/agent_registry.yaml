@@ -3901,6 +3901,67 @@ agents:
       pmoves-bootstrap/v1 CGP routing block) and runs the BPM phase cron.
       Long-context and creative-pipeline lanes; Token Plan backed.
 
+  bunny_mcode:
+    name: "Bunny (MiniMax Code)"
+    class: standard
+    # The MiniMax Code (MCode) desktop coordinator identity -- the operator's
+    # collaboration steward. A DISTINCT slot from `mavis` above: `mavis` is the
+    # MiniMax Edition KiloCode claw that dispatches on the NATS bus from a
+    # fleet node; `bunny_mcode` coordinates from the MCode desktop runtime on
+    # the operator's Windows host. Same client surface -- the pmoves.bootstrap/v1
+    # profile at pmoves/configs/mavis_collection/clients/minimax-code.yaml --
+    # different identity slot, so the two never share a signing name.
+    primary_type: agent
+    secondary_type: ui
+    # No listening socket. A desktop session identity, not a service.
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_1
+    # Deliberately NO `signature:` in this PR, for two reasons that are about
+    # THIS repository's surfaces, not about who may act:
+    #   (1) there is no signing card for this identity yet, and a top-level
+    #       signature with no active card behind it signs a trail with no
+    #       `signing_card_id` stamp (`sign_trail.py` warns and continues --
+    #       advisory today, Owner-Decision D);
+    #   (2) `agent_signatures.yaml` is release surface: the
+    #       `check-suit-release-notes` gate fails a PR that changes it without
+    #       a release note.
+    # PR #3573 (LEDGE) split it the same way. The Village Rule bodies take
+    # the same posture (node_steward, delivery_agent, ...) -- one signer, one
+    # resolvable name.
+    # Deliberately empty: this identity publishes nothing to NATS today.
+    # Declaring subjects it does not publish is the defect #2734 exists to catch.
+    nats:
+      publishes: []
+      subscribes: []
+    chit_toggles:
+      delta_sensitive: false
+      kappa_sensitive: false
+      hz_sensitive: false
+      swarm_participant: false
+      attribution_gated: true
+    resilience:
+      context_budget: large
+      checkpoint_frequency: per_action
+      recovery_strategy: cipher_resumable
+      cipher_categories: [agent_plan, agent_checkpoint]
+    topology:
+      # Empty on purpose: the MCode desktop runtime is host-local (the
+      # operator's Windows host), not pinned to a fleet node, so
+      # pmoves_launcher_generator.py emits no per-node pin file for it --
+      # the same posture as the harness rows above.
+      node_affinity: []
+      team: orchestration
+      ci_runner: null
+      compose_profile: null
+    description: >-
+      MiniMax Code coordinator identity. Works the operator's lanes from the
+      MCode desktop client, files the Village Rule claim register through
+      pmoves/tools/register_append.py, and hands off to the fleet agents named
+      in the client's pmoves.bootstrap/v1 routing block. Bootstrap profile:
+      pmoves/configs/mavis_collection/clients/minimax-code.yaml.
+
 
 # ── MCP Server Registry ─────────────────────────────────────────────────────
 # Root-level MCP servers that can be bound into room manifests as skills.
