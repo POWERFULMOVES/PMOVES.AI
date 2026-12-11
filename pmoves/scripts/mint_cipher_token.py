@@ -43,6 +43,11 @@ CARDS = _ci.CARDS
 load_active_card_agents = _ci.load_active_card_agents
 
 
+# A mint is one small POST. Without a bound, an unroutable REST URL hangs the
+# caller -- and cipher_token_provision holds a lock for the whole mint.
+MINT_TIMEOUT_S = 15
+
+
 def _redact(text: str, token_uuid: uuid.UUID) -> str:
     """Blank both spellings of the uuid: stored form is dashed, bearer form is not."""
     for form in (str(token_uuid), token_uuid.hex):
@@ -148,7 +153,7 @@ def main() -> int:
     )
 
     try:
-        with urllib.request.urlopen(req) as resp:
+        with urllib.request.urlopen(req, timeout=MINT_TIMEOUT_S) as resp:
             raw = resp.read().decode("utf-8")
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", errors="replace")
@@ -157,6 +162,22 @@ def main() -> int:
         # place to assume the credential is absent.
         print(
             f"error: Supabase returned {e.code}: {_redact(detail, token_uuid)}",
+            file=sys.stderr,
+        )
+        return 1
+    except (urllib.error.URLError, OSError) as e:
+        # HTTPError is a URLError, so it is caught above first. What lands here
+        # is "the REST URL never answered": an unresolvable docker-internal
+        # host (supabase-kong only resolves inside the compose network), a
+        # refused port, a timeout. It used to escape as a traceback. One line,
+        # the URL and the reason only -- the request carried the service key in
+        # its headers and the token_uuid in its body, and neither is in either.
+        reason = getattr(e, "reason", None) or e
+        print(
+            f"error: could not reach Supabase at {args.rest_url} "
+            f"({type(e).__name__}: {_redact(str(reason), token_uuid)}); no token was "
+            "emitted. From the host the REST URL is http://localhost:8000/rest/v1 "
+            "(--rest-url, or REST_URL= on the make targets)",
             file=sys.stderr,
         )
         return 1
