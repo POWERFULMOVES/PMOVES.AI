@@ -526,6 +526,74 @@ with a recovery copy of the dropped lines. The tool refuses with exit 3 if the
 working register is not HEAD plus a pure append, or if the register changed
 between classification and the write.
 
+**Landing a PEER harness's rows: `register-land`** (added 2026-12-10).
+Harnesses on one node share lanes (Three-Body), so one of them often has to
+commit rows another filed. Every writer above stamps the CURRENT clock and the
+CALLER's identity, so none can land a peer's row unchanged, and
+`register-sync REAPPLY` refuses any row the renderer cannot reproduce — which
+is every hand-written NOTE. `land` is the road for that:
+
+    make -C pmoves register-land OWNER='<you, the lander>' FROM=/abs/peer-checkout-or-register-file
+    make -C pmoves register-land OWNER='<you>' FROM=/abs/peer-checkout ROWS=/abs/rows.txt APPLY=1
+
+- It takes ledger rows present in the source and absent from BOTH this
+  checkout's register and `REF` (default `origin/main`), compared with one
+  extra leading `- ` stripped, so a doubled-bullet copy is the same row.
+  `ROWS=` narrows it to exact lines of the source.
+- It appends them **byte-exact**, then ONE companion `NOTE` by the lander:
+  `LANDED n row(s) for <owners> from <source> sha256=<landed bytes>` plus a
+  CHIT verdict per row. Authorship stays the row's own; the note records who
+  carried it. The source is named by checkout directory and HEAD sha, never by
+  an absolute path.
+- Per row it refuses: a head other than `` - `ts` KIND `owner` `` (KIND one of
+  CLAIM, RELEASE, UPDATE, NOTE); an owner `identity_vocabulary.yaml` does not
+  register (the lander too); control characters or expansion symptoms; a
+  timestamp more than 5 minutes in the future or older than 30 days; a bare
+  RELEASE; a baton the gate's reading rejects; a CLAIM the collision gate
+  refuses (unchanged gate, `ARGS=--i-have-coordinated` as on register-claim);
+  a failing CHIT signature; and a row that means something different appended
+  now than at its own timestamp (an old RELEASE that would close a newer CLAIM
+  on its lane, or an old CLAIM that would re-open a lane released since).
+- NOTE prose is exempt from the renderer round-trip (that exemption is the
+  fix) and is proved inert against the gate instead, as `register-note` does.
+  CLAIM, RELEASE and UPDATE must still round-trip.
+- CHIT: a row carrying an `hmac` value is verified with
+  `chit_security.verify_cgp_detailed` against the signed trail payload that
+  carries that MAC (a `*.json` the row cites, or `pmoves/docs/logs/graphiti_signed*.json`).
+  `ok` / `ok_unpinned` land; a mismatch refuses the row; no payload on disk, no
+  key in the caller's environment, or an unresolvable kid is recorded as
+  `could-not-measure` — never as a pass. No key is set or read from an env
+  file; `env*`, `*.env`, `*.pem`, `*.key` and secret/credential names are
+  never opened.
+- All or nothing, under `register_lock`, re-reading the source under the lock
+  and refusing (exit 3) if it moved since the first read. Dry run unless
+  `APPLY=1`. Exit `0` done · `1` a finding refused a row · `3` could not
+  measure. A re-run lands nothing and writes no note.
+
+**Picking up a peer's lane: `register-pickup`** (added 2026-12-10).
+
+    make -C pmoves register-pickup OWNER='<you>' BRANCH=fix/x BATON_FROM='<holder>' SCOPE='why you are carrying it'
+
+The baton refusal on a CLAIM has always said "file the baton RELEASE first and
+then your own CLAIM". As two commands that is two transactions: between them
+the lane is free to a third filer, and if the second is refused or the session
+dies the lane is closed and held by nobody. `pickup` renders both rows at one
+clock reading, checks the RELEASE through the same baton reading
+`register-release BATON_FROM=` uses and the CLAIM against the lanes left after
+it, and writes both in one `O_APPEND` under the lock — or neither.
+
+**Joining a peer's open lane without closing it needs no new road.** The gate
+already has the semantics: a CLAIM on a held lane is a `SHARED LANE` when the
+holder's open row names you in `co-owners:`, and `one_sided` when only your row
+names the holder. So the holder reciprocates with
+`make -C pmoves register-amend OWNER='<holder>' BRANCH=fix/x CO_OWNER='<you>'`
+and you then `register-claim` the lane; or, if the holder is offline and you
+have coordinated, `register-claim CO_OWNER='<holder>' ARGS=--i-have-coordinated`
+files your side alone and says so. Neither closes the holder's row.
+
+`register-note` now accepts `ARGS='--scope-file=path'` like claim and release
+(its guard used to test `SCOPE=` alone and exit 2 before reading the file).
+
 **Known limitations, named rather than discovered.**
 
 - The gate cannot tell a prose edit from a row edit inside an opaque shell
