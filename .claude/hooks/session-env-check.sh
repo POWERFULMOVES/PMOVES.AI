@@ -62,8 +62,12 @@ esac
 # §1: "Cipher: UP" used to read equally happily while every MCP client 401ed).
 # The discriminating probe is a no-header GET /mcp/sse (runbook §3 matrix):
 # enforcing -> 401 immediately; fail-open -> 200 (status line arrives before
-# the stream, so --max-time 2 still captures the code). 000 = unreachable.
-CIPHER_CODE="$(curl -s -o /dev/null --max-time 2 -w '%{http_code}' -H 'Accept: text/event-stream' http://localhost:8105/mcp/sse 2>/dev/null || echo 000)"
+# the stream, so --max-time 2 still captures the code). No || fallback echo:
+# curl ALWAYS writes the -w format — on timeout it has already written the
+# code (or 000 for no response), and an appended fallback would produce
+# "200000"/"000000" and bypass the case arms.
+CIPHER_CODE="$(curl -s -o /dev/null --max-time 2 -w '%{http_code}' -H 'Accept: text/event-stream' http://localhost:8105/mcp/sse 2>/dev/null)"
+[ -n "$CIPHER_CODE" ] || CIPHER_CODE="000"
 case "$CIPHER_CODE" in
     401) CIPHER_STATUS="UP/enforcing" ;;
     200) CIPHER_STATUS="UP/FAIL-OPEN (no token on the wire is accepted)" ;;
