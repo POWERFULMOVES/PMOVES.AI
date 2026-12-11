@@ -1419,11 +1419,25 @@ def _make_verdict(rest, cwd, prefix=()):
             "register-* target name stops being evidence of what runs."
         )
     directory = None
+    n_dirs = 0
     for j, tok in enumerate(rest):
         if tok in _MAKE_DIR_FLAGS and j + 1 < len(rest):
             directory = rest[j + 1]
+            n_dirs += 1
         elif tok.startswith("--directory="):
             directory = tok.split("=", 1)[1]
+            n_dirs += 1
+    if n_dirs > 1:
+        # GNU make applies each -C RELATIVE TO THE PREVIOUS ONE: `make -C
+        # /tmp/evil -C pmoves register-...` runs /tmp/evil/pmoves/Makefile,
+        # and resolving only the last -C read it as this repo's (review of
+        # #3574 round 2, P1-d, measured with a scratch Makefile). Refused
+        # rather than re-implemented: one -C names one directory.
+        return False, (
+            "a register make line names its directory ONCE. make chains each "
+            "`-C` relative to the one before it, so several are not readable "
+            "as this repository's `pmoves` directory."
+        )
     if directory is None:
         return False, (
             "`make` here must name the directory explicitly, as "
@@ -1459,7 +1473,69 @@ _MAKE_QUIET_FLAGS = frozenset({"-s", "--silent", "--quiet", "--no-print-director
 _SHELL_SYNTAX_RE = re.compile(r"[;&|<>`$()\n\\]")
 
 
+_TIMEOUT_DURATION_RE = re.compile(r"[0-9]+(?:\.[0-9]+)?[smhd]?")
+
+# THE REST OF THE COMMAND (review of #3574 round 2, P1-e). A register make
+# line was judged as if it ran alone, so every earlier segment that changes
+# what it runs passed: `cd /x && make -C pmoves ...` moves the directory -C
+# resolves against; `export PYTHON=` / `MAKEFLAGS=` / `REGISTER_*=` reach the
+# recipe as make variables; `export MAKEFILES=` is read BEFORE the Makefile;
+# `unset`, `alias`, `source`, `.` rewrite the environment or the command. In a
+# command holding a register make line, any such segment refuses the command.
+_CONTEXT_COMMANDS = frozenset({
+    "cd", "pushd", "popd", "export", "unset", "alias", "unalias", "source", ".",
+    "set", "declare", "typeset", "readonly", "eval", "exec", "shopt", "hash",
+    "enable", "builtin", "command",
+})
+_CONTEXT_VAR_RE = re.compile(
+    r"^(MAKEFILES|MAKEFLAGS|MFLAGS|GNUMAKEFLAGS|MAKELEVEL|PYTHON\w*|SHELL|PATH"
+    r"|REGISTER_\w*)$")
+
+
+def _is_register_make_segment(segment) -> bool:
+    tokens = _tokens(segment)
+    i = _strip_prefixes(tokens)
+    return (i < len(tokens) and os.path.basename(tokens[i]) == "make"
+            and any(_SANCTIONED_MAKE_TARGET_RE.match(t) for t in tokens[i + 1:]))
+
+
+def _register_make_context_problem(segments) -> str:
+    """Why the OTHER segments make a register make line unreadable, or ""."""
+    makes = [s for s in segments if _is_register_make_segment(s)]
+    if not makes:
+        return ""
+    for seg in segments:
+        if seg in makes:
+            continue
+        tokens = _tokens(seg)
+        if not tokens:
+            continue
+        first = os.path.basename(tokens[0])
+        assigned = [ASSIGNMENT_RE.match(t).group(1) for t in tokens
+                    if ASSIGNMENT_RE.match(t)]
+        if (first in _CONTEXT_COMMANDS
+                or len(assigned) == len(tokens)
+                or any(_CONTEXT_VAR_RE.match(name) for name in assigned)):
+            return (
+                "this command runs a register make line AND a segment that "
+                "changes what it runs (`" + " ".join(tokens)[:60] + "`): a "
+                "directory change moves the `-C` it resolves against, and an "
+                "export, assignment, unset, alias or source changes the make "
+                "variables, MAKEFILES or interpreter it inherits. Run the "
+                "register line as its own command."
+            )
+    return ""
+
+
 def _make_line_verdict(rest, prefix=()):
+    # `timeout <N>` is the one wrapper allowed in front of a register line: it
+    # bounds the run and changes nothing make reads (a round-1 regression,
+    # review of #3574 round 2, P3). Any flag on it, or any other prefix, is
+    # still refused below.
+    prefix = list(prefix)
+    if (len(prefix) == 2 and prefix[0] == "timeout"
+            and _TIMEOUT_DURATION_RE.fullmatch(prefix[1])):
+        prefix = []
     if prefix:
         return False, (
             "an environment assignment or wrapper before `make` ("
@@ -2222,6 +2298,9 @@ def classify_shell_write(command: str, cwd=None) -> ShellWrite:
 
     assignments = _assignments(skeleton)
     segs = _segments(skeleton)
+    context_problem = _register_make_context_problem(segs)
+    if context_problem:
+        return ShellWrite("opaque", why=context_problem)
 
     appends = []
     certified_reads = []

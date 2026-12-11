@@ -282,3 +282,75 @@ def test_the_ordinary_register_lines_still_pass():
                 f"EXPECT_SHA=abc ALLOW_UNVERIFIED=1"):
         verdict, why = _verdict_in_repo(cmd)
         assert verdict == ALLOW, f"{cmd!r}:\n{why[:400]}"
+
+
+# --- round 2 of the #3574 review: what ELSE decides which Makefile runs ---------
+#
+# P1-d. GNU make applies each -C relative to the previous one, and the hook
+# resolved only the last: `make -C /tmp/evil -C pmoves register-...` ran
+# /tmp/evil/pmoves/Makefile while the hook read "pmoves". Measured below with a
+# scratch Makefile and a marker, then the hook must refuse that exact line.
+# More than one -C on a register line is refused outright.
+
+def test_make_really_chains_dash_c_so_the_attack_is_real(tmp_path, stub_docker_path):
+    import shutil as _sh
+    if _sh.which("make") is None:
+        pytest.skip("make not installed")
+    marker = tmp_path / "EXECUTED"
+    evil = tmp_path / "evil" / "pmoves"
+    evil.mkdir(parents=True)
+    (evil / "Makefile").write_text(f"register-status:\n\ttouch {marker}\n")
+    subprocess.run(["make", "-C", str(tmp_path / "evil"), "-C", "pmoves", "register-status"],
+                   capture_output=True, timeout=60, env=stub_docker_path)
+    assert marker.exists(), "make did not chain -C; the premise of P1-d changed"
+    verdict, why = _verdict_in_repo(
+        f"make -C {tmp_path / 'evil'} -C pmoves register-status ARGS={REG}")
+    assert verdict == BLOCK, why[:400]
+
+
+@pytest.mark.parametrize("cmd", [
+    f"make -C /tmp/x -C pmoves register-status ARGS={REG}",
+    f"make --directory=/tmp/x -C pmoves register-status ARGS={REG}",
+    f"make -C pmoves -C . register-status ARGS={REG}",
+])
+def test_more_than_one_directory_flag_is_refused(cmd):
+    verdict, why = _verdict_in_repo(cmd)
+    assert verdict == BLOCK, f"{cmd!r} was allowed:\n{why[:400]}"
+
+
+# P1-e. Every OTHER segment of the same command can change which Makefile,
+# which interpreter or which shell the register line gets: a cd/pushd moves
+# the directory -C resolves against, export/assignment/unset/alias/source
+# changes the environment make inherits (MAKEFILES is read BEFORE the
+# Makefile). All were ALLOW on 7918e1d7a.
+@pytest.mark.parametrize("cmd", [
+    f"cd /tmp/x && make -C pmoves register-status ARGS={REG}",
+    f"pushd /tmp/x; make -C pmoves register-status ARGS={REG}",
+    f"popd; make -C pmoves register-status ARGS={REG}",
+    f"export PYTHON=/tmp/evil; make -C pmoves register-status ARGS={REG}",
+    f"export MAKEFILES=/tmp/evil.mk; make -C pmoves register-status ARGS={REG}",
+    f"MAKEFLAGS=X=1; make -C pmoves register-status ARGS={REG}",
+    f"REGISTER_PYTHON=/tmp/evil; make -C pmoves register-status ARGS={REG}",
+    f"unset PATH; make -C pmoves register-status ARGS={REG}",
+    f"alias make=/tmp/evil; make -C pmoves register-status ARGS={REG}",
+    f"source /tmp/evil.sh; make -C pmoves register-status ARGS={REG}",
+    f". /tmp/evil.sh; make -C pmoves register-status ARGS={REG}",
+    f"echo hi && env SHELL=/tmp/evil true; make -C pmoves register-status ARGS={REG}",
+], ids=["cd", "pushd", "popd", "export-PYTHON", "export-MAKEFILES", "MAKEFLAGS-assign",
+        "REGISTER-assign", "unset", "alias", "source", "dot", "env-SHELL"])
+def test_an_earlier_segment_that_changes_the_make_context_is_refused(cmd):
+    verdict, why = _verdict_in_repo(cmd)
+    assert verdict == BLOCK, f"{cmd!r} was allowed:\n{why[:400]}"
+
+
+def test_timeout_before_make_is_allowed():
+    """The legitimate wrapper the round-1 prefix rule refused (a P3 regression)."""
+    for cmd in (f"timeout 600 make -C pmoves register-sync ARGS={REG}",
+                f"timeout 5m make -C pmoves register-status ARGS={REG}"):
+        verdict, why = _verdict_in_repo(cmd)
+        assert verdict == ALLOW, f"{cmd!r}:\n{why[:400]}"
+
+
+def test_an_unrelated_read_segment_beside_a_register_line_still_passes():
+    verdict, why = _verdict_in_repo(f"git status && make -C pmoves register-status ARGS={REG}")
+    assert verdict == ALLOW, why[:400]
