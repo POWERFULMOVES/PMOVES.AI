@@ -15,6 +15,10 @@ import shutil
 import subprocess
 import sys
 import threading
+import contextlib
+import hashlib
+import json
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -776,10 +780,12 @@ def stub_docker_env(tmp_path_factory):
         pytest.skip("stub tool dir uses POSIX sh recorders")
     return _docker_guard().build_stub_env(tmp_path_factory.mktemp("stub-docker"), stub_make=False)
 REGISTER_TARGETS = ("register-claim", "register-release", "register-amend",
-                    "register-docs")
+                    "register-docs", "register-note", "register-land",
+                    "register-pickup")
 # Everything a caller supplies as CONTENT. Not ARGS, which carries flags the
 # caller wrote themselves and is expanded deliberately.
-FIELD_VARS = ("OWNER", "BRANCH", "SCOPE", "TTL", "CO_OWNER", "ANCHOR", "TEXT_FILE")
+FIELD_VARS = ("OWNER", "BRANCH", "SCOPE", "TTL", "CO_OWNER", "ANCHOR", "TEXT_FILE",
+              "FROM", "ROWS", "BATON_FROM")
 
 
 def _register_recipe_lines():
@@ -1125,3 +1131,371 @@ def test_an_unreadable_node_vocabulary_refuses_rather_than_appending(mod, monkey
                    "--scope", "s"])
     assert rc == mod.EXIT_UNMEASURED
     assert len(_rows(mod)) == 1, "a row whose owner node was not decided was written"
+
+
+
+# --- register-note: the scope FILE satisfies the guard -----------------------
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_register_note_accepts_a_scope_file(tmp_path, stub_docker_env):
+    """The guard tested REGISTER_SCOPE alone, so the road every refusal names
+    for long prose (`ARGS=--scope-file=...`) exited 2 with usage before the
+    tool ever read the file. `--dry-run`: rendered, never written -- a NOTE dry
+    run returns before the register is even read."""
+    scope = tmp_path / "scope.txt"
+    scope.write_text("a fact carried in a file, not a command string.\n")
+    r = subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), "register-note", "OWNER=PROBE-NODE",
+         f"ARGS=--scope-file={scope} --dry-run"],
+        capture_output=True, text=True, timeout=180, env=stub_docker_env)
+    assert "usage: make register-note" not in r.stdout, r.stdout
+    assert r.returncode == 0, f"{r.stdout}\n{r.stderr}"
+    assert "NOTE `PROBE-NODE`" in r.stdout
+    assert "a fact carried in a file" in r.stdout
+
+
+# --- pickup: baton RELEASE + CLAIM, one transaction ---------------------------
+
+def _open_lanes(mod) -> dict:
+    gate = mod._load_gate()
+    text = mod.REGISTER.read_text(encoding="utf-8")
+    return {k: set().union(*(r[1] for r in v))
+            for k, v in gate.open_claims_in(text).items()}
+
+
+def test_pickup_writes_the_baton_and_the_claim_in_one_append(mod, monkeypatch):
+    writes = []
+    real = mod.append_row
+    monkeypatch.setattr(mod, "append_row",
+                        lambda row, reg=None: (writes.append(row), real(row, reg)))
+    rc = mod.main(["pickup", "--owner", "AGENT-B", "--branch", "feat/widget",
+                   "--baton-from", "AGENT-A", "--scope", "carrying it while A is down"])
+    assert rc == mod.EXIT_OK
+    rows = _rows(mod)
+    assert len(rows) == 3
+    assert "RELEASE `AGENT-B`" in rows[1] and "baton-from: `AGENT-A`" in rows[1]
+    assert "CLAIM `AGENT-B`" in rows[2] and "branch: `feat/widget`" in rows[2]
+    assert rows[1][:24] == rows[2][:24], "both rows must carry one clock reading"
+    assert len(writes) == 1, "the pair must be ONE write, or the lane is free between them"
+    lanes = _open_lanes(mod)
+    assert lanes.get("AGENT-B") == {"feat/widget"}
+    assert "AGENT-A" not in lanes
+
+
+def test_pickup_writes_neither_row_when_a_third_owner_also_holds_the_lane(mod, capsys):
+    with open(mod.REGISTER, "a", encoding="utf-8") as fh:
+        fh.write("- `2026-01-02T00:00:00Z` CLAIM `AGENT-C` branch: `feat/widget` "
+                 "· scope: also here.\n")
+    before = mod.REGISTER.read_bytes()
+    rc = mod.main(["pickup", "--owner", "AGENT-B", "--branch", "feat/widget",
+                   "--baton-from", "AGENT-A", "--scope", "carrying it"])
+    assert rc == mod.EXIT_REFUSED
+    assert "already claimed by `AGENT-C`" in capsys.readouterr().err
+    assert mod.REGISTER.read_bytes() == before, "a refused pickup wrote a row"
+
+
+def test_pickup_of_a_lane_the_holder_does_not_hold_writes_nothing(mod, capsys):
+    before = mod.REGISTER.read_bytes()
+    rc = mod.main(["pickup", "--owner", "AGENT-B", "--branch", "feat/not-held",
+                   "--baton-from", "AGENT-A", "--scope", "carrying it"])
+    assert rc == mod.EXIT_REFUSED
+    assert "closes nothing" in capsys.readouterr().err
+    assert mod.REGISTER.read_bytes() == before
+
+
+def test_pickup_needs_a_holder(mod):
+    before = mod.REGISTER.read_bytes()
+    assert mod.main(["pickup", "--owner", "AGENT-B", "--branch", "feat/widget",
+                     "--scope", "s"]) == mod.EXIT_UNMEASURED
+    assert mod.REGISTER.read_bytes() == before
+
+
+# --- land: a peer harness's rows, byte-exact ---------------------------------
+#
+# Everything runs against a THROWAWAY git repository in tmp_path (main plus an
+# `upstream` ref standing in for origin/main) and a peer register FILE beside
+# it. Nothing here reads or writes the real register.
+#
+# FIXTURE: Crush's two real hand-written NOTEs (lines 1-2) and a RELEASE since
+# superseded on main (line 3), copied from the B850 batch. One substitution:
+# a real Tailscale IP in line 2 is a hostname here, because the damage-control
+# topology pattern flags real tailnet IPs in committed files. It changes no
+# character class the checks read.
+
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "register_peer_land_crush_rows.txt"
+# Assembled, not literal: see pmoves/tests/hooks/test_claim_collision_substitution.py.
+REG_NAME = "AGNOTE4482" + "PHI.t1.md"
+REG_REL = "pmoves/docs/AGENTS/" + REG_NAME
+LANDER = "B850-CLAUDE (Knuckles)"
+PEER = "CRUSH-GLM52 (Knuckles)"
+# Pinned, so the fixture rows' real timestamps stay inside the 30-day window
+# however long this suite lives. Line 3 is 2026-12-11T01:18:57Z.
+LAND_NOW = datetime(2026, 12, 11, 2, 0, 0, tzinfo=timezone.utc)
+LAND_BASE = ("# register\n\n## Active Claim Register\n"
+             "- `2026-11-20T00:00:00Z` CLAIM `5090-CLAUDE` branch: "
+             "`feat/held-by-5090` · scope: holding.\n")
+
+
+def _fixture_rows() -> list:
+    return [line for line in FIXTURE.read_bytes().split(b"\n") if line]
+
+
+def _lgit(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t",
+                    "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                    *args], check=True, capture_output=True, text=True)
+
+
+@pytest.fixture()
+def land_env(tmp_path, monkeypatch):
+    m = _load()
+    repo = tmp_path / "repo"
+    (repo / "pmoves" / "docs" / "AGENTS").mkdir(parents=True)
+    _lgit(repo, "init", "-q", "-b", "main")
+    _lgit(repo, "config", "core.autocrlf", "false")
+    (repo / "pmoves" / ".gitignore").write_text("data/register-sync/\n")
+    reg = repo / REG_REL
+    reg.write_bytes(LAND_BASE.encode("utf-8"))
+    _lgit(repo, "add", "-A")
+    _lgit(repo, "commit", "-q", "-m", "base")
+    _lgit(repo, "branch", "upstream")
+    peer = tmp_path / "peer"
+    peer.mkdir()
+    # No signing material from the caller's shell reaches these tests; the
+    # CHIT tests below provision a THROWAWAY key themselves.
+    for name in [k for k in os.environ if k.startswith("CHIT_")]:
+        monkeypatch.delenv(name)
+    return SimpleNamespace(mod=m, repo=repo, reg=reg, src=peer / REG_NAME, tmp=tmp_path)
+
+
+def _peer(env, *rows) -> None:
+    env.src.write_bytes(LAND_BASE.encode("utf-8") + b"".join(r + b"\n" for r in rows))
+
+
+def _land(env, apply=True, rows=None, **kw) -> int:
+    """land_rows with the CLI's exception-to-exit mapping (see `_dispatch`)."""
+    rows_file = None
+    if rows is not None:
+        rows_file = env.tmp / "rows.txt"
+        rows_file.write_bytes(b"".join(r + b"\n" for r in rows))
+    kw.setdefault("now", LAND_NOW)
+    try:
+        return env.mod.land_rows(env.repo, env.src, kw.pop("lander", LANDER),
+                                 "upstream", apply, rows_file=rows_file, **kw)
+    except env.mod.SyncLaneHeld:
+        return env.mod.EXIT_REFUSED
+    except env.mod.SyncRefused:
+        return env.mod.EXIT_UNMEASURED
+
+
+def _row(env, kind, owner=PEER, branch="", scope="a fact.", at=None, baton_from=""):
+    return env.mod.build_row(kind=kind, owner=owner, branch=branch, scope=scope,
+                             now=at or LAND_NOW - timedelta(hours=1),
+                             baton_from=baton_from).rstrip("\n").encode("utf-8")
+
+
+def test_the_fixture_notes_fail_the_reapply_round_trip_failing_before(land_env):
+    """FAILING-BEFORE, on the road that still exists: REAPPLY refuses both NOTEs.
+
+    The real HOLD -> REAPPLY sequence, not a call to the private checker: the
+    rows are appended to the target's working register, held into a sidecar by
+    `sync --hold --apply`, and reapplied. The round-trip runs before the
+    timestamp window, so the refusal is the renderer's whatever the date.
+    """
+    env, mod = land_env, land_env.mod
+    r1, r2 = _fixture_rows()[:2]
+    with open(env.reg, "ab") as fh:
+        fh.write(r1 + b"\n" + r2 + b"\n")
+    assert mod.sync_register(env.repo, "upstream", apply=True, hold=True) == 0
+    keep = next((env.repo / "pmoves" / "data" / "register-sync").glob("*.keep.md"))
+    with pytest.raises(mod.SyncRefused, match="not a row the append roads render"):
+        mod.reapply_sidecar(env.repo, keep, "upstream", apply=True)
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_land_carries_the_crush_notes_byte_exact_under_a_hashed_note(land_env):
+    env = land_env
+    r1, r2 = _fixture_rows()[:2]
+    _peer(env, r1, r2)
+    before = env.reg.read_bytes()
+    assert _land(env, rows=[r1, r2]) == 0
+    after = env.reg.read_bytes()
+    landed = r1 + b"\n" + r2 + b"\n"
+    assert after.startswith(before + landed), "the rows did not land byte-exact"
+    note = after[len(before + landed):].decode("utf-8")
+    assert note.count("\n") == 1 and note.endswith("\n"), "exactly one companion row"
+    assert note.startswith("- `2026-12-11T02:00:00Z` NOTE `B850-CLAUDE (Knuckles)` · scope: "
+                           "LANDED 2 row(s) for `CRUSH-GLM52 (Knuckles)` from ")
+    assert f"sha256={hashlib.sha256(landed).hexdigest()}" in note
+    assert "2026-11-29T22:10:00Z unsigned" in note and "2026-11-29T22:12:00Z unsigned" in note
+    assert str(env.tmp) not in note, "the NOTE leaked an absolute path"
+    # The rows are what the gate reads, and the note changed no lane.
+    gate = env.mod._load_gate()
+    assert gate.open_claims_in(after.decode()) == gate.open_claims_in(before.decode())
+
+    # IDEMPOTENT: a re-run finds both rows present and writes nothing at all.
+    assert _land(env, rows=[r1, r2]) == 0
+    assert _land(env) == 0
+    assert env.reg.read_bytes() == after
+
+
+def test_land_without_rows_takes_exactly_what_the_target_lacks(land_env, capsys):
+    env = land_env
+    r1, r2 = _fixture_rows()[:2]
+    _peer(env, r1, r2)
+    assert _land(env, apply=False) == 0
+    out = capsys.readouterr().out
+    assert out.count("  LAND ") == 2 and "DRY RUN" in out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8"), "a dry run wrote"
+
+
+def test_land_through_the_cli_maps_exits(land_env, capsys):
+    env = land_env
+    row = _row(env, "NOTE", at=datetime.now(timezone.utc) - timedelta(hours=1))
+    _peer(env, row)
+    argv = ["land", "--repo", str(env.repo), "--ref", "upstream", "--owner", LANDER,
+            "--from", str(env.src)]
+    assert env.mod.main(argv) == 0
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+    assert env.mod.main(argv + ["--apply"]) == 0
+    assert row + b"\n" in env.reg.read_bytes()
+    assert env.mod.main(["land", "--repo", str(env.repo), "--owner", LANDER,
+                         "--from", str(env.tmp / "nope")]) == env.mod.EXIT_UNMEASURED
+
+
+@pytest.mark.parametrize("make, needle", [
+    (lambda e: _row(e, "NOTE", owner="NOBODY-REAL-AGENT"), "not a registered identity"),
+    (lambda e: _row(e, "NOTE", at=LAND_NOW + timedelta(hours=1)), "in the future"),
+    (lambda e: _row(e, "NOTE", at=LAND_NOW - timedelta(days=31)), "older than 30d"),
+    (lambda e: _row(e, "RELEASE"), "bare RELEASE"),
+    (lambda e: _row(e, "NOTE", scope="the env had FOO_TOKEN= set"), "absorbed"),
+    (lambda e: _row(e, "CLAIM", branch="feat/held-by-5090"), "already claimed by `5090-CLAUDE`"),
+    (lambda e: b"- " + _fixture_rows()[0], "the header is not"),
+], ids=["unregistered-owner", "future-ts", "too-old-ts", "bare-release",
+        "expansion-symptom", "claim-collides-with-third-owner", "doubled-bullet-source"])
+def test_land_refuses_a_bad_row_and_writes_nothing(land_env, capsys, make, needle):
+    env = land_env
+    good = _fixture_rows()[0]
+    bad = make(env)
+    _peer(env, good, bad)
+    before = env.reg.read_bytes()
+    assert _land(env) == env.mod.EXIT_REFUSED
+    cap = capsys.readouterr()
+    assert needle in cap.out + cap.err, cap.out + cap.err
+    assert env.reg.read_bytes() == before, "all or nothing: the good row landed too"
+
+
+def test_land_refuses_a_rows_line_absent_from_the_source(land_env, capsys):
+    env = land_env
+    r1 = _fixture_rows()[0]
+    _peer(env, r1)
+    assert _land(env, rows=[r1[:-1] + b"!"]) == env.mod.EXIT_REFUSED
+    cap = capsys.readouterr()
+    assert "ABSENT" in cap.out and "not a ledger row of the source" in cap.err
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_a_row_main_carries_with_a_doubled_bullet_is_present(land_env, capsys):
+    """Main's three CRUSH rows start `- - `; the single-bullet copy is the same
+    row, for land AND for sync -- and main's bytes are not rewritten."""
+    env, mod = land_env, land_env.mod
+    r1 = _fixture_rows()[0]
+    _lgit(env.repo, "checkout", "-q", "upstream")
+    env.reg.write_bytes(LAND_BASE.encode("utf-8") + b"- " + r1 + b"\n")
+    _lgit(env.repo, "commit", "-q", "-am", "doubled bullet")
+    _lgit(env.repo, "checkout", "-q", "main")
+    _peer(env, r1)
+    assert _land(env) == 0
+    assert "SKIP present" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+    ref_blob = LAND_BASE.encode("utf-8") + b"- " + r1 + b"\n"
+    assert mod.classify_uncommitted([r1 + b"\n"], ref_blob) == [(mod.ON_MAIN, r1 + b"\n")]
+
+
+def test_land_refuses_when_the_source_changes_under_the_lock(land_env, monkeypatch, capsys):
+    env, mod = land_env, land_env.mod
+    r1, r2 = _fixture_rows()[:2]
+    _peer(env, r1, r2)
+    real = mod.register_lock
+
+    @contextlib.contextmanager
+    def edit_then_lock(target, timeout=None):
+        data = env.src.read_bytes()
+        env.src.write_bytes(data.replace(r2, r2[:-1] + b"?"))   # one byte
+        with real(target, timeout):
+            yield
+
+    monkeypatch.setattr(mod, "register_lock", edit_then_lock)
+    assert _land(env) == mod.EXIT_UNMEASURED
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def _signed_payload(env, monkeypatch, tamper=False):
+    """A trail payload signed with a THROWAWAY key, written where land looks."""
+    monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-test-key-not-a-fleet-secret")
+    cs = env.mod._load_chit_security()
+    doc = cs.sign_cgp({"agent_id": "crush_glm52", "summary": "landed by a test"})
+    value = doc["sig"]["hmac"]
+    if tamper:
+        doc["summary"] = "edited after signing"
+    logs = env.repo / "pmoves" / "docs" / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / "graphiti_signed_land_test.json").write_text(json.dumps(doc))
+    return value
+
+
+def test_land_verifies_a_signed_row_and_records_the_verdict(land_env, monkeypatch):
+    env = land_env
+    value = _signed_payload(env, monkeypatch)
+    _peer(env, _row(env, "NOTE", scope=f"trail signed (hmac `{value}`)."))
+    assert _land(env) == 0
+    note = env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
+    assert f"hmac {value[:8]}.. ok_unpinned (kid chit-signing-v01)" in note
+
+
+def test_land_refuses_a_row_whose_signature_fails(land_env, monkeypatch, capsys):
+    env = land_env
+    value = _signed_payload(env, monkeypatch, tamper=True)
+    _peer(env, _row(env, "NOTE", scope=f"trail signed (hmac `{value}`)."))
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert "CHIT signature fails" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_a_signature_with_no_key_here_is_could_not_measure_not_a_pass(land_env, monkeypatch):
+    env = land_env
+    value = _signed_payload(env, monkeypatch)
+    monkeypatch.delenv("CHIT_SIGNING_KEY")
+    _peer(env, _row(env, "NOTE", scope=f"trail signed (hmac `{value}`)."))
+    assert _land(env) == 0
+    note = env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
+    assert "could-not-measure (no CHIT signing key in this environment)" in note
+    assert "ok_unpinned" not in note
+
+
+def test_land_refuses_a_release_that_would_close_a_newer_claim(land_env, capsys):
+    """File order is the ledger's order: an old RELEASE appended after a newer
+    CLAIM on the same lane would close the newer one."""
+    env = land_env
+    claim = _row(env, "CLAIM", branch="feat/peer-lane", at=LAND_NOW - timedelta(hours=1))
+    with open(env.reg, "ab") as fh:
+        fh.write(claim + b"\n")
+    old_release = _row(env, "RELEASE", branch="feat/peer-lane", at=LAND_NOW - timedelta(hours=5))
+    _peer(env, old_release)
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert "out of order" in capsys.readouterr().out
+
+
+def test_land_refuses_an_unregistered_lander(land_env):
+    env = land_env
+    _peer(env, _fixture_rows()[0])
+    assert _land(env, lander="NOBODY-REAL-AGENT") == env.mod.EXIT_REFUSED
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_land_never_reads_an_env_file(land_env):
+    env = land_env
+    secret = env.tmp / "env.shared"
+    secret.write_text("NOT_READ=1\n")
+    with pytest.raises(env.mod.SyncRefused, match="never reads"):
+        env.mod.land_rows(env.repo, secret, LANDER, "upstream", False, now=LAND_NOW)

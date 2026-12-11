@@ -1944,8 +1944,13 @@ def _land_order_problem(gate, ledger: str, row: str, ts: str) -> str:
 
 def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
               rows_file=None, coordinated: bool = False,
-              literal_assignments: bool = False) -> int:
-    """Land a peer's rows byte-exact under the lander's companion NOTE."""
+              literal_assignments: bool = False, now: datetime | None = None) -> int:
+    """Land a peer's rows byte-exact under the lander's companion NOTE.
+
+    `now` is the clock reading for the age window and the NOTE's timestamp;
+    None reads the clock. A parameter so the tests can pin the fixture rows'
+    real timestamps without the suite rotting 30 days after they were filed.
+    """
     register = repo / REGISTER_REL
     if not register.is_file():
         raise SyncRefused(f"no register at {register}")
@@ -2008,7 +2013,9 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
                      f"source: {_show(r)!r}") for r in absent]
         ledger = current.decode("utf-8", "replace")
         landed, owners, chit = [], [], []
-        now = datetime.now(timezone.utc).replace(microsecond=0)
+        now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
+        for body in absent:
+            print(f"  ABSENT        {_show(body)}  (named in ROWS, not in the source)")
         for body in skipped:
             print(f"  SKIP present  {_show(body)}")
         for body in todo:
