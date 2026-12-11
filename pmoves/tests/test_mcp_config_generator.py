@@ -650,22 +650,82 @@ def test_credential_strip_can_be_forced_deliberately(
 
 
 def test_find_credential_downgrades_names_every_field() -> None:
-    existing = {"mcpServers": {
+    before = {"mcpServers": {
         "agent-zero": {"url": "http://localhost:8081/mcp/t-a-real-token/sse"},
         "tailscale": {"env": {"TAILSCALE_API_KEY": "tskey-real", "TAILSCALE_TAILNET": "tailnet.ts.net"}},
         "pmoves-cipher": {"headers": {"Authorization": "Bearer real"}},
         "flute-voice": {"headers": {"X-API-Key": "${FLUTE_API_KEY}"}},
     }}
-    rendered = {"mcpServers": {
+    after = {"mcpServers": {
         "agent-zero": {"url": "http://localhost:8081/mcp/${AGENT_ZERO_MCP_TOKEN}/sse"},
         "tailscale": {"env": {"TAILSCALE_API_KEY": "${TAILSCALE_API_KEY}", "TAILSCALE_TAILNET": "${TAILSCALE_TAILNET}"}},
         "pmoves-cipher": {"headers": {"Authorization": "Bearer ${CIPHER_API_TOKEN}"}},
         "flute-voice": {"headers": {"X-API-Key": "${FLUTE_API_KEY}"}},
     }}
-    found = gen._find_credential_downgrades(existing, rendered)
+    found = gen._find_credential_downgrades(before, after)
     assert "agent-zero.url" in found
     assert "tailscale.env.TAILSCALE_API_KEY" in found
     assert "tailscale.env.TAILSCALE_TAILNET" in found
     assert "pmoves-cipher.headers.Authorization" in found
     # A placeholder on both sides is not a downgrade.
     assert "flute-voice.headers.X-API-Key" not in found
+
+
+# ---------------------------------------------------------------------------
+# The ownership path (review finding on PR #3580, P2).
+#
+# The ownership merge leaves HAND-CONFIGURED entries untouched. A guard that
+# compares the disk against the RENDER therefore blocked writes that would
+# have stripped nothing -- a hand-configured bearer token beside an unresolved
+# inventory placeholder refused the whole write even though the merge
+# preserves that token. The guard now compares BEFORE against AFTER.
+# ---------------------------------------------------------------------------
+
+
+def _ownership_case(tmp_path: Path, on_disk_cipher: dict, owned: bool) -> tuple[Path, Path]:
+    """An on-disk roster whose `pmoves-cipher` entry is hand-configured or owned."""
+    existing = tmp_path / "mcp.json"
+    existing.write_text(
+        json.dumps({"mcpServers": {"pmoves-cipher": on_disk_cipher}}),
+        encoding="utf-8",
+    )
+    manifest = tmp_path / "mcp.json.pmoves-generated.json"
+    entries = {"pmoves-cipher": gen._entry_hash(on_disk_cipher)} if owned else {}
+    manifest.write_text(json.dumps({"entries": entries}), encoding="utf-8")
+    return existing, manifest
+
+
+def test_ownership_merge_is_not_blocked_by_a_hand_configured_entry(
+    tmp_path: Path, sample_inventory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CIPHER_API_TOKEN", raising=False)
+    monkeypatch.delenv("TS_Z890", raising=False)
+    hand = {"type": "sse", "url": "http://localhost:8105/api/mcp/sse",
+            "headers": {"Authorization": "Bearer hand-configured-token"}}
+    existing, manifest = _ownership_case(tmp_path, hand, owned=False)
+    gen.write_client_config("claude", existing, merge=True,
+                            inventory=gen.load_inventory(sample_inventory), context={},
+                            allow_os_environ=True, owned_manifest=manifest)
+    servers = json.loads(existing.read_text(encoding="utf-8"))["mcpServers"]
+    # The hand-configured entry survives VERBATIM -- the merge kept it, so the
+    # write stripped nothing and must not have been refused.
+    assert servers["pmoves-cipher"]["headers"]["Authorization"] == "Bearer hand-configured-token"
+
+
+def test_ownership_merge_still_refuses_to_strip_an_owned_entry(
+    tmp_path: Path, sample_inventory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CIPHER_API_TOKEN", raising=False)
+    monkeypatch.delenv("TS_Z890", raising=False)
+    owned_entry = {"type": "sse", "url": "http://localhost:8105/api/mcp/sse",
+                   "headers": {"Authorization": "Bearer owned-token"}}
+    existing, manifest = _ownership_case(tmp_path, owned_entry, owned=True)
+    before = existing.read_text(encoding="utf-8")
+    with pytest.raises(gen.MCPConfigError) as exc:
+        gen.write_client_config("claude", existing, merge=True,
+                                inventory=gen.load_inventory(sample_inventory), context={},
+                                allow_os_environ=True, owned_manifest=manifest)
+    # The generator OWNS this entry, so the merge WOULD replace it with the
+    # unresolved placeholder -- the guard must still refuse, and name the field.
+    assert "pmoves-cipher.headers.Authorization" in str(exc.value)
+    assert existing.read_text(encoding="utf-8") == before

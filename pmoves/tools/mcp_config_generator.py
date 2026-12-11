@@ -660,9 +660,10 @@ def _is_concrete_credential(value: Any) -> bool:
     return isinstance(value, str) and value != "" and "${" not in value
 
 
-def _find_credential_downgrades(existing: Dict[str, Any], rendered: Dict[str, Any]) -> List[str]:
-    """Fields where the on-disk roster holds a CONCRETE value the render would replace with a placeholder.
+def _find_credential_downgrades(before: Dict[str, Any], after: Dict[str, Any]) -> List[str]:
+    """Fields where the write would replace a CONCRETE value with an unresolved placeholder.
 
+    `before` is the roster on disk; `after` is what the write WOULD LAND.
     Returns a list of `server.field` names (e.g. `agent-zero.url`).
 
     WHY (2026-12-11, the Composio lane). A LIVE per-node roster carries EXPANDED
@@ -676,9 +677,18 @@ def _find_credential_downgrades(existing: Dict[str, Any], rendered: Dict[str, An
     said "OK Wrote ...", and left four working servers unable to authenticate.
 
     A placeholder in a LIVE render means exactly one thing: the writing
-    environment did not resolve it. So a live render may not put a placeholder
+    environment did not resolve it. So a live write may not put a placeholder
     where the disk holds a concrete value. The write is REFUSED instead, and
     the refusal names every field it would have stripped.
+
+    WHY `before` vs `after` AND NOT `before` vs `render` (review finding, PR
+    #3580, P2): the OWNERSHIP merge leaves hand-configured entries untouched.
+    Comparing the disk against the RENDER flagged entries the write would not
+    have touched at all -- a hand-configured bearer token beside an unresolved
+    inventory placeholder blocked the whole write even though the merge
+    preserves that token. Comparing BEFORE against AFTER asks the only
+    question that matters: does THIS write replace a concrete credential with
+    a placeholder?
 
     Only credential-bearing fields are compared (`url`, `env`, `headers`).
     `args` / `command` are not credentials -- the render legitimately rewrites
@@ -688,29 +698,32 @@ def _find_credential_downgrades(existing: Dict[str, Any], rendered: Dict[str, An
     placeholder IS the intended output, and replacing a literal with a
     placeholder de-secretizes the file.
     """
-    existing_servers = existing.get("mcpServers") if isinstance(existing, dict) else None
-    rendered_servers = rendered.get("mcpServers") if isinstance(rendered, dict) else None
-    if not isinstance(existing_servers, dict) or not isinstance(rendered_servers, dict):
+    before_servers = before.get("mcpServers") if isinstance(before, dict) else None
+    after_servers = after.get("mcpServers") if isinstance(after, dict) else None
+    if not isinstance(before_servers, dict) or not isinstance(after_servers, dict):
         return []
 
     found: List[str] = []
 
-    def compare(field: str, on_disk: Any, fresh: Any) -> None:
-        if _is_concrete_credential(on_disk) and _is_placeholder(fresh):
+    def compare(field: str, on_disk: Any, landing: Any) -> None:
+        if _is_concrete_credential(on_disk) and _is_placeholder(landing):
             found.append(f"{field}")
 
-    for key, on_disk in existing_servers.items():
-        fresh = rendered_servers.get(key)
-        if not isinstance(on_disk, dict) or not isinstance(fresh, dict):
+    for key, on_disk in before_servers.items():
+        landing = after_servers.get(key)
+        if not isinstance(on_disk, dict) or not isinstance(landing, dict):
+            # GONE from the result: the generator owns that removal (ownership
+            # mode drops entries the inventory deleted), and a removal is not a
+            # placeholder substitution.
             continue
-        compare(f"{key}.url", on_disk.get("url"), fresh.get("url"))
+        compare(f"{key}.url", on_disk.get("url"), landing.get("url"))
         for field in ("env", "headers"):
             on_disk_map = on_disk.get(field)
-            fresh_map = fresh.get(field)
-            if not isinstance(on_disk_map, dict) or not isinstance(fresh_map, dict):
+            landing_map = landing.get(field)
+            if not isinstance(on_disk_map, dict) or not isinstance(landing_map, dict):
                 continue
             for name, on_disk_value in on_disk_map.items():
-                compare(f"{key}.{field}.{name}", on_disk_value, fresh_map.get(name))
+                compare(f"{key}.{field}.{name}", on_disk_value, landing_map.get(name))
     return found
 
 
@@ -889,24 +902,6 @@ def write_client_config(
     existing: Dict[str, Any] = {}
     if merge:
         existing = _load_json_or_empty(output_path)
-        # A LIVE render that still carries a `${...}` placeholder means the
-        # writing environment did not resolve it. If the disk holds a concrete
-        # credential there, the merge would silently strip it. Refuse the write
-        # and name every field it would have taken. See
-        # _find_credential_downgrades.
-        if allow_os_environ and not allow_credential_strip:
-            downgrades = _find_credential_downgrades(existing, rendered)
-            if downgrades:
-                raise MCPConfigError(
-                    f"REFUSING to write {output_path}: the render would replace concrete "
-                    f"credential(s) already on disk with UNRESOLVED ${{...}} placeholders: "
-                    f"{', '.join(downgrades)}. The writing environment is not provisioned with "
-                    f"the values those entries carry (the launcher resolves them into the "
-                    f"process env). Set the missing variables and re-run, or pass "
-                    f"--allow-credential-strip if replacing the on-disk credentials with "
-                    f"placeholders is what you intend."
-                )
-        _backup_once(output_path)
     if merge and owned_manifest is not None:
         final, new_manifest, kept = _merge_owned(
             existing, rendered, full_render, set(exclude_keys or ()), _load_manifest(owned_manifest)
@@ -942,6 +937,41 @@ def write_client_config(
             )
     else:
         final = rendered
+
+    # THE CREDENTIAL GUARD, evaluated on WHAT THE WRITE WOULD LAND.
+    #
+    # A LIVE render that still carries a `${...}` placeholder means the writing
+    # environment did not resolve it. If the value already on disk is concrete,
+    # the write replaces a working credential with a placeholder -- the
+    # credential stops authenticating and nothing says so. That write is
+    # REFUSED, and the refusal names every field it would have taken.
+    #
+    # WHY IT IS EVALUATED ON THE RESULT, NOT ON THE RENDER (review finding,
+    # PR #3580, P2): the OWNERSHIP merge leaves hand-configured entries
+    # untouched. Comparing the disk against the RENDER therefore flagged
+    # entries the write would not have touched at all -- a hand-configured
+    # bearer token next to an unresolved inventory placeholder blocked the
+    # whole write even though the merge preserves that token. A guard that
+    # blocks writes that strip nothing cries wolf on valid writes. So the
+    # comparison is between the file BEFORE and the file AFTER.
+    #
+    # NOT applied to tracked-config writes (`allow_os_environ=False`): there a
+    # placeholder IS the intended output, and replacing a literal with a
+    # placeholder de-secretizes the file.
+    if merge and allow_os_environ and not allow_credential_strip:
+        downgrades = _find_credential_downgrades(existing, final)
+        if downgrades:
+            raise MCPConfigError(
+                f"REFUSING to write {output_path}: the write would replace concrete "
+                f"credential(s) already on disk with UNRESOLVED ${{...}} placeholders: "
+                f"{', '.join(downgrades)}. The writing environment is not provisioned with "
+                f"the values those entries carry (the launcher resolves them into the "
+                f"process env). Set the missing variables and re-run, or pass "
+                f"--allow-credential-strip if replacing the on-disk credentials with "
+                f"placeholders is what you intend."
+            )
+    if merge:
+        _backup_once(output_path)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     # CREATE WITH THE MODE ALREADY SET. `write_text()` opens with the
