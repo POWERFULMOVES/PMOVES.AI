@@ -1807,3 +1807,32 @@ def test_land_holds_the_source_registers_lock(land_env, monkeypatch):
         with pytest.raises(env.mod.LockUnavailable):
             _land(env)
     assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+# P2 (review of #3574): a MAC this node cannot measure is NOT landed by default.
+def test_an_unmeasurable_signature_is_exit_3_and_writes_nothing(land_env, monkeypatch, capsys):
+    env = land_env
+    value = _signed_payload(env, monkeypatch)
+    monkeypatch.delenv("CHIT_SIGNING_KEY")
+    _peer(env, _signed_row(env, value))
+    assert _land(env) == env.mod.EXIT_UNMEASURED
+    assert "ALLOW_UNVERIFIED=1" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_a_mac_with_no_payload_on_disk_is_exit_3(land_env):
+    env = land_env
+    _peer(env, _row(env, "NOTE", scope="signed hmac `" + "A" * 43 + "=`."))
+    assert _land(env) == env.mod.EXIT_UNMEASURED
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_allow_unverified_lands_it_and_says_so(land_env, monkeypatch):
+    env = land_env
+    value = _signed_payload(env, monkeypatch)
+    monkeypatch.delenv("CHIT_SIGNING_KEY")
+    _peer(env, _signed_row(env, value))
+    assert _land(env, allow_unverified=True) == 0
+    note = env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
+    assert "could-not-measure (no CHIT signing key in this environment)" in note
+    assert "ALLOW_UNVERIFIED=1" in note and "ok_unpinned" not in note

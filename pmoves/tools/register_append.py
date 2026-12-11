@@ -2204,6 +2204,7 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
                       + ", ".join(absent_at))] if absent else [])
         ledger = _union_ledger(ref_blob, current)
         landed, owners, chit = [], [], []
+        unverified = 0
         now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
         if absent:
             print(f"  ABSENT        {len(absent)} ROWS line(s) not in the source: "
@@ -2218,6 +2219,17 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
                 verdict, chit_status = _chit_verdict(info, roots, lineage, vocab)
                 if chit_status == "fail":
                     row_problems.append((EXIT_REFUSED, f"CHIT signature fails: {verdict}"))
+                elif chit_status == "cnm":
+                    # COULD-NOT-MEASURE IS NOT A PASS (review P2): the row stays
+                    # out unless the lander says otherwise, on the record.
+                    if allow_unverified:
+                        unverified += 1
+                    else:
+                        row_problems.append((EXIT_UNMEASURED, "CHIT signature could "
+                                             f"not be measured here ({verdict}); "
+                                             "re-run with ALLOW_UNVERIFIED=1 to land "
+                                             "it anyway -- the companion NOTE records "
+                                             "that"))
                 chit.append(f"{info['ts']} {verdict}")
                 if info["owner"] not in owners:
                     owners.append(info["owner"])
@@ -2279,6 +2291,8 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
                  + ", ".join(f"`{o}`" for o in owners)
                  + f" from {label} sha256={digest} (the bytes of the row(s) "
                  "directly above, each with its LF) - chit: " + "; ".join(chit)
+                 + (f". ALLOW_UNVERIFIED=1: {unverified} row(s) landed with a "
+                    "signature this node could not measure" if unverified else "")
                  + ". Authorship is the rows' own; this note records who carried "
                  "them, via make -C pmoves register-land.")
         try:
