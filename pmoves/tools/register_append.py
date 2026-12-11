@@ -115,6 +115,31 @@ def _load_gate():
     return module
 
 
+def resolved_caller_identity() -> str | None:
+    """THE SEAM for binding OWNER to the session's resolved identity. None today.
+
+    On every road OWNER is SELF-ASSERTED: whatever the caller types is what
+    the row says, and a row proves only the identity it was filed under (the
+    gate's own header says so). The fix is to resolve the caller's identity
+    from the session -- node_identity.py / PMOVES_REGISTER_IDENTITY -- and
+    refuse an OWNER that does not fold to it. That arrives in a separate
+    identity lane; this function is the single place it plugs in. Returning
+    None means "not resolved", and every caller treats None as no check.
+    """
+    return None
+
+
+def _owner_is_not_the_caller(gate, owner: str) -> str:
+    """Why `owner` is not the resolved caller, or "" (also when unresolved)."""
+    caller = resolved_caller_identity()
+    if caller is None:
+        return ""
+    if gate.canonical_owner(owner) != gate.canonical_owner(caller):
+        return (f"OWNER `{owner}` is not this session's resolved identity "
+                f"`{caller}`")
+    return ""
+
+
 def baton_refusal(gate, owner: str, baton_from: str) -> str:
     """Why a baton by `owner` naming `baton_from` is refused, or "".
 
@@ -1304,6 +1329,29 @@ def _append_bytes(register: Path, data: bytes) -> None:
         os.close(fd)
 
 
+def _append_checked(target: Path, data: bytes) -> None:
+    """ONE O_APPEND write of `data`, verified; a short write is undone.
+
+    Review of #3574 (P3): `os.write` may write fewer bytes than asked, and the
+    pickup and land roads did not look. A torn pair -- a baton RELEASE with
+    half its CLAIM -- is the exact state `pickup` exists to make impossible.
+    Callers hold `register_lock`, so truncating back to the prior length can
+    only remove bytes this call wrote. Raises SyncRefused (exit 3).
+    """
+    before = os.path.getsize(target)
+    fd = os.open(target, os.O_WRONLY | os.O_APPEND | _o_binary())
+    try:
+        written = os.write(fd, data)
+        if written != len(data):
+            os.ftruncate(fd, before)
+            raise SyncRefused(
+                f"SHORT WRITE - {written} of {len(data)} bytes reached the register; "
+                f"it was restored to its prior {before} bytes and nothing was "
+                "recorded. Re-run")
+    finally:
+        os.close(fd)
+
+
 def sync_register(repo: Path, ref: str, apply: bool, hold: bool) -> int:
     m = _sync_measure(repo, ref)
     _sync_report(m)
@@ -1785,21 +1833,32 @@ def _source_label(reg: Path, data: bytes) -> str:
     return f"{where} HEAD {head or 'none'} source-sha256 {digest}"
 
 
+_ANY_BULLET_RE = re.compile(r"^\s*[-*]\s+(?:[-*]\s+)?(?=`)")
+
+
+def _land_key(text: str) -> str:
+    """The row as LAND matches it: any bullet shape (`*`, indented, doubled)
+    read as one `- ` (review of #3574, P3). Matching only; nothing written."""
+    return _ANY_BULLET_RE.sub("- ", text, count=1)
+
+
+def _canon_blob(blob: bytes) -> bytes:
+    return b"".join(_land_key(_as_text(ln)).encode("utf-8", "surrogateescape") + b"\n"
+                    for ln in _split_lines(blob))
+
+
 def _land_plan(src: bytes, target: bytes, ref_blob: bytes, rows_filter):
     """(todo, skipped, absent, n_source_rows): which source rows would land.
 
     `todo` and `skipped` are exact row bytes WITHOUT line ending, in SOURCE
     order; `absent` is ROWS lines that are not ledger rows of the source.
     """
-    present = {t for blob in (target, ref_blob)
-               for t in (_match_form(_as_text(ln)) for ln in _split_lines(blob))
-               if _SYNC_ROW_RE.match(t)}
     src_rows, seen = [], set()
     for ln in _split_lines(src):
         body = _strip_eol(ln)
         if body in seen:
             continue
-        if _SYNC_ROW_RE.match(_match_form(body.decode("utf-8", "surrogateescape"))):
+        if _SYNC_ROW_RE.match(_land_key(body.decode("utf-8", "surrogateescape"))):
             seen.add(body)
             src_rows.append(body)
     absent = []
@@ -1808,10 +1867,15 @@ def _land_plan(src: bytes, target: bytes, ref_blob: bytes, rows_filter):
         absent = [r for r in rows_filter if r not in seen]
         wanted = set(rows_filter)
         candidates = [b for b in src_rows if b in wanted]
+    # PRESENT = ON-MAIN or RE-FILED by sync's own classifier, over both blobs
+    # in land's key form: a row the ref re-filed with `first filed at <ts>` is
+    # the same row (review P3), and so is one in another bullet shape.
+    keys = [_land_key(b.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")
+            + b"\n" for b in candidates]
+    classes = classify_uncommitted(keys, _canon_blob(target), _canon_blob(ref_blob))
     todo, skipped = [], []
-    for body in candidates:
-        key = _match_form(body.decode("utf-8", "surrogateescape"))
-        (skipped if key in present else todo).append(body)
+    for body, (cls, _line) in zip(candidates, classes):
+        (todo if cls == KEEP else skipped).append(body)
     return todo, skipped, absent, len(src_rows)
 
 
@@ -2117,11 +2181,11 @@ def _union_ledger(ref_blob: bytes, target: bytes) -> str:
     ref_text = ref_blob.decode("utf-8", "replace")
     if ref_text and not ref_text.endswith("\n"):
         ref_text += "\n"
-    on_ref = {_match_form(_as_text(ln)) for ln in _split_lines(ref_blob)}
+    on_ref = {_land_key(_as_text(ln)) for ln in _split_lines(ref_blob)}
     extra = []
     for ln in _split_lines(target):
         text = _as_text(ln)
-        if _SYNC_ROW_RE.match(_match_form(text)) and _match_form(text) not in on_ref:
+        if _SYNC_ROW_RE.match(_land_key(text)) and _land_key(text) not in on_ref:
             extra.append(text + "\n")
     return ref_text + "".join(extra)
 
@@ -2165,6 +2229,9 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
         raise SyncRefused("the identity vocabulary could not be loaded, so no "
                           "owner's registration can be checked")
     vocab = lineage.load_vocabulary()
+    not_caller = _owner_is_not_the_caller(gate, lander)
+    if not_caller:
+        raise SyncLaneHeld(not_caller)
     if not lineage.canonical_identity(lander, vocab):
         raise SyncLaneHeld(f"the lander `{lander}` is not a registered identity; "
                            "the companion NOTE must name who carried the rows")
@@ -2217,57 +2284,72 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
         for body in skipped:
             print(f"  SKIP present  {_show(body)}")
         for body in todo:
-            row_problems, info = _land_row_problems(
-                body, gate, lineage, vocab, now, literal_assignments)
             row = body.decode("utf-8", "replace") + "\n"
-            if info:
-                verdict, chit_status = _chit_verdict(info, roots, lineage, vocab)
-                if chit_status == "fail":
-                    row_problems.append((EXIT_REFUSED, f"CHIT signature fails: {verdict}"))
-                elif chit_status == "cnm":
-                    # COULD-NOT-MEASURE IS NOT A PASS (review P2): the row stays
-                    # out unless the lander says otherwise, on the record.
-                    if allow_unverified:
-                        unverified += 1
+            row_problems, info = [], {}
+            try:
+                row_problems, info = _land_row_problems(
+                    body, gate, lineage, vocab, now, literal_assignments)
+                row = body.decode("utf-8", "replace") + "\n"
+                if info:
+                    verdict, chit_status = _chit_verdict(info, roots, lineage, vocab)
+                    if chit_status == "fail":
+                        row_problems.append((EXIT_REFUSED, f"CHIT signature fails: {verdict}"))
+                    elif chit_status == "cnm":
+                        # COULD-NOT-MEASURE IS NOT A PASS (review P2): the row stays
+                        # out unless the lander says otherwise, on the record.
+                        if allow_unverified:
+                            unverified += 1
+                        else:
+                            row_problems.append((EXIT_UNMEASURED, "CHIT signature could "
+                                                 f"not be measured here ({verdict}); "
+                                                 "re-run with ALLOW_UNVERIFIED=1 to land "
+                                                 "it anyway -- the companion NOTE records "
+                                                 "that"))
+                    chit.append(f"{info['ts']} {verdict}")
+                    if info["owner"] not in owners:
+                        owners.append(info["owner"])
+                    if info["kind"] == "NOTE":
+                        if gate.open_claims_in(ledger) != gate.open_claims_in(ledger + row):
+                            row_problems.append((EXIT_REFUSED, "this NOTE would change "
+                                                 "the open lanes; a note never may"))
                     else:
-                        row_problems.append((EXIT_UNMEASURED, "CHIT signature could "
-                                             f"not be measured here ({verdict}); "
-                                             "re-run with ALLOW_UNVERIFIED=1 to land "
-                                             "it anyway -- the companion NOTE records "
-                                             "that"))
-                chit.append(f"{info['ts']} {verdict}")
-                if info["owner"] not in owners:
-                    owners.append(info["owner"])
-                if info["kind"] == "NOTE":
-                    if gate.open_claims_in(ledger) != gate.open_claims_in(ledger + row):
-                        row_problems.append((EXIT_REFUSED, "this NOTE would change "
-                                             "the open lanes; a note never may"))
-                else:
-                    try:
-                        why = _land_order_problem(gate, ledger, row, info["ts"])
-                        if why:
-                            row_problems.append((EXIT_REFUSED, why))
-                        verdict_obj = gate.evaluate_claims(row, gate.open_claims_in(ledger))
-                        rc = _claim_verdict_refusal(verdict_obj, coordinated)
-                        if rc is not None:
-                            row_problems.append((rc, "the collision gate refused this "
-                                                 "row (its reason is printed above)"))
-                        if info["kind"] == "RELEASE":
-                            # THE RELEASE ROAD'S OWN READING, in full (review
-                            # P1-b): one baton row closes one lane, a baton that
-                            # closes nothing is refused, a scope that DECLARES
-                            # `baton-from:` without the field is refused.
-                            reading = SimpleNamespace(
-                                owner=info["owner"], branch=info["branch"],
-                                baton_from=info["baton_from"])
-                            rc = _check_release_reading(row, ledger, reading, gate)
+                        try:
+                            why = _land_order_problem(gate, ledger, row, info["ts"])
+                            if why:
+                                row_problems.append((EXIT_REFUSED, why))
+                            verdict_obj = gate.evaluate_claims(row, gate.open_claims_in(ledger))
+                            # --i-have-coordinated is the LANDER's statement about
+                            # the LANDER's rows. Never applied to a peer's row
+                            # (review P3): its one-sided share is the peer's
+                            # to coordinate, and the lander cannot vouch for it.
+                            own = gate.canonical_owner(info["owner"]) == \
+                                gate.canonical_owner(lander)
+                            rc = _claim_verdict_refusal(verdict_obj, coordinated and own)
                             if rc is not None:
-                                row_problems.append((rc, "the release road refuses "
-                                                     "this RELEASE (its reason is "
-                                                     "printed above)"))
-                    except Exception as exc:  # noqa: BLE001 -- report, never guess
-                        row_problems.append((EXIT_UNMEASURED, "the collision gate raised "
-                                             f"{type(exc).__name__}: {exc}"))
+                                row_problems.append((rc, "the collision gate refused this "
+                                                     "row (its reason is printed above)"))
+                            if info["kind"] == "RELEASE":
+                                # THE RELEASE ROAD'S OWN READING, in full (review
+                                # P1-b): one baton row closes one lane, a baton that
+                                # closes nothing is refused, a scope that DECLARES
+                                # `baton-from:` without the field is refused.
+                                reading = SimpleNamespace(
+                                    owner=info["owner"], branch=info["branch"],
+                                    baton_from=info["baton_from"])
+                                rc = _check_release_reading(row, ledger, reading, gate)
+                                if rc is not None:
+                                    row_problems.append((rc, "the release road refuses "
+                                                         "this RELEASE (its reason is "
+                                                         "printed above)"))
+                        except Exception as exc:  # noqa: BLE001 -- report, never guess
+                            row_problems.append((EXIT_UNMEASURED, "the collision gate raised "
+                                                 f"{type(exc).__name__}: {exc}"))
+            except Exception as exc:  # noqa: BLE001 -- per row, never the whole road
+                # REVIEW P3: one malformed row (a sig.kid of 7, a payload shape
+                # nobody anticipated) is a refusal of THAT row, reported -- not
+                # a traceback that hides what the other rows were.
+                row_problems.append((EXIT_UNMEASURED, f"checking this row raised "
+                                     f"{type(exc).__name__}: {exc}"))
             tag = "REFUSE" if row_problems else "LAND"
             print(f"  {tag:<13} {_show(body)}")
             if info and not row_problems:
@@ -2322,7 +2404,7 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
             raise SyncRefused(f"EXPECT_SHA={expect_sha.strip()[:64]} is not this "
                               f"plan's sha256={digest}: what would land is not what "
                               "the dry run showed. Nothing was written. Dry-run again")
-        _append_bytes(register, payload)
+        _append_checked(register, payload)       # rows + NOTE: ONE buffer
         after = register.read_bytes()
         if after != current + payload:
             raise SyncRefused("PARTIAL APPLY - the register is not its prior bytes "
@@ -2894,7 +2976,13 @@ def pickup_lane(args, gate, register: Path | None = None) -> int:
             print("register-append: dry run - both rows checked, not written.",
                   file=sys.stderr)
             return EXIT_OK
-        append_row(release + claim, target)    # ONE write: both rows or neither
+        try:
+            # ONE write, VERIFIED: both rows or neither (review P3). A short
+            # write is truncated back and reported, never left torn.
+            _append_checked(target, (release + claim).encode("utf-8"))
+        except SyncRefused as exc:
+            print(f"register-append: NOT MEASURED - {exc}.", file=sys.stderr)
+            return EXIT_UNMEASURED
         sys.stdout.write(release + claim)
         print(f"register-append: picked up `{args.branch}` from "
               f"`{args.baton_from}` - baton RELEASE + CLAIM appended under one "

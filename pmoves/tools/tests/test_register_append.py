@@ -1165,9 +1165,9 @@ def _open_lanes(mod) -> dict:
 
 def test_pickup_writes_the_baton_and_the_claim_in_one_append(mod, monkeypatch):
     writes = []
-    real = mod.append_row
-    monkeypatch.setattr(mod, "append_row",
-                        lambda row, reg=None: (writes.append(row), real(row, reg)))
+    real = mod._append_checked
+    monkeypatch.setattr(mod, "_append_checked",
+                        lambda reg, data: (writes.append(data), real(reg, data)))
     rc = mod.main(["pickup", "--owner", "AGENT-B", "--branch", "feat/widget",
                    "--baton-from", "AGENT-A", "--scope", "carrying it while A is down"])
     assert rc == mod.EXIT_OK
@@ -1874,3 +1874,115 @@ def test_a_checkout_source_records_head_and_sha256(land_env):
     note = _last_note(env)
     assert f"from checkout peer-checkout HEAD {head} source-sha256 {src_sha} " in note
     assert "working tree" not in note and str(env.tmp) not in note
+
+
+# --- P3 (review of #3574) ----------------------------------------------------
+
+def test_the_review_probe_kid_not_a_string_is_a_per_row_refusal(land_env, monkeypatch, capsys):
+    """Probe E: a bound payload whose sig.kid is 7. The verifier raises
+    TypeError; that is a malformed signature, refused for THIS row."""
+    env = land_env
+    value = _signed_payload(env, monkeypatch,
+                            mutate=lambda d: d["sig"].__setitem__("kid", 7))
+    _peer(env, _signed_row(env, value))
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert "malformed signature block (TypeError)" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_an_unexpected_per_row_exception_is_a_per_row_refusal(land_env, monkeypatch, capsys):
+    env = land_env
+    _peer(env, _row(env, "NOTE", scope="signed hmac `" + "B" * 43 + "=`."))
+
+    def boom(*_a, **_k):
+        raise TypeError("an unanticipated shape")
+    monkeypatch.setattr(env.mod, "_find_signed_payload", boom)
+    assert _land(env) == env.mod.EXIT_UNMEASURED
+    assert "raised TypeError" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+@contextlib.contextmanager
+def _short_writes(mod):
+    """os.write writes 10 bytes and reports it -- ONLY inside the block, so the
+    fixture's redirection of the register is never undone with it."""
+    real = mod.os.write
+    mod.os.write = lambda fd, data: real(fd, data[:10])
+    try:
+        yield
+    finally:
+        mod.os.write = real
+
+
+def test_a_short_pickup_write_is_restored_and_exit_3(mod):
+    register = mod.REGISTER
+    before = register.read_bytes()
+    with _short_writes(mod):
+        rc = mod.main(["pickup", "--owner", "AGENT-B", "--branch", "feat/widget",
+                       "--baton-from", "AGENT-A", "--scope", "carrying it"])
+    assert rc == mod.EXIT_UNMEASURED
+    assert register.read_bytes() == before, "a torn pickup was left in the register"
+
+
+def test_a_short_land_write_is_restored_and_exit_3(land_env):
+    env = land_env
+    _peer(env, _fixture_rows()[0])
+    sha = _planned_sha(env)
+    with _short_writes(env.mod):
+        rc = _land(env, expect_sha=sha)
+    assert rc == env.mod.EXIT_UNMEASURED
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_i_have_coordinated_is_never_applied_to_a_peers_row(land_env, capsys):
+    """The flag is the LANDER's statement about the lander's own rows; a peer's
+    one-sided co-owner declaration is the peer's to coordinate."""
+    env = land_env
+    row = env.mod.build_row(kind="CLAIM", owner=PEER, branch="feat/held-by-5090",
+                            scope="joining.", co_owners=["5090-CLAUDE"],
+                            now=LAND_NOW - timedelta(hours=1)).rstrip("\n").encode()
+    _peer(env, row)
+    assert _land(env, coordinated=True) == env.mod.EXIT_REFUSED
+    assert "UNILATERAL" in capsys.readouterr().err
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+@pytest.mark.parametrize("prefix", [b"* ", b"  - ", b"- - "],
+                         ids=["star-bullet", "indented", "doubled"])
+def test_a_source_row_in_another_bullet_shape_is_present(land_env, capsys, prefix):
+    env = land_env
+    r1 = _fixture_rows()[0]
+    with open(env.reg, "ab") as fh:
+        fh.write(r1 + b"\n")
+    before = env.reg.read_bytes()
+    _peer(env, prefix + r1[2:])
+    assert _land(env) == 0
+    assert "SKIP present" in capsys.readouterr().out
+    assert env.reg.read_bytes() == before
+
+
+def test_a_row_the_ref_re_filed_is_present(land_env, capsys):
+    env = land_env
+    orig_at = LAND_NOW - timedelta(hours=6)
+    original = _row(env, "CLAIM", branch="feat/r", scope="first.", at=orig_at)
+    refiled = _row(env, "CLAIM", branch="feat/r", at=LAND_NOW - timedelta(hours=2),
+                   scope="RE-FILED: first filed at "
+                         + orig_at.strftime("%Y-%m-%dT%H:%M:%SZ") + ".")
+    _ref_gains(env, refiled + b"\n")
+    _peer(env, original)
+    assert _land(env) == 0
+    assert "SKIP present" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_the_identity_seam_is_inert_today_and_binds_once_filled(land_env, monkeypatch):
+    """OWNER is self-asserted on every road today. `resolved_caller_identity`
+    is the one seam the identity lane fills; when it answers, a lander that is
+    not the session's identity is refused."""
+    env = land_env
+    assert env.mod.resolved_caller_identity() is None
+    _peer(env, _fixture_rows()[0])
+    monkeypatch.setattr(env.mod, "resolved_caller_identity", lambda: "4090-CLAUDE")
+    assert _land(env) == env.mod.EXIT_REFUSED
+    monkeypatch.setattr(env.mod, "resolved_caller_identity", lambda: LANDER)
+    assert _land(env) == 0
