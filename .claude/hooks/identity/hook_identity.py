@@ -239,7 +239,15 @@ def main(argv: list[str]) -> int:
             role = None
             if len(argv) > 4 and argv[3] == "--role":
                 role = argv[4]
-            value = resolve(role).get(argv[2])
+            rec = resolve(role)
+            if not rec.get("ok"):
+                # An unresolved identity yields NO value, whatever the record
+                # carries: a card beside ok:false would be someone else's.
+                print(f"[hook-identity] {argv[2]}: identity unresolved ({_why(rec, 'identity')})",
+                      file=sys.stderr)
+                print("")
+                return 0
+            value = rec.get(argv[2])
             print(value if isinstance(value, str) else "")
             return 0
         print(f"[hook-identity] unknown mode {mode!r}", file=sys.stderr)

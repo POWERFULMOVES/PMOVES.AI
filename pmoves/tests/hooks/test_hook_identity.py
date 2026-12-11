@@ -29,8 +29,11 @@ RESOLVED = {
     "role": None, "acting_as": "TEST-CLAUDE (Testnode)", "host_roots": [],
     "why": {"identity": "fake", "cipher_agent_id": "fake", "register_form": "fake", "host_roots": "fake"},
 }
+# Deliberately KEEPS a card beside ok:false (review P2-a): a resolver that
+# leaks the node default's card must not be able to mask a helper that forgets
+# to check `ok`. The helper has to refuse the card on its own.
 UNRESOLVED = dict(RESOLVED, ok=False, node=None, identity=None, identity_name=None,
-                  register_form=None, cipher_agent_id=None, acting_as=None,
+                  register_form=None, acting_as=None,
                   why={k: "fake: node unidentified" for k in RESOLVED["why"]})
 
 FAKE_RESOLVER = r'''
@@ -179,6 +182,23 @@ def test_field_mode_prints_one_value_or_empty(fake):
     assert _helper(fake, "field", "cipher_agent_id").stdout.strip() == ""
 
 
+def test_field_mode_refuses_a_card_beside_ok_false(fake):
+    fake["FAKE_IDENTITY_JSON"] = json.dumps(UNRESOLVED)
+    assert json.loads(fake["FAKE_IDENTITY_JSON"])["cipher_agent_id"] == "test-claude"
+    proc = _helper(fake, "field", "cipher_agent_id")
+    assert proc.stdout.strip() == ""
+    assert "identity unresolved" in proc.stderr
+
+
+def test_field_mode_typo_identity_through_the_real_resolver(fake):
+    """No fake: PMOVES_NODE_IDENTITY=claude_typo on a known node -> no card."""
+    fake.pop("PMOVES_HOOK_IDENTITY_RESOLVER")
+    fake.update(PMOVES_NODE_ID="pmoves-b850", PMOVES_NODE_IDENTITY="claude_typo")
+    proc = _helper(fake, "field", "cipher_agent_id")
+    assert proc.stdout.strip() == ""
+    assert "claude_typo" in proc.stderr
+
+
 # ---------------------------------------------------------------- bash hooks
 def _hook_tree(tmp_path: Path, hook: str) -> Path:
     root = tmp_path / "tree"
@@ -229,6 +249,20 @@ def test_sign_trail_signs_as_resolved_card_not_placeholder(fake, tmp_path, expli
     assert agent != "claude-opus"
     summary = argv[argv.index("--summary") + 1]
     assert (f"(role: {expect_role})" in summary) if expect_role else ("role:" not in summary)
+
+
+@pytest.mark.skipif(find_bash() is None, reason="bash required")
+def test_sign_trail_typo_identity_signs_unresolved_through_the_real_resolver(fake, tmp_path):
+    root = _hook_tree(tmp_path, "post-tool-sign-trail.sh")
+    stub = root / "pmoves" / "tools" / "sign_trail.py"
+    stub.write_text(SIGN_STUB, encoding="utf-8")
+    fake["PMOVES_HOOK_IDENTITY_RESOLVER"] = str(REPO_ROOT / "pmoves" / "tools" / "node_identity.py")
+    fake.update(PMOVES_NODE_ID="pmoves-b850", PMOVES_NODE_IDENTITY="claude_typo")
+    proc = _run_hook(root, "post-tool-sign-trail.sh", fake,
+                     json.dumps({"tool_input": {"file_path": "/x/AGENT_TRAIL.md"}}))
+    assert proc.returncode == 0
+    argv = json.loads(Path(str(stub) + ".argv").read_text(encoding="utf-8"))
+    assert argv[argv.index("--agent-id") + 1] == "unresolved"
 
 
 @pytest.mark.skipif(find_bash() is None, reason="bash required")

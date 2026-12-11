@@ -282,6 +282,7 @@ def resolve_cipher_agent_id(
     vocab: dict[str, Node] | None = None,
     env: dict[str, str] | None = None,
     identity: str | None = None,
+    identity_required: bool = False,
 ) -> tuple[str | None, str]:
     """Resolve (cipher agentId, explanation) for `harness` on `node`.
 
@@ -312,13 +313,24 @@ def resolve_cipher_agent_id(
     node's own agent. The answer is then the cipher_agent_id declared beside
     `identity` on the node(s) whose default it IS -- still declared, never
     derived. No such node, or two that disagree, yields None with the reason.
-    `identity=None` keeps the node-default lookup unchanged.
+    `identity=None` keeps the node-default lookup unchanged -- UNLESS
+    `identity_required` is set, which every caller holding a resolve_identity()
+    result does. There, None means the identity did NOT resolve (a typo'd
+    PMOVES_NODE_IDENTITY, an unregistered key), and handing back the node
+    default's card would give an unresolved session someone else's agentId:
+    the exact guess this module refuses (review of #3577, P2-a).
     """
     env = os.environ if env is None else env
 
     override = (env.get("PMOVES_CIPHER_AGENT_ID") or "").strip()
     if override:
         return override, f"cipher agentId {override!r} set by PMOVES_CIPHER_AGENT_ID"
+
+    if identity_required and not identity:
+        return None, (
+            "no cipher agentId: the session's identity is unresolved, and the "
+            "node default's card would name a different agent"
+        )
 
     if not node:
         return None, "no cipher agentId: the node itself is unidentified"
@@ -578,7 +590,7 @@ def identity_record(harness: str = "claude-code", role: str | None = None) -> di
     signing card.
     """
     node, identity, why = resolve_identity(harness)
-    cipher_id, cipher_why = resolve_cipher_agent_id(harness, node, identity=identity)
+    cipher_id, cipher_why = resolve_cipher_agent_id(harness, node, identity=identity, identity_required=True)
     if identity:
         reg_name, reg_form, reg_why = resolve_register_name(identity, node)
     else:
@@ -647,7 +659,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(identity_record(args.harness, args.role), sort_keys=True))
         return 0
     node, identity, why = resolve_identity(args.harness)
-    cipher_id, cipher_why = resolve_cipher_agent_id(args.harness, node, identity=identity)
+    cipher_id, cipher_why = resolve_cipher_agent_id(args.harness, node, identity=identity, identity_required=True)
     # Only looked up for a BOUND identity: naming a session whose registry
     # identity did not resolve would put a name on an unbound session.
     if identity:

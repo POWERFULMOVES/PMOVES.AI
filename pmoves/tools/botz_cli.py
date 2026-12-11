@@ -142,9 +142,11 @@ def _resolve_agent_id() -> tuple[str, str]:
             from pmoves.tools.agent_terminal_theme import _resolver_card
         except ImportError:  # pragma: no cover - import guard
             return "unknown", "fallback"
-    card, _why = _resolver_card()
+    card, why = _resolver_card()
     if card:
         return card, "resolver"
+    if not why.startswith("unavailable"):
+        return "unresolved", "resolver"  # stated, never a guessed id
     return "unknown", "fallback"
 
 

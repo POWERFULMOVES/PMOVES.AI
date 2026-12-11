@@ -233,19 +233,28 @@ def _fetch_remote_theme(agent_id: str) -> Optional[AgentTheme]:
 # not by a second table here.
 
 
+RESOLVER_UNAVAILABLE = "unavailable"
+
+
 def _resolver_card() -> tuple[Optional[str], str]:
-    """(signing-card agent id, why) from pmoves/tools/node_identity.py."""
+    """(signing-card agent id, why) from pmoves/tools/node_identity.py.
+
+    The card is returned ONLY when the identity resolved (`ok`): an unresolved
+    identity never borrows the node default's card (review of #3577, P2-a).
+    `why` starts with RESOLVER_UNAVAILABLE when the resolver could not run.
+    """
     try:
         try:
             import node_identity as ni  # run as a script: tools/ is sys.path[0]
         except ImportError:
             from pmoves.tools import node_identity as ni
-        harness = os.environ.get("PMOVES_HARNESS") or "claude-code"
-        node, identity, why = ni.resolve_identity(harness)
-        card, card_why = ni.resolve_cipher_agent_id(harness, node, identity=identity)
+        rec = ni.identity_record(os.environ.get("PMOVES_HARNESS") or "claude-code")
     except Exception as exc:  # resolver unavailable (no PyYAML, unreadable config)
-        return None, f"node_identity resolver unavailable ({type(exc).__name__})"
-    return (card or None), (card_why if card else f"{why}; {card_why}")
+        return None, f"{RESOLVER_UNAVAILABLE}: node_identity resolver did not run ({type(exc).__name__})"
+    if not rec.get("ok"):
+        return None, f"identity unresolved: {rec['why']['identity']}"
+    card = rec.get("cipher_agent_id")
+    return (card or None), rec["why"]["cipher_agent_id"]
 
 
 def _whoami_with_source() -> tuple[str, str]:
@@ -255,12 +264,22 @@ def _whoami_with_source() -> tuple[str, str]:
     if agent_id:
         return agent_id, "env"
 
-    # 2. The node identity resolver (node-vocabulary.yaml), never a hostname guess
+    # 2. The node identity resolver (node-vocabulary.yaml), never a hostname guess.
+    # When it RAN, its answer is authoritative: an unresolved identity says so
+    # instead of falling through to another source's guess.
     card, why = _resolver_card()
     if card:
         return card, "resolver"
+    if not why.startswith(RESOLVER_UNAVAILABLE):
+        print(
+            f"[whoami] identity unresolved ({why}). Set PMOVES_NODE_ID / "
+            f"PMOVES_NODE_IDENTITY, or add this hostname as an alias in "
+            f"pmoves/configs/node-vocabulary.yaml.",
+            file=sys.stderr,
+        )
+        return "unresolved", "resolver"
 
-    # 3. Gateway fallback
+    # 3. Gateway fallback, only when the resolver could not run at all
     try:
         from urllib.request import urlopen, Request
         req = Request(f"{_BOTZ_GATEWAY_URL}/v1/agent/whoami")

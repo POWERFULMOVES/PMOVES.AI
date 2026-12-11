@@ -153,8 +153,23 @@ class TestWhoami:
             env=env, timeout=10,
         )
         data = json.loads(result.stdout)
-        assert (data["agent_id"], data["source"]) == ("unknown", "fallback")
+        assert (data["agent_id"], data["source"]) == ("unresolved", "resolver")
         assert "node-vocabulary.yaml" in result.stderr
+
+    def test_typo_identity_is_unresolved_not_the_node_default_card(self):
+        """Review P2-a: a known node with a typo'd identity must not borrow its card."""
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("PMOVES_AGENT_ID", "PMOVES_CIPHER_AGENT_ID")}
+        env.update(PYTHONUTF8="1", PMOVES_NODE_ID="pmoves-b850", PMOVES_NODE_IDENTITY="claude_typo",
+                   BOTZ_GATEWAY_URL="http://127.0.0.1:9")
+        result = subprocess.run(
+            [sys.executable, _SCRIPT, "--whoami", "--json"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=env, timeout=10,
+        )
+        data = json.loads(result.stdout)
+        assert data["agent_id"] == "unresolved"
+        assert "claude_typo" in result.stderr
 
 
 # ---------------------------------------------------------------------------

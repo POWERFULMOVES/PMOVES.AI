@@ -53,7 +53,9 @@ def _canonical_identity() -> str | None:
         agent_id = (resolver() or "").strip()
     except Exception:
         return None
-    return agent_id if agent_id and agent_id != "unknown" else None
+    # "unresolved" is the resolver STATING it has no identity (lane C); it is
+    # not a name to listen under, any more than "unknown" is.
+    return agent_id if agent_id and agent_id not in ("unknown", "unresolved") else None
 
 
 def resolve_agent_id() -> tuple[str, str]:
