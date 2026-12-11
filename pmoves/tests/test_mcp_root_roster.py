@@ -84,20 +84,32 @@ def _servers(root: Path) -> dict:
     return json.loads((root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
 
 
-def _expected() -> dict:
+def _rendered() -> dict:
     inventory = gen.load_inventory(INVENTORY)
     return gen.generate_for_client("claude", inventory=inventory, endpoint="fleet",
                                    allow_os_environ=False)["mcpServers"]
+
+
+def _expected() -> dict:
+    """Only servers that resolve without env (review P2-b)."""
+    return {k: v for k, v in _rendered().items() if "${" not in json.dumps(v)}
+
+
+def _needs_env() -> set:
+    return {k for k, v in _rendered().items() if "${" in json.dumps(v)}
 
 
 def test_roster_merges_and_keeps_mcp_docker(project):
     root, env = project
     (root / ".mcp.json").write_text(json.dumps({"mcpServers": {"MCP_DOCKER": MCP_DOCKER}}),
                                     encoding="utf-8")
-    _run(ROSTER, env)
+    proc = _run(ROSTER, env)
     servers = _servers(root)
     assert servers["MCP_DOCKER"] == MCP_DOCKER
     expected = _expected()
+    assert expected, "inventory has no env-free server; the test would prove nothing"
+    excluded_line = [l for l in proc.stderr.splitlines() if "needs launcher env" in l]
+    assert excluded_line and all(k in excluded_line[0] for k in _needs_env())
     assert set(expected) <= set(servers)
     for key, entry in expected.items():
         for field in ("type", "url", "command", "args", "headers"):
@@ -106,12 +118,34 @@ def test_roster_merges_and_keeps_mcp_docker(project):
     assert stat.S_IMODE((root / ".mcp.json").stat().st_mode) == 0o600
 
 
-def test_roster_never_writes_an_expanded_secret(project):
+def test_roster_never_writes_a_secret_or_a_placeholder(project):
+    """Review P2-b: a plain session (no launcher) reads this file, so a ${VAR}
+    entry would connect with the literal text -- fail-open. None may land."""
     root, env = project
+    (root / ".mcp.json").write_text(json.dumps({"mcpServers": {"MCP_DOCKER": MCP_DOCKER}}),
+                                    encoding="utf-8")
     _run(ROSTER, env)
     text = (root / ".mcp.json").read_text(encoding="utf-8")
     assert SENTINEL not in text
-    assert "${CIPHER_API_TOKEN}" in text  # Claude Code expands it natively
+    assert "${" not in text
+    servers = _servers(root)
+    assert servers["MCP_DOCKER"] == MCP_DOCKER
+    assert not {"pmoves-cipher", "pmoves-cipher-local"} & set(servers)  # cipher auth is parked
+
+
+def test_roster_removes_a_needs_env_server_an_earlier_run_wrote(project):
+    """The root roster must not keep alive a server the launcher would drop."""
+    root, env = project
+    stale = {"type": "http", "url": "http://localhost:8105/mcp",
+             "headers": {"Authorization": "Bearer ${CIPHER_API_TOKEN}"}}
+    hand = {"type": "http", "url": "http://127.0.0.1:1/mcp"}
+    (root / ".mcp.json").write_text(json.dumps({"mcpServers": {
+        "pmoves-cipher-local": stale, "MCP_DOCKER": MCP_DOCKER, "hand-added": hand}}),
+        encoding="utf-8")
+    _run(ROSTER, env)
+    servers = _servers(root)
+    assert "pmoves-cipher-local" not in servers
+    assert servers["hand-added"] == hand and servers["MCP_DOCKER"] == MCP_DOCKER
 
 
 def test_roster_is_idempotent(project):

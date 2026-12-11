@@ -703,8 +703,14 @@ def write_client_config(
     profile_path: Optional[Path] = None,
     use_profile: bool = True,
     root: Optional[Path] = None,
+    exclude_keys: Optional[set] = None,
 ) -> Path:
     """Generate and write config for a single client.
+
+    `exclude_keys` names inventory servers to leave OUT of the output. They are
+    removed from the rendered config AND from a merged existing file, so a
+    server excluded now is not kept alive by an earlier run's entry. Keys the
+    inventory does not own (MCP_DOCKER, hand entries) are never touched.
 
     For JSON clients (Claude, Kimi, KiloCode, Crush, MiniMax) the output is merged with
     the existing file when merge=True. For Hermes, a YAML mcp_servers snippet
@@ -719,6 +725,11 @@ def write_client_config(
     rendered = generate_for_client(client, inventory=inventory, endpoint=endpoint, context=context,
                                    allow_os_environ=allow_os_environ, profile_path=profile_path,
                                    use_profile=use_profile, root=root)
+    if exclude_keys:
+        servers = rendered.get("mcpServers")
+        if isinstance(servers, dict):
+            for key in exclude_keys:
+                servers.pop(key, None)
 
     if client == "hermes":
         # Hermes is YAML; write a snippet file for the bootstrap script to merge.
@@ -737,6 +748,9 @@ def write_client_config(
         _backup_once(output_path)
         existing = _load_json_or_empty(output_path)
         final = _deep_merge(existing, rendered)
+        if exclude_keys and isinstance(final.get("mcpServers"), dict):
+            for key in exclude_keys:
+                final["mcpServers"].pop(key, None)
         if client == "minimax":
             # The rendered overlay carries `configured: True` /
             # `builtin: False` for every server, and _deep_merge lets the
@@ -859,6 +873,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         ),
     )
     parser.add_argument(
+        "--env-free-only",
+        action="store_true",
+        help=(
+            "Write only servers whose rendered entry holds no ${...} placeholder, "
+            "i.e. that resolve without launcher env. The rest are listed on stderr "
+            "(names only) and removed from the output file. For the per-node root "
+            ".mcp.json, which plain sessions read without the launcher."
+        ),
+    )
+    parser.add_argument(
         "--no-profile-filter",
         action="store_true",
         help=(
@@ -936,6 +960,19 @@ def main(argv: Optional[List[str]] = None) -> int:
             use_profile=not args.no_profile_filter,
         )
 
+        excluded: List[str] = []
+        if args.env_free_only:
+            servers = rendered.get("mcpServers") if isinstance(rendered, dict) else None
+            if isinstance(servers, dict):
+                excluded = sorted(k for k, v in servers.items() if "${" in json.dumps(v))
+                for key in excluded:
+                    servers.pop(key)
+            if excluded:
+                print(
+                    f"EXCLUDED from {output.name} (needs launcher env): {', '.join(excluded)}",
+                    file=sys.stderr,
+                )
+
         if args.dry_run:
             print(f"# --- {client} -> {output} ---")
             print(json.dumps(rendered, indent=2))
@@ -951,6 +988,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             allow_os_environ=not is_tracked,
             profile_path=args.client_profile,
             use_profile=not args.no_profile_filter,
+            exclude_keys=set(excluded),
         )
         print(f"OK Wrote {client} MCP config to {written}")
 

@@ -14,8 +14,14 @@
 #   * MERGES into the existing file: MCP_DOCKER and anything else already there
 #     is kept, never dropped. The generator backs the file up once to
 #     .mcp.json.pre-mcp-bootstrap.bak before its first change;
-#   * keeps every ${VAR} as a placeholder (--keep-placeholders). Claude Code
-#     expands them itself at connect time, so no secret is written to disk;
+#   * writes ONLY servers that resolve without env (--env-free-only): a server
+#     whose url/headers/args carry a ${VAR} needs the launcher's env, and a
+#     plain session (no launcher) would connect it with the literal text --
+#     fail-open. Those are listed on stderr as "needs launcher env" (names
+#     only) and removed from the file, so this road never re-adds a server the
+#     launcher's normaliser dropped. That excludes both cipher entries for now,
+#     consistent with the parked cipher-auth decision (#3577). Placeholders are
+#     still never expanded (--keep-placeholders), so no secret reaches disk;
 #   * is idempotent, and composes with mcp-toolkit-connect in either order
 #     (that script re-runs this one after it connects).
 #
@@ -65,7 +71,7 @@ fi
 
 echo "[mcp-root-roster] inventory: $SRC -> $TARGET (merge; placeholders kept)"
 PYTHONPATH="$REPO_ROOT${PYTHONPATH:+:$PYTHONPATH}" "${PM_PY[@]}" -m pmoves.tools.mcp_config_generator \
-  --client claude --inventory "$INVENTORY" --output "$TARGET" --keep-placeholders || {
+  --client claude --inventory "$INVENTORY" --output "$TARGET" --keep-placeholders --env-free-only || {
     echo "[mcp-root-roster] generator failed; $TARGET left as it was." >&2
     exit 1
   }
