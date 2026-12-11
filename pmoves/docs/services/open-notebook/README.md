@@ -64,6 +64,41 @@ SurrealDB env note:
 - Upstream docs use `SURREAL_PASSWORD`.
 - PMOVES compose uses `SURREAL_PASS`, and PMOVES Open Notebook code supports fallback (`SURREAL_PASSWORD` or `SURREAL_PASS`).
 
+### Recovery: API down, frontend up, `gaierror` on `open-notebook-surrealdb-ext`
+Symptom (measured on knuckles 2026-12-10): `:8503` serves the UI, `:5055` resets the
+connection, and the container log shows the `api` and `worker` programs crash-looping on
+`gaierror: [Errno -3]` for host `open-notebook-surrealdb-ext`, then `entered FATAL state`.
+The frontend's `wait-for-api.sh` gives up after 300 s and starts anyway, so the container
+still reads `Up`.
+
+Cause: the managed SurrealDB (`open-notebook-surrealdb` in
+`docker-compose.open-notebook.yml`, added in #2324) was never created on that node. The
+`open-notebook` container's config hash had drifted from the current compose, so it was
+created by an older invocation, and `make up-open-notebook` had not been run since. Its
+`depends_on` therefore never pulled the database up. Tell-tale: `pmoves/data/open-notebook/surreal_data` does not
+exist.
+
+Fix: run `make -C pmoves up-open-notebook`. It starts the managed SurrealDB and recreates
+`open-notebook` if its config has drifted. Do not use `make up-external` for this. It starts
+the `-ext` SurrealDB, which has the same `container_name` and `surreal_data` path, and that
+risks two writers on one database. `supervisorctl` restarts are not available inside this
+image (the supervisord config has no control socket), so a container restart or recreate is
+the smallest action that brings `api` and `worker` back.
+Proof: `curl -s http://127.0.0.1:5055/health` returns `{"status":"healthy"}`. On a fresh
+database, the api log shows migrations running up to the current version (23 at the time of
+writing).
+
+## notebook-mcp (MCP wrapper for agents)
+`pmoves-notebook-mcp` (`docker-compose.agents.yml`, source `pmoves/services/notebook-mcp/`)
+exposes `save_note` / `search_notes` over streamable-http on
+`${NOTEBOOK_MCP_BIND:-127.0.0.1}:${NOTEBOOK_MCP_PORT:-8207}` -> `/mcp`. Bring it up after
+Open Notebook is healthy with `make -C pmoves recreate-svc SVC=notebook-mcp`. That is a
+single service with `--no-deps`; `up-agents` would also touch agent-zero, archon and the rest.
+Claude Code sessions get it through the `notebook-mcp` entry in `.claude/mcp.json`
+(source of truth: `pmoves/config/mcp_inventory.json`). The wrapper does no inbound
+auth of its own: it forwards a caller's bearer if one is sent, and otherwise uses its own
+`OPEN_NOTEBOOK_API_TOKEN`. Keep it on loopback.
+
 ## Make targets
 - `make up-open-notebook`
 - `make down-open-notebook`
