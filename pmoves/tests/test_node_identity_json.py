@@ -23,7 +23,7 @@ KEYS = {
     "schema", "ok", "harness", "node", "identity", "identity_name",
     "register_form", "cipher_agent_id", "role", "acting_as", "host_roots", "why",
 }
-WHY_KEYS = {"identity", "cipher_agent_id", "register_form", "host_roots"}
+WHY_KEYS = {"identity", "cipher_agent_id", "register_form", "host_roots", "role"}
 OVERRIDES = (
     "PMOVES_NODE_ID", "PMOVES_NODE_IDENTITY", "PMOVES_CIPHER_AGENT_ID",
     "PMOVES_REGISTER_IDENTITY",
@@ -88,7 +88,7 @@ def test_role_tags_acting_as_but_never_changes_the_card():
 
 @pytest.mark.parametrize("role", ["", "   "])
 def test_blank_role_is_no_role(role):
-    _, rec, _ = _run("--role", role, PMOVES_NODE_ID="pmoves-b850")
+    _, rec, _ = _run(f"--role={role}", PMOVES_NODE_ID="pmoves-b850")
     assert rec["role"] is None
     assert rec["acting_as"] == rec["register_form"]
 
@@ -103,3 +103,26 @@ def test_json_agrees_with_the_shell_form(node_id):
     assert (rec["cipher_agent_id"] or "") == sh["PMOVES_CIPHER_AGENT_ID"]
     assert (rec["register_form"] or "") == sh["PMOVES_REGISTER_FORM"]
     assert (rec["identity_name"] or "") == sh["PMOVES_IDENTITY_NAME"]
+
+
+@pytest.mark.parametrize("role", ["bad role", "x'; touch /tmp/p", "a" * 65, "-leading-dash", "role/slash"])
+def test_unknown_shaped_role_is_refused_not_echoed(role):
+    _, rec, _ = _run(f"--role={role}", PMOVES_NODE_ID="pmoves-b850")
+    assert rec["role"] is None
+    assert rec["acting_as"] == rec["register_form"]
+    assert role not in json.dumps(rec)
+    assert rec["why"]["role"].startswith("role refused")
+
+
+@pytest.mark.parametrize("role", ["Explore", "general-purpose", "my-plugin:reviewer", "delivery-agent"])
+def test_agent_type_names_are_accepted(role):
+    _, rec, _ = _run(f"--role={role}", PMOVES_NODE_ID="pmoves-b850")
+    assert rec["role"] == role
+
+
+def test_registry_vocabulary_mismatch_is_unresolved_not_guessed():
+    """An identity declared for the node but absent from agent_registry.yaml."""
+    _, rec, _ = _run(PMOVES_NODE_ID="pmoves-b850", PMOVES_NODE_IDENTITY="not_a_registry_key")
+    assert rec["ok"] is False
+    assert rec["identity"] is None and rec["register_form"] is None and rec["acting_as"] is None
+    assert "not in agent_registry.yaml" in rec["why"]["identity"]

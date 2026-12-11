@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import socket
 import sys
 from dataclasses import dataclass, field
@@ -549,6 +550,13 @@ def resolve_host_roots(
 
 JSON_SCHEMA = "pmoves.node_identity.v1"
 
+# A role is an agent TYPE name as Claude Code reports it in hook input
+# (`delivery-agent`, `Explore`, `general-purpose`, `my-plugin:reviewer`). It is
+# carried into prose and owner strings, so anything outside this shape is
+# REFUSED with a reason rather than echoed: an unknown-shaped role never
+# reaches `acting_as`.
+_ROLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
+
 
 def identity_record(harness: str = "claude-code", role: str | None = None) -> dict[str, Any]:
     """The stable machine form of everything `main` resolves, as one dict.
@@ -577,6 +585,13 @@ def identity_record(harness: str = "claude-code", role: str | None = None) -> di
         reg_name, reg_form, reg_why = None, None, "no register name: identity unresolved"
     host_roots, host_why = resolve_host_roots(identity)
     role = (role or "").strip() or None
+    role_why = "no role: the session acts as itself"
+    if role is not None:
+        if _ROLE_RE.match(role):
+            role_why = f"role {role!r} tags acting_as; identity and card are the spawning identity's"
+        else:
+            role_why = "role refused: not an agent type name (letters, digits, _ . : - only, at most 64)"
+            role = None
     acting_as = None
     if reg_form:
         acting_as = f"{reg_form} / {role}" if role else reg_form
@@ -597,6 +612,7 @@ def identity_record(harness: str = "claude-code", role: str | None = None) -> di
             "cipher_agent_id": cipher_why,
             "register_form": reg_why,
             "host_roots": host_why,
+            "role": role_why,
         },
     }
 

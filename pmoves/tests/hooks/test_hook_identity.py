@@ -42,8 +42,9 @@ if os.environ.get("FAKE_GARBAGE"):
     print("not json"); sys.exit(0)
 rec = json.loads(os.environ["FAKE_IDENTITY_JSON"])
 args = sys.argv[1:]
-if "--role" in args:
-    role = args[args.index("--role") + 1].strip() or None
+roles = [a.split("=", 1)[1] for a in args if a.startswith("--role=")]
+if roles:
+    role = roles[0].strip() or None
     rec["role"] = role
     if role and rec.get("register_form"):
         rec["acting_as"] = rec["register_form"] + " / " + role
@@ -160,6 +161,15 @@ def test_subagent_unresolved_says_so(fake):
     fake["FAKE_RC"] = "1"
     ctx = _context(_helper(fake, "subagent-start", stdin='{"agent_type":"researcher"}'), "SubagentStart")
     assert "UNRESOLVED" in ctx and "test-claude" not in ctx
+
+
+def test_subagent_role_is_validated_by_the_real_resolver(fake):
+    """No fake here: the real node_identity.py refuses an odd agent_type."""
+    fake.pop("PMOVES_HOOK_IDENTITY_RESOLVER")
+    fake["PMOVES_NODE_ID"] = "pmoves-b850"
+    ctx = _context(_helper(fake, "subagent-start", stdin='{"agent_type":"-x bad role"}'), "SubagentStart")
+    assert "-x bad role" not in ctx.split("subagent acting FOR", 1)[1]
+    assert "/ -x bad role" not in ctx
 
 
 # ---------------------------------------------------------------- field mode

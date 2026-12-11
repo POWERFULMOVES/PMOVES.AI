@@ -64,7 +64,8 @@ def _unresolved(reason: str, role: Optional[str] = None) -> Dict[str, Any]:
         "schema": "pmoves.node_identity.v1", "ok": False, "harness": HARNESS,
         "node": None, "identity": None, "identity_name": None,
         "register_form": None, "cipher_agent_id": None,
-        "role": role or None, "acting_as": None, "host_roots": [],
+        # Never the raw role: only the resolver validates one.
+        "role": None, "acting_as": None, "host_roots": [],
         "why": {"identity": reason, "cipher_agent_id": reason,
                 "register_form": reason, "host_roots": reason},
     }
@@ -75,7 +76,7 @@ def resolve(role: Optional[str] = None) -> Dict[str, Any]:
     resolver = os.environ.get(RESOLVER_ENV) or str(RESOLVER)
     cmd = [sys.executable, resolver, "--harness", HARNESS, "--format", "json"]
     if role:
-        cmd += ["--role", role]
+        cmd.append(f"--role={role}")  # `=` form: a role starting with '-' is a value, not a flag
     try:
         proc = subprocess.run(
             cmd, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=str(REPO_ROOT),
@@ -149,7 +150,9 @@ def session_context(rec: Dict[str, Any]) -> str:
 
 
 def subagent_context(rec: Dict[str, Any], agent_type: str) -> str:
-    role = agent_type or "unnamed"
+    # The RESOLVER's role, not the raw hook input: node_identity.py refuses an
+    # agent type outside the name shape, and the raw text must not reach prose.
+    role = rec.get("role") or "unnamed"
     if not rec.get("ok"):
         return (
             f"You are a '{role}' subagent, and the identity you act for is UNRESOLVED "
