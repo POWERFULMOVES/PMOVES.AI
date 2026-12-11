@@ -2003,24 +2003,44 @@ def _registry_signature(agent_id: str):
     return _REGISTRY_SIGNATURES.get(agent_id)
 
 
+def _registry_keys_signing(signature: str) -> list:
+    """Every agent_registry.yaml key whose `signature:` is `signature`."""
+    _registry_signature("")          # loads the table on first use
+    return [k for k, s in (_REGISTRY_SIGNATURES or {}).items() if s == signature]
+
+
 def _mac_binding_problem(doc: dict, value: str, row: dict, lineage, vocab) -> str:
     """Why this signed payload is NOT about this row, or "" when it is."""
     body = {k: v for k, v in doc.items() if k != "sig"}
     agent = body.get("agent_id")
     if not isinstance(agent, str) or not agent.strip():
         return "the signed payload names no agent_id"
-    signature = _registry_signature(agent)
+    # THE VOCABULARY DECIDES FIRST (review round 4, P2-d). Round 3 let the
+    # registry `signature:` override it for every key, which refused every
+    # genuine Mavis signature (mavis signs as `minimax`) and bound a kiloclaw
+    # payload to kilocode_glm rows (both sign as `kilocode`). The registry is
+    # consulted only for an id the vocabulary does not know -- crush_glm52,
+    # deliberately unaliased -- and only when that id is the ONLY unknown key
+    # carrying its signature. The claude-opus signature is carried by six
+    # unknown keys (agent_zero and the specialists); which of them signed is
+    # not decidable, so that bind is refused as ambiguous, never accepted.
+    signature = None
     if lineage is None:
         signer = None
-    elif signature is not None:
-        # A REGISTRY KEY folds through its own row's `signature:`. Keys that
-        # share a signature (crush_glm52 and crush) are deliberately NOT
-        # vocabulary aliases -- the collision gate keys on identity, and
-        # test_identity_lineage.py pins that boundary -- so the vocabulary
-        # alone cannot name crush_glm52's signer, while its registry row can.
-        signer = lineage.canonical_identity(signature, vocab)
     else:
         signer = lineage.canonical_identity(agent, vocab)
+        if signer is None:
+            signature = _registry_signature(agent)
+            if signature is not None:
+                unknown = [k for k in _registry_keys_signing(signature)
+                           if lineage.canonical_identity(k, vocab) is None]
+                if len(unknown) > 1:
+                    return (f"the payload's agent_id `{agent}` is known only by its "
+                            f"registry signature `{signature}`, which {len(unknown)} "
+                            "registry keys the vocabulary does not name also carry "
+                            f"({', '.join(sorted(unknown))}); which of them signed is "
+                            "ambiguous, so the MAC binds no row")
+                signer = lineage.canonical_identity(signature, vocab)
     owner = lineage.canonical_identity(row["owner"], vocab) if lineage else None
     if signer is None:
         via = (f" (registry signature `{signature}`)" if signature is not None else "")
@@ -2040,8 +2060,10 @@ def _mac_binding_problem(doc: dict, value: str, row: dict, lineage, vocab) -> st
     for mac in set(_HMAC_VALUE_RE.findall(bound)) | {value}:
         bound = bound.replace(mac, "")
     digest = hashlib.sha256(bound.encode("utf-8")).hexdigest()
-    if not any(s == bound or digest in s or (len(s) > len(bound) and bound in s)
-               for s in _payload_strings(body)):
+    # EQUALITY on a field, or the sha256 -- never "contains" (review round 4,
+    # P2-c): a signed row with a trailing condition CONTAINS its own truncation,
+    # so a containment test bound a forged row cut short before the condition.
+    if not any(s == bound or digest in s for s in _payload_strings(body)):
         return ("the signed payload does not carry this WHOLE row (verbatim, or "
                 "its sha256, with the MAC removed) -- it signs other content")
     return ""

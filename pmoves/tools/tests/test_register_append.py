@@ -2240,3 +2240,80 @@ def test_the_registry_fold_leaves_the_vocabulary_unaliased(land_env):
     gate = land_env.mod._load_gate()
     lineage = gate._load_lineage()
     assert lineage.canonical_identity("crush_glm52", lineage.load_vocabulary()) is None
+
+
+# --- round 4 of the #3574 review ------------------------------------------------
+#
+# P2-c: the verbatim branch accepted a payload string that merely CONTAINED
+# the stripped row, so a signed row "... approve PR 9999 only after the
+# security review lands" bound a forged row truncated to "... approve PR
+# 9999" (reviewer probe test_trunc; landed at cf6a6a07a). Now: equality on a
+# payload field, or the sha256.
+def test_a_signed_row_with_a_trailing_condition_does_not_bind_a_truncated_row(
+        land_env, monkeypatch, capsys):
+    env = land_env
+    head = f"- `{AT_TS}` NOTE `{SIGNER_ROW_OWNER}` · scope: CHIT trail signed (hmac ``) approve PR 9999"
+    full = head + " only after the security review lands"
+    monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-probe-key")
+    cs = env.mod._load_chit_security()
+    d = cs.sign_cgp({"agent_id": SIGNER_AGENT_ID, "timestamp": AT.isoformat(), "row": full})
+    logs = env.repo / "pmoves" / "docs" / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / "graphiti_signed_probe.json").write_text(json.dumps(d))
+    _peer(env, head.replace("hmac ``", f"hmac `{d['sig']['hmac']}`").encode())
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert "does not carry this WHOLE row" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+# P2-d: the VOCABULARY decides first; a registry `signature:` is consulted only
+# for an id the vocabulary does not know -- and refused as AMBIGUOUS when
+# several such unknown keys share that signature (the claude-opus six).
+def _fold_case(env, monkeypatch, agent, owner):
+    row_txt = f"- `{AT_TS}` NOTE `{owner}` · scope: fold probe hmac ``"
+    monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-probe-key")
+    cs = env.mod._load_chit_security()
+    d = cs.sign_cgp({"agent_id": agent, "timestamp": AT.isoformat(),
+                     "row_sha256": hashlib.sha256(row_txt.encode()).hexdigest()})
+    logs = env.repo / "pmoves" / "docs" / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / f"graphiti_signed_{agent}.json").write_text(json.dumps(d))
+    _peer(env, row_txt.replace("hmac ``", f"hmac `{d['sig']['hmac']}`").encode())
+    return _land(env)
+
+
+def test_a_genuine_mavis_payload_binds_to_a_mavis_row(land_env, monkeypatch):
+    """Regression from round 3: mavis's registry signature is `minimax`, and the
+    signature-first fold refused every genuine Mavis signature."""
+    env = land_env
+    assert _fold_case(env, monkeypatch, "mavis",
+                      "Mavis (mvs_ce8c1e6e34434db1ba42d3b822ecbd15)") == 0
+
+
+def test_a_kiloclaw_payload_does_not_bind_to_a_kilocode_glm_row(land_env, monkeypatch, capsys):
+    """kiloclaw and kilocode_glm share the signature `kilocode`; the vocabulary
+    knows them apart, and it now decides first."""
+    env = land_env
+    assert _fold_case(env, monkeypatch, "kiloclaw", "kilocode_glm") == env.mod.EXIT_REFUSED
+    assert "signed as `kiloclaw`" in capsys.readouterr().out
+
+
+def test_crush_glm52_still_binds_to_a_crush_glm52_row(land_env, monkeypatch):
+    env = land_env
+    assert _fold_case(env, monkeypatch, "crush_glm52", "CRUSH-GLM52 (Knuckles)") == 0
+
+
+@pytest.mark.parametrize("agent, owner, needle", [
+    # Both LANDED at cf6a6a07a: the signature path folded the key to claude-opus.
+    ("agent_zero", "CLAUDE-OPUS", "ambiguous"),
+    ("metrics_specialist", "claude-opus", "ambiguous"),
+    # A row OWNED by one of the six keys is refused at the owner check already
+    # (the keys are deliberately not identities); kept as a regression.
+    ("logs_specialist", "metrics_specialist", "not a registered identity"),
+])
+def test_a_claude_opus_signature_key_is_ambiguous_not_bound(land_env, monkeypatch, capsys,
+                                                             agent, owner, needle):
+    env = land_env
+    assert _fold_case(env, monkeypatch, agent, owner) == env.mod.EXIT_REFUSED
+    out = capsys.readouterr().out
+    assert needle in out, out
