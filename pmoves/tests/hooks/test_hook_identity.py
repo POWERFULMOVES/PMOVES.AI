@@ -96,7 +96,6 @@ def test_session_start_discloses_identity_and_exports_env(fake, tmp_path):
     ctx = _context(_helper(fake, "session-start", stdin='{"source":"startup"}'), "SessionStart")
     assert "TEST-CLAUDE (Testnode)" in ctx and "'test-claude'" in ctx
     assert _exports(envf) == {
-        "PMOVES_AGENT_ID": "test-claude", "AGENT_ID": "test-claude",
         "PM_IDENT_CIPHER_ID": "test-claude", "PMOVES_REGISTER_IDENTITY": "TEST-CLAUDE",
         "PMOVES_HARNESS": "claude-code",
     }
@@ -106,12 +105,31 @@ def test_session_start_appends_and_explicit_env_wins(fake, tmp_path):
     envf = tmp_path / "env"
     envf.write_text("export OTHER_HOOK=1\n", encoding="utf-8")
     fake["CLAUDE_ENV_FILE"] = str(envf)
-    fake["AGENT_ID"] = "operator-choice"
+    fake["PM_IDENT_CIPHER_ID"] = "operator-choice"
     _helper(fake, "session-start", stdin="{}")
     exported = _exports(envf)
     assert exported["OTHER_HOOK"] == "1"          # appended, not truncated
-    assert "AGENT_ID" not in exported              # explicit env not overridden
-    assert exported["PMOVES_AGENT_ID"] == "test-claude"
+    assert "PM_IDENT_CIPHER_ID" not in exported    # explicit env not overridden
+    assert exported["PMOVES_REGISTER_IDENTITY"] == "TEST-CLAUDE"
+
+
+@pytest.mark.parametrize("case", ["resolved", "with-role", "operator-env-unset", "unresolved"])
+def test_session_start_never_exports_the_operator_opt_ins(fake, tmp_path, case):
+    """Review r2: PMOVES_AGENT_ID switches on persona's per-turn publish and
+    AGENT_ID overrides the sign-trail signer. Both stay explicit operator acts,
+    so the SessionStart env file must never contain either."""
+    envf = tmp_path / "env"
+    envf.touch()
+    fake["CLAUDE_ENV_FILE"] = str(envf)
+    stdin = "{}"
+    if case == "with-role":
+        stdin = '{"agent_type":"delivery-agent"}'
+    if case == "unresolved":
+        fake["FAKE_IDENTITY_JSON"] = json.dumps(UNRESOLVED)
+    _helper(fake, "session-start", stdin=stdin)
+    text = envf.read_text(encoding="utf-8")
+    names = {line.split("=", 1)[0].split()[-1] for line in text.splitlines() if "=" in line}
+    assert not names & {"PMOVES_AGENT_ID", "AGENT_ID"}, text
 
 
 @pytest.mark.parametrize("breakage", [
@@ -139,7 +157,7 @@ def test_session_start_withholds_values_powershell_would_reject(fake, tmp_path):
     _helper(fake, "session-start", stdin="{}")
     exported = _exports(envf)
     assert "PMOVES_REGISTER_IDENTITY" not in exported
-    assert exported["PMOVES_AGENT_ID"] == "test-claude"
+    assert exported["PM_IDENT_CIPHER_ID"] == "test-claude"
 
 
 @pytest.mark.parametrize("bad", ["TEST-CLAUDE\n", "TEST-CLAUDE\nexport EVIL=1"])

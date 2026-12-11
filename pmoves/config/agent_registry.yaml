@@ -567,7 +567,8 @@ agents:
         env:
           surface: "$CLAUDE_ENV_FILE (SessionStart/Setup/CwdChanged/FileChanged hooks; reaches Bash tool commands only, not hooks, MCP servers or headersHelper)"
           source: "https://code.claude.com/docs/en/hooks"
-          exports: [PMOVES_AGENT_ID, AGENT_ID, PMOVES_REGISTER_IDENTITY, PM_IDENT_CIPHER_ID, PMOVES_HARNESS]
+          exports: [PMOVES_REGISTER_IDENTITY, PM_IDENT_CIPHER_ID, PMOVES_HARNESS]
+          never_exports: [PMOVES_AGENT_ID, AGENT_ID]  # explicit operator opt-ins (persona publish, sign-trail signer)
           status: built
         mcp_roster:
           surface: "project-root .mcp.json (${VAR} / ${VAR:-default} expansion)"

@@ -190,9 +190,12 @@ def env_exports(rec: Dict[str, Any], environ: Optional[Dict[str, str]] = None) -
     environ = os.environ if environ is None else environ
     if not rec.get("ok"):
         return {}
+    # NOT PMOVES_AGENT_ID and NOT AGENT_ID (review r2). Both are explicit
+    # operator OPT-INS: PMOVES_AGENT_ID turns on persona-session-hook.sh's
+    # per-turn NATS publish, AGENT_ID overrides who sign-trail signs as. If
+    # this env file ever reached hook processes, exporting them here would
+    # switch those on by itself. Hooks ask the resolver instead.
     wanted = {
-        "PMOVES_AGENT_ID": rec.get("cipher_agent_id"),
-        "AGENT_ID": rec.get("cipher_agent_id"),
         "PM_IDENT_CIPHER_ID": rec.get("cipher_agent_id"),
         "PMOVES_REGISTER_IDENTITY": rec.get("identity_name"),
         "PMOVES_HARNESS": HARNESS,
