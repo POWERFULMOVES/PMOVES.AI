@@ -526,85 +526,18 @@ with a recovery copy of the dropped lines. The tool refuses with exit 3 if the
 working register is not HEAD plus a pure append, or if the register changed
 between classification and the write.
 
-**Landing a PEER harness's rows: `register-land`** (added 2026-12-10).
-Harnesses on one node share lanes (Three-Body), so one of them often has to
-commit rows another filed. Every writer above stamps the CURRENT clock and the
-CALLER's identity, so none can land a peer's row unchanged, and
-`register-sync REAPPLY` refuses any row the renderer cannot reproduce — which
-is every hand-written NOTE. `land` is the road for that:
+**Landing another body's rows is push-of-record, not a tool here.** Use the
+push-of-record road (#3556, #3563: exact-line set difference against
+`origin/main`, zero-loss prefix invariant, `register_postdate_check`,
+deconfliction); RFC #3509 is the root fix (merge queue, then register
+fragmentation). A `register-land` road was built in #3574 and dropped there as
+a duplicate of both.
 
-    make -C pmoves register-land OWNER='<you, the lander>' FROM=/abs/peer-checkout-or-register-file
-    make -C pmoves register-land OWNER='<you>' FROM=/abs/peer-checkout ROWS=/abs/rows.txt APPLY=1
-
-- It takes ledger rows present in the source and absent from BOTH this
-  checkout's register and `REF` (default `origin/main`), compared with one
-  extra leading `- ` stripped, so a doubled-bullet copy is the same row.
-  `ROWS=` narrows it to exact lines of the source.
-- It appends them **byte-exact**, then ONE companion `NOTE` by the lander:
-  `LANDED n row(s) for <owners> from <source> sha256=<landed bytes>` plus a
-  CHIT verdict per row. Authorship stays the row's own; the note records who
-  carried it. The source is named by checkout directory and HEAD sha, never by
-  an absolute path.
-- Per row it refuses: a head other than `` - `ts` KIND `owner` `` (KIND one of
-  CLAIM, RELEASE, UPDATE, NOTE); an owner `identity_vocabulary.yaml` does not
-  register (the lander too); control characters or expansion symptoms; a
-  timestamp more than 5 minutes in the future or older than 30 days; a bare
-  RELEASE; a baton the gate's reading rejects; a CLAIM the collision gate
-  refuses (unchanged gate, `ARGS=--i-have-coordinated` as on register-claim);
-  a failing CHIT signature; and a row that means something different appended
-  now than at its own timestamp (an old RELEASE that would close a newer CLAIM
-  on its lane, or an old CLAIM that would re-open a lane released since).
-- NOTE prose is exempt from the renderer round-trip (that exemption is the
-  fix) and is proved inert against the gate instead, as `register-note` does.
-  CLAIM, RELEASE and UPDATE must still round-trip.
-- CHIT: a row carrying an `hmac` value is verified with
-  `chit_security.verify_cgp_detailed` against the signed trail payload that
-  carries that MAC (a `*.json` the row cites, or `pmoves/docs/logs/graphiti_signed*.json`).
-  `ok` / `ok_unpinned` land; a mismatch refuses the row; no payload on disk, no
-  key in the caller's environment, or an unresolvable kid is recorded as
-  `could-not-measure` — never as a pass. No key is set or read from an env
-  file; `env*`, `*.env`, `*.pem`, `*.key` and secret/credential names are
-  never opened.
-- All or nothing, under `register_lock`, re-reading the source under the lock
-  and refusing (exit 3) if it moved since the first read. Dry run unless
-  `APPLY=1`. Exit `0` done · `1` a finding refused a row · `3` could not
-  measure. A re-run lands nothing and writes no note.
-
-**`register-land` after review (2026-12-11, review of #3574).** These rules
-supersede the land bullets above where they differ:
-
-- **APPLY lands only what a dry run showed.** The dry run prints
-  `sha256=<hex>` for the planned rows; `APPLY=1` needs `EXPECT_SHA=<that hex>`
-  and refuses (exit 3) on a mismatch or when it is missing. The source
-  register is read under ITS OWN lock as well as the target's.
-- **A MAC is bound to the row it verifies.** A row's `hmac` value (any
-  spelling: ``hmac `X` ``, `hmac: X`, `{"hmac": "X"}`, `HMAC X`, `hmac_b64 X`)
-  must name a signed trail whose `agent_id` folds to the row owner's
-  registered identity, whose `timestamp` is within 15 minutes of the row's,
-  and which carries the row's scope (the MAC value removed) verbatim or as
-  its sha256. Otherwise it is a MISMATCH and the row is refused. A
-  signature-shaped token that does not parse is refused too.
-  `ok_unpinned` is reported as what it is: a symmetric deployment key, which
-  any holder of it can sign with.
-- **Could-not-measure is not landed by default.** No payload on disk, no key
-  in the caller's environment, or an unresolvable kid: exit 3 for that row.
-  `ALLOW_UNVERIFIED=1` lands it and the companion NOTE records it.
-- **Landed RELEASEs face the release road in full**: one baton row closes one
-  lane, and a baton that closes nothing is refused.
-- **Lane state is the ref union the target** for the order guard and the
-  collision gate. `ARGS=--i-have-coordinated` applies only to rows the
-  lander owns, never to a peer's.
-- **Provenance** in the NOTE is `checkout <dir> HEAD <sha> source-sha256
-  <hex>`, or `file <name> source-sha256 <hex>`.
-- **ROWS** must be a plain UTF-8 text file inside a checkout or the temp
-  scratch area. Its lines are never printed: a line missing from the source
-  is reported by ROWS line number.
-
-**Every register make line runs only the register road** (all targets, same
-review). The collision hook now allows exactly one `register-*` target, the
+**Every register make line runs only the register road** (review of #3574).
+The collision hook allows exactly one `register-*` target, the
 field variables (`OWNER`, `BRANCH`, `SCOPE`, `TTL`, `CO_OWNER`, `ANCHOR`,
-`TEXT_FILE`, `BATON_FROM`, `FROM`, `ROWS`, `APPLY`, `HOLD`, `REAPPLY`, `REF`,
-`ARGS`, `EXPECT_SHA`, `ALLOW_UNVERIFIED`), `-C` and the quiet flags. It
+`TEXT_FILE`, `BATON_FROM`, `APPLY`, `HOLD`, `REAPPLY`, `REF`, `ARGS`), `-C`
+and the quiet flags. It
 refuses any other `VAR=` (an interpreter, a shell), any env prefix or wrapper
 before `make`, other make flags, and `$` or shell syntax in a value. The
 Makefile no longer splices ARGS into a recipe: it travels as data
@@ -614,18 +547,10 @@ Makefile no longer splices ARGS into a recipe: it travels as data
 **Authorship is self-asserted on every road.** `OWNER=` is whatever the caller
 types; a row proves only the identity it was filed under. Binding OWNER to the
 session's resolved identity (node_identity / `PMOVES_REGISTER_IDENTITY`) is a
-separate identity lane. `register_append.resolved_caller_identity()` is its
-single seam. Today it returns None, so no check runs.
+separate identity lane.
 
-**Round 2 of the review of #3574 (2026-12-11).** These rules tighten the
-review block above:
+**Round 2 of the review of #3574 (2026-12-11).**
 
-- **A MAC binds the WHOLE row.** The signed payload must carry the full row
-  text, with every MAC value removed, either verbatim or as its sha256. The
-  header prose, kind, owner and a CLAIM's branch are all covered. A payload
-  that carries only the scope does not bind.
-- **More MAC spellings are recognised:** `HMAC-SHA256 \`X\`` (as the live
-  register writes it), `signature \`X\`` and `mac: X`.
 - **One `-C` per register make line.** make chains each `-C` relative to the
   one before it.
 - **A command holding a register make line may not also change the make
@@ -644,7 +569,7 @@ review block above:
 - **`$` in a register-line value is refused by the hook, and that refusal is
   the guard.** make exports command-line variables and expands them, so
   `BRANCH='$(shell ...)'` runs at make time.
-- **`ARGS=--repo=...` on a land must name the checkout `-C` ran in.**
+- **`ARGS=--repo=...` on `register-sync` must name the checkout `-C` ran in.**
 
 **A register make line stands alone** (review of #3574, round 5). Earlier
 rounds kept a denylist of the shell grammar allowed around a register line
@@ -673,25 +598,11 @@ the command is out of scope, and no Makefile line can stop it. That covers a
 shell profile, and MAKEFILES, MAKEFLAGS `--eval` or PATH exported when the
 session launched.
 
-**Signed rows bind only to the signer's declared identity.** The payload's
-`agent_id` must resolve, exactly as declared in the identity vocabulary, to the
-row owner's identity. A different declared identity is refused. An undeclared
-signer is could-not-measure (exit 3), and lands only with `ALLOW_UNVERIFIED=1`,
-which the NOTE records. The tool never folds another agent's identity; each
-agent fixes its own declaration. A MAC-shaped token anywhere in a row is a MAC
-candidate, labelled or not.
+**Picking up a peer's lane is two commands**: the baton RELEASE, then your own
+CLAIM.
 
-**Picking up a peer's lane: `register-pickup`** (added 2026-12-10).
-
-    make -C pmoves register-pickup OWNER='<you>' BRANCH=fix/x BATON_FROM='<holder>' SCOPE='why you are carrying it'
-
-The baton refusal on a CLAIM has always said "file the baton RELEASE first and
-then your own CLAIM". As two commands that is two transactions: between them
-the lane is free to a third filer, and if the second is refused or the session
-dies the lane is closed and held by nobody. `pickup` renders both rows at one
-clock reading, checks the RELEASE through the same baton reading
-`register-release BATON_FROM=` uses and the CLAIM against the lanes left after
-it, and writes both in one `O_APPEND` under the lock — or neither.
+    make -C pmoves register-release OWNER='<you>' BRANCH=fix/x BATON_FROM='<holder>' SCOPE='why you are carrying it'
+    make -C pmoves register-claim   OWNER='<you>' BRANCH=fix/x TTL=72h SCOPE='what you are doing with it'
 
 **Joining a peer's open lane without closing it needs no new road.** The gate
 already has the semantics: a CLAIM on a held lane is a `SHARED LANE` when the
