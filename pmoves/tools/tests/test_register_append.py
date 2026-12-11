@@ -2218,14 +2218,20 @@ def test_a_crush_glm52_signed_payload_binds_to_a_crush_row(land_env, monkeypatch
     assert f"hmac {value[:8]}.. ok_unpinned" in note
 
 
-def test_a_crush_glm52_payload_does_not_bind_to_a_5090_row(land_env, monkeypatch, capsys):
+@pytest.mark.parametrize("row_owner, identity", [
+    ("5090-CLAUDE", "5090-claude"),
+    # Another REGISTRY key (claude_b850, signature b850-claude) that shares no
+    # signature with crush_glm52: the fold must not merge them either.
+    ("B850-CLAUDE (Knuckles)", "b850-claude"),
+], ids=["5090-row", "other-key-no-shared-signature"])
+def test_a_crush_glm52_payload_does_not_bind_to_another_owners_row(
+        land_env, monkeypatch, capsys, row_owner, identity):
     env = land_env
-    value = _signed_payload(env, monkeypatch, agent="crush_glm52",
-                            owner=SIGNER_ROW_OWNER)
-    _peer(env, _signed_row(env, value, owner=SIGNER_ROW_OWNER))
+    value = _signed_payload(env, monkeypatch, agent="crush_glm52", owner=row_owner)
+    _peer(env, _signed_row(env, value, owner=row_owner))
     assert _land(env) == env.mod.EXIT_REFUSED
     out = capsys.readouterr().out
-    assert "signed as `crush`, the row owner is `5090-claude`" in out, out
+    assert f"signed as `crush`, the row owner is `{identity}`" in out, out
     assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
 
 
