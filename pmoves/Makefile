@@ -382,8 +382,9 @@ docs-quickstart: ## Open the quick start guide
 #
 # A correct row is not the whole test. The command ran. OWNER, BRANCH, TTL,
 # ANCHOR and TEXT_FILE were interpolated outright, with no environment door at
-# all. ARGS is deliberately still expanded: it carries FLAGS (--dry-run), not
-# content, and it is the caller's own text.
+# all. ARGS WAS deliberately still expanded ("it carries FLAGS") until review
+# of #3574 measured `ARGS='--dry-run ; <cmd>'` running <cmd>: it now travels as
+# REGISTER_ARGS too (see below), and the tools accept only their own flags.
 #
 # `:=` and a separate name for the owner, because `register-claim: export
 # REGISTER_OWNER = $(or $(OWNER),$(REGISTER_OWNER))` is a target-specific

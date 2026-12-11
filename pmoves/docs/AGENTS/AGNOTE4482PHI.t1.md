@@ -570,6 +570,53 @@ is every hand-written NOTE. `land` is the road for that:
   `APPLY=1`. Exit `0` done · `1` a finding refused a row · `3` could not
   measure. A re-run lands nothing and writes no note.
 
+**`register-land` after review (2026-12-11, review of #3574).** These rules
+supersede the land bullets above where they differ:
+
+- **APPLY lands only what a dry run showed.** The dry run prints
+  `sha256=<hex>` for the planned rows; `APPLY=1` needs `EXPECT_SHA=<that hex>`
+  and refuses (exit 3) on a mismatch or when it is missing. The source
+  register is read under ITS OWN lock as well as the target's.
+- **A MAC is bound to the row it verifies.** A row's `hmac` value (any
+  spelling: ``hmac `X` ``, `hmac: X`, `{"hmac": "X"}`, `HMAC X`, `hmac_b64 X`)
+  must name a signed trail whose `agent_id` folds to the row owner's
+  registered identity, whose `timestamp` is within 15 minutes of the row's,
+  and which carries the row's scope (the MAC value removed) verbatim or as
+  its sha256. Otherwise it is a MISMATCH and the row is refused. A
+  signature-shaped token that does not parse is refused too.
+  `ok_unpinned` is reported as what it is: a symmetric deployment key, which
+  any holder of it can sign with.
+- **Could-not-measure is not landed by default.** No payload on disk, no key
+  in the caller's environment, or an unresolvable kid: exit 3 for that row.
+  `ALLOW_UNVERIFIED=1` lands it and the companion NOTE records it.
+- **Landed RELEASEs face the release road in full**: one baton row closes one
+  lane, and a baton that closes nothing is refused.
+- **Lane state is the ref union the target** for the order guard and the
+  collision gate. `ARGS=--i-have-coordinated` applies only to rows the
+  lander owns, never to a peer's.
+- **Provenance** in the NOTE is `checkout <dir> HEAD <sha> source-sha256
+  <hex>`, or `file <name> source-sha256 <hex>`.
+- **ROWS** must be a plain UTF-8 text file inside a checkout or the temp
+  scratch area. Its lines are never printed: a line missing from the source
+  is reported by ROWS line number.
+
+**Every register make line runs only the register road** (all targets, same
+review). The collision hook now allows exactly one `register-*` target, the
+field variables (`OWNER`, `BRANCH`, `SCOPE`, `TTL`, `CO_OWNER`, `ANCHOR`,
+`TEXT_FILE`, `BATON_FROM`, `FROM`, `ROWS`, `APPLY`, `HOLD`, `REAPPLY`, `REF`,
+`ARGS`, `EXPECT_SHA`, `ALLOW_UNVERIFIED`), `-C` and the quiet flags. It
+refuses any other `VAR=` (an interpreter, a shell), any env prefix or wrapper
+before `make`, other make flags, and `$` or shell syntax in a value. The
+Makefile no longer splices ARGS into a recipe: it travels as data
+(`REGISTER_ARGS`), and each tool accepts only its own flags from it.
+`REGISTER_PYTHON` cannot be overridden from the command line.
+
+**Authorship is self-asserted on every road.** `OWNER=` is whatever the caller
+types; a row proves only the identity it was filed under. Binding OWNER to the
+session's resolved identity (node_identity / `PMOVES_REGISTER_IDENTITY`) is a
+separate identity lane. `register_append.resolved_caller_identity()` is its
+single seam. Today it returns None, so no check runs.
+
 **Picking up a peer's lane: `register-pickup`** (added 2026-12-10).
 
     make -C pmoves register-pickup OWNER='<you>' BRANCH=fix/x BATON_FROM='<holder>' SCOPE='why you are carrying it'
