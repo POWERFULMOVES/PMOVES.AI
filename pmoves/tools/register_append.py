@@ -1925,8 +1925,13 @@ def _find_signed_payload(value: str, text: str, roots):
 #   * the payload's `agent_id` folds to the same registered identity as the
 #     row's owner;
 #   * the payload's `timestamp` is within MAC_BIND_SKEW of the row's;
-#   * the payload carries the row's scope -- verbatim, or its sha256 -- with
-#     the MAC value removed first, because a MAC cannot be inside what it signs.
+#   * the payload carries the WHOLE ROW -- verbatim, or its sha256 -- with
+#     every MAC value removed first, because a MAC cannot be inside what it
+#     signs. Round 2 of the review (P2-a): binding the scope alone left the
+#     header unsigned, so prose before `scope:` (an "APPROVES MERGE" claim),
+#     the kind, the owner and a CLAIM's branch all rode on a MAC over
+#     something else -- and a scope of "." bound to any payload containing a
+#     dot.
 # Skew is wider than REAPPLY_CLOCK_SKEW on purpose: 89% of register rows carry
 # hand-rounded `:00` seconds and a trail is signed before the row citing it is
 # filed. Tighten it here, in one place, if that ever stops being true.
@@ -1984,11 +1989,14 @@ def _mac_binding_problem(doc: dict, value: str, row: dict, lineage, vocab) -> st
     if abs(signed_at - row_at) > MAC_BIND_SKEW:
         return (f"the payload was signed at {signed_at.isoformat()}, outside "
                 f"{int(MAC_BIND_SKEW.total_seconds() // 60)}m of the row's {row['ts']}")
-    scope = _row_scope(row["text"]).replace(value, "")
-    digest = hashlib.sha256(scope.encode("utf-8")).hexdigest()
-    if not any(scope in s or digest in s for s in _payload_strings(body)):
-        return ("the signed payload does not carry the row's scope (verbatim, or "
-                "its sha256 with the MAC value removed) -- it signs other content")
+    bound = row["text"]
+    for mac in set(_HMAC_VALUE_RE.findall(bound)) | {value}:
+        bound = bound.replace(mac, "")
+    digest = hashlib.sha256(bound.encode("utf-8")).hexdigest()
+    if not any(s == bound or digest in s or (len(s) > len(bound) and bound in s)
+               for s in _payload_strings(body)):
+        return ("the signed payload does not carry this WHOLE row (verbatim, or "
+                "its sha256, with the MAC removed) -- it signs other content")
     return ""
 
 

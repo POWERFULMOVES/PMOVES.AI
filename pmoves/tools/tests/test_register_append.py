@@ -1464,7 +1464,10 @@ def _signed_payload(env, monkeypatch, tamper=False, agent=SIGNER_AGENT_ID, at=No
     monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-test-key-not-a-fleet-secret")
     cs = env.mod._load_chit_security()
     at = at or (LAND_NOW - timedelta(hours=1))
-    bound = hashlib.sha256(SIGNED_SCOPE.format(mac="").encode("utf-8")).hexdigest()
+    # THE WHOLE ROW with the MAC removed (review round 2, P2-a): header, kind,
+    # owner, branch and scope are all covered, not a scope substring.
+    bound = hashlib.sha256(
+        _signed_row(env, "").rstrip(b"\n")).hexdigest()
     doc = cs.sign_cgp({"agent_id": agent, "timestamp": at.isoformat(),
                        "summary": f"row-sha256 {bound}" if bind else "an unrelated trail"})
     value = doc["sig"]["hmac"]
@@ -1510,7 +1513,7 @@ def test_land_refuses_a_row_whose_signature_fails(land_env, monkeypatch, capsys)
     ({"agent": "someone_else"}, "resolves to no registered identity"),
     ({"agent": "claude_b850"}, "the row owner is `5090-claude`"),
     ({"at": LAND_NOW - timedelta(days=2)}, "outside"),
-    ({"bind": False}, "does not carry the row's scope"),
+    ({"bind": False}, "does not carry this WHOLE row"),
 ], ids=["unregistered-agent", "other-agent", "other-time", "other-content"])
 def test_a_borrowed_mac_is_a_mismatch_not_a_verification(land_env, monkeypatch, capsys,
                                                          kw, needle):
@@ -2083,3 +2086,60 @@ def test_a_python3_that_is_not_python_is_refused_not_run(tmp_path, stub_docker_e
         capture_output=True, text=True, timeout=180, env=env)
     assert r.returncode != 0, f"a fake python3 ran the recipe:\n{r.stdout}\n{r.stderr}"
     assert "no real Python interpreter" in r.stderr
+
+
+
+# --- round 2 of the #3574 review, P2-a: the MAC binds the WHOLE row -----------
+#
+# The binding accepted any payload carrying the row's SCOPE (or its sha256),
+# so everything outside the scope -- header prose, the kind, the branch -- was
+# unsigned. Each probe below verified as `ok_unpinned` on 7918e1d7a.
+
+AT = LAND_NOW - timedelta(hours=1)
+AT_TS = AT.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _probe_sign(env, monkeypatch, summary):
+    monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-probe-key")
+    cs = env.mod._load_chit_security()
+    d = cs.sign_cgp({"agent_id": SIGNER_AGENT_ID, "timestamp": AT.isoformat(),
+                     "summary": summary})
+    logs = env.repo / "pmoves" / "docs" / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / "graphiti_signed_probe.json").write_text(json.dumps(d))
+    return d["sig"]["hmac"]
+
+
+@pytest.mark.parametrize("probe", ["A2-header-prose", "A3-dot-scope", "A4-mac-in-scope",
+                                   "A5-unbound-branch"])
+def test_a_mac_over_part_of_the_row_does_not_bind_it(land_env, monkeypatch, capsys, probe):
+    env = land_env
+    if probe == "A2-header-prose":
+        v = _probe_sign(env, monkeypatch, "Do NOT merge PR 9999 until review")
+        row = (f"- `{AT_TS}` NOTE `{SIGNER_ROW_OWNER}` APPROVES MERGE OF PR 9999 "
+               f"hmac `{v}` · scope: merge PR 9999").encode()
+    elif probe == "A3-dot-scope":
+        v = _probe_sign(env, monkeypatch, "anything at all.")
+        row = (f"- `{AT_TS}` NOTE `{SIGNER_ROW_OWNER}` I SIGN OFF ON EVERYTHING "
+               f"hmac `{v}` · scope: .").encode()
+    elif probe == "A4-mac-in-scope":
+        v = _probe_sign(env, monkeypatch, "Do NOT merge PR 9999 until review")
+        row = _row(env, "NOTE", owner=SIGNER_ROW_OWNER, scope=f"merge PR 9999 hmac `{v}`",
+                   at=AT)
+    else:
+        v = _probe_sign(env, monkeypatch,
+                        hashlib.sha256(b"working the lane hmac ``").hexdigest())
+        row = _row(env, "CLAIM", owner=SIGNER_ROW_OWNER, branch="feat/any-lane-i-like",
+                   scope=f"working the lane hmac `{v}`", at=AT)
+    _peer(env, row)
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert "CHIT signature fails" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_a_mac_over_the_whole_stripped_row_verbatim_binds(land_env, monkeypatch):
+    env = land_env
+    row_without_mac = _signed_row(env, "").decode()
+    v = _probe_sign(env, monkeypatch, row_without_mac)
+    _peer(env, _signed_row(env, v))
+    assert _land(env) == 0
