@@ -2368,3 +2368,34 @@ def test_args_repo_on_sync_must_be_the_make_checkout(land_env, monkeypatch, caps
     monkeypatch.setattr(sys, "argv", ["register_append.py", "sync"])
     assert env.mod.main() == env.mod.EXIT_UNMEASURED
     assert "--repo" in capsys.readouterr().err
+
+
+# P2-d full rule (round 4 addition, reviewer's isolated measurement):
+#   1. vocabulary first; 2. registry `signature:` only when the vocabulary
+#   returns None; 3. REFUSE when the signature's identity is a DIFFERENT
+#   registry key's vocabulary identity; 4. refuse as ambiguous when several
+#   unresolved keys share the signature.
+
+def test_plain_crush_and_crush_glm52_both_bind_a_crush_glm52_row(land_env, monkeypatch):
+    """BOTH bind to identity `crush`. Acceptable ONLY because the identity
+    vocabulary itself maps the row owner `CRUSH-GLM52` -- and the hyphenated
+    spelling of the key `crush_glm52` -- to `crush`: the vocabulary already
+    says these are one signer. Rule 3 would refuse crush_glm52 otherwise,
+    since `crush` is also the registry key `crush`'s identity."""
+    env = land_env
+    assert _fold_case(env, monkeypatch, "crush", "CRUSH-GLM52 (Knuckles)") == 0
+    env.reg.write_bytes(LAND_BASE.encode("utf-8"))
+    assert _fold_case(env, monkeypatch, "crush_glm52", "CRUSH-GLM52 (Knuckles)") == 0
+
+
+def test_rule3_a_signature_naming_another_keys_identity_is_refused(land_env, monkeypatch,
+                                                                    capsys):
+    """An unresolved key whose registry signature folds to ANOTHER registry
+    key's identity must not inherit that key's rows. A synthetic key signing as
+    `kilocode` (the identity of kilocode_glm) is the shape; it LANDED on a
+    kilocode_glm row at c06788e46."""
+    env = land_env
+    env.mod._registry_signature("")                      # load the table
+    monkeypatch.setitem(env.mod._REGISTRY_SIGNATURES, "rogue_key", "kilocode")
+    assert _fold_case(env, monkeypatch, "rogue_key", "kilocode_glm") == env.mod.EXIT_REFUSED
+    assert "belongs to a different registry key" in capsys.readouterr().out

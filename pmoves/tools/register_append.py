@@ -1990,6 +1990,7 @@ def _parse_iso(value):
 
 AGENT_REGISTRY = REPO_ROOT / "pmoves" / "config" / "agent_registry.yaml"
 _REGISTRY_SIGNATURES = None
+_REGISTRY_KEYS = None
 
 
 def _registry_signature(agent_id: str):
@@ -1999,13 +2000,15 @@ def _registry_signature(agent_id: str):
     the registry cannot be read -- and then the caller uses the identity
     vocabulary exactly as before. Read once per process.
     """
-    global _REGISTRY_SIGNATURES
+    global _REGISTRY_SIGNATURES, _REGISTRY_KEYS
     if _REGISTRY_SIGNATURES is None:
         _REGISTRY_SIGNATURES = {}
+        _REGISTRY_KEYS = []
         try:
             import yaml  # noqa: PLC0415 -- declared in the PEP 723 block
             data = yaml.safe_load(AGENT_REGISTRY.read_text(encoding="utf-8")) or {}
             for key, entry in (data.get("agents") or {}).items():
+                _REGISTRY_KEYS.append(str(key))
                 sig = entry.get("signature") if isinstance(entry, dict) else None
                 if isinstance(sig, str) and sig.strip():
                     _REGISTRY_SIGNATURES[str(key)] = sig.strip()
@@ -2014,6 +2017,12 @@ def _registry_signature(agent_id: str):
                   f"({type(exc).__name__}); MAC signers fold through the "
                   "identity vocabulary only.", file=sys.stderr)
     return _REGISTRY_SIGNATURES.get(agent_id)
+
+
+def _registry_keys() -> list:
+    """Every agent_registry.yaml agent key, with or without a `signature:`."""
+    _registry_signature("")          # loads the table on first use
+    return sorted(set(_REGISTRY_KEYS or []) | set(_REGISTRY_SIGNATURES or {}))
 
 
 def _registry_keys_signing(signature: str) -> list:
@@ -2054,6 +2063,23 @@ def _mac_binding_problem(doc: dict, value: str, row: dict, lineage, vocab) -> st
                             f"({', '.join(sorted(unknown))}); which of them signed is "
                             "ambiguous, so the MAC binds no row")
                 signer = lineage.canonical_identity(signature, vocab)
+                # RULE 3 (round 4): the signature's identity may not be ANOTHER
+                # registry key's own vocabulary identity -- that would hand an
+                # unresolved key the other key's rows (a key signing as
+                # `kilocode` inheriting kilocode_glm's). The one exemption is
+                # when the vocabulary already names THIS key's own spelling as
+                # that identity: `CRUSH-GLM52` folds to `crush`, so crush_glm52
+                # and the `crush` key are one signer by the vocabulary's own word.
+                if signer is not None:
+                    others = [k for k in _registry_keys()
+                              if k != agent and lineage.canonical_identity(k, vocab) == signer]
+                    own_spelling = lineage.canonical_identity(
+                        agent.replace("_", "-").upper(), vocab)
+                    if others and own_spelling != signer:
+                        return (f"the payload's agent_id `{agent}` is known only by its "
+                                f"registry signature `{signature}`, whose identity "
+                                f"`{signer}` belongs to a different registry key "
+                                f"({', '.join(sorted(others))}); the MAC binds no row")
     owner = lineage.canonical_identity(row["owner"], vocab) if lineage else None
     if signer is None:
         via = (f" (registry signature `{signature}`)" if signature is not None else "")
