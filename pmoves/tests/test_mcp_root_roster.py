@@ -176,16 +176,41 @@ def test_connect_and_roster_compose_in_either_order(project, tmp_path, docker_mo
     assert set(_expected()) <= set(order_a)
 
 
-def test_connect_keeps_the_pre_toolkit_connect_backup(project):
-    root, env = project
-    original = {"mcpServers": {"hand-added": {"type": "http", "url": "http://127.0.0.1:1/mcp"}}}
-    (root / ".mcp.json").write_text(json.dumps(original), encoding="utf-8")
+def _newest_backup(root: Path) -> Path:
+    # Name-agnostic on purpose (any pre-toolkit-connect backup counts), so the
+    # assertion is about RECOVERABILITY, not about the file-name scheme.
+    baks = sorted(root.glob(".mcp.json.pre-toolkit-connect*.bak"),
+                  key=lambda p: (p.stat().st_mtime_ns, p.name))
+    assert baks, "no timestamped backup was taken"
+    return baks[-1]
+
+
+def test_connect_takes_a_fresh_backup_every_run_and_hand_entries_are_recoverable(project):
+    """Review P3: docker's connect may CLOBBER the file. A hand entry added after
+    the first connect must be recoverable from the newest backup, which means a
+    fresh backup per run -- the old once-only backup held only the first state."""
+    import time
+    root, env = project  # STUB_DOCKER_MODE=clobber
+    first = {"type": "http", "url": "http://127.0.0.1:1/mcp"}
+    (root / ".mcp.json").write_text(json.dumps({"mcpServers": {"hand-1": first}}), encoding="utf-8")
+    (root / ".mcp.json").chmod(0o600)
     _run(CONNECT, env)
-    backup = root / ".mcp.json.pre-toolkit-connect.bak"
-    assert json.loads(backup.read_text(encoding="utf-8")) == original
-    # Re-running connect never overwrites the first backup.
+    assert "hand-1" not in _servers(root)          # the clobber really happened
+    assert json.loads(_newest_backup(root).read_text(encoding="utf-8"))["mcpServers"]["hand-1"] == first
+
+    # A second hand entry, added after the first connect, then a second connect.
+    doc = json.loads((root / ".mcp.json").read_text(encoding="utf-8"))
+    second = {"type": "http", "url": "http://127.0.0.1:2/mcp"}
+    doc["mcpServers"]["hand-2"] = second
+    (root / ".mcp.json").write_text(json.dumps(doc), encoding="utf-8")
+    time.sleep(1.1)  # distinct timestamp; the name also carries the pid
     _run(CONNECT, env)
-    assert json.loads(backup.read_text(encoding="utf-8")) == original
+    assert "hand-2" not in _servers(root)
+    newest = _newest_backup(root)
+    assert json.loads(newest.read_text(encoding="utf-8"))["mcpServers"].get("hand-2") == second, (
+        "the hand entry added after the first connect is in no backup")
+    assert len(list(root.glob(".mcp.json.pre-toolkit-connect*.bak"))) == 2
+    assert stat.S_IMODE(newest.stat().st_mode) == 0o600
 
 
 def test_root_roster_is_gitignored():

@@ -92,14 +92,22 @@ fi
 
 # 3. Pre-connect backup (per § 4 of MCP_TOOLKIT.md)
 cd "$PROJECT_ROOT"
-if [ -f .claude/mcp.json ] && [ ! -f .claude/mcp.json.pre-toolkit-connect.bak ]; then
-  cp .claude/mcp.json .claude/mcp.json.pre-toolkit-connect.bak
-  echo "[mcp-toolkit-connect] Backed up .claude/mcp.json → .claude/mcp.json.pre-toolkit-connect.bak"
-fi
-if [ -f .mcp.json ] && [ ! -f .mcp.json.pre-toolkit-connect.bak ]; then
-  cp .mcp.json .mcp.json.pre-toolkit-connect.bak
-  echo "[mcp-toolkit-connect] Backed up .mcp.json → .mcp.json.pre-toolkit-connect.bak"
-fi
+# A FRESH, timestamped backup on EVERY run (review of #3577, P3). The old
+# once-only `.pre-toolkit-connect.bak` held the state before the FIRST connect
+# forever, so a hand entry added since then and clobbered by a later connect
+# was unrecoverable. The newest backup is always the state just before this
+# run. `cp -p` keeps the source's mode (the root .mcp.json is 600; a roster can
+# hold expanded values), under umask 077. Nothing prunes these; list with
+# `ls -t .mcp.json.pre-toolkit-connect.*.bak`.
+_bak_ts="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+for _roster in .claude/mcp.json .mcp.json; do
+  if [ -f "$_roster" ]; then
+    _bak="${_roster}.pre-toolkit-connect.${_bak_ts}.bak"
+    ( umask 077 && cp -p "$_roster" "$_bak" )
+    echo "[mcp-toolkit-connect] Backed up $_roster → $_bak"
+  fi
+done
+unset _bak_ts _roster _bak
 
 # 4. Connect
 echo "[mcp-toolkit-connect] Connecting claude-code to profile '$PROFILE'..."
