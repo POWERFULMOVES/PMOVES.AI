@@ -138,3 +138,48 @@ def test_inbox_ignores_node_identity_overrides_like_origin_main(clean_identity_e
     clean_identity_env.setattr(socket, "gethostname", lambda: "POWERFULMOVES")
     clean_identity_env.setenv("PMOVES_NODE_ID", "definitely-not-a-node")
     assert nats_agent_inbox.resolve_agent_id() == ("5090-claude", "whoami")
+
+
+# --- review r2 P1: probe exactly as the reviewer did -----------------------
+# A subprocess per case: faked hostname, EVERY identity env unset (or one set),
+# the BoTZ gateway on a closed port, and no monkeypatching of
+# _canonical_identity -- the whole chain runs as it does in production.
+# Expected values are origin/main's, measured with this same probe against a
+# throwaway origin/main worktree (2026-12-10).
+_PROBE = r"""
+import json, socket, sys
+socket.gethostname = lambda: sys.argv[1]
+sys.path.insert(0, sys.argv[2])
+import nats_agent_inbox
+print(json.dumps(list(nats_agent_inbox.resolve_agent_id())))
+"""
+_ALL_IDENTITY_ENV = ("PMOVES_AGENT_ID", "PMOVES_REGISTER_IDENTITY", "PMOVES_NODE_ID",
+                     "PMOVES_NODE_IDENTITY", "PMOVES_CIPHER_AGENT_ID", "PMOVES_HARNESS")
+
+
+def _probe(hostname, **env_set):
+    import os
+    import subprocess
+    import sys as _sys
+    from pathlib import Path
+    tools = Path(nats_agent_inbox.__file__).resolve().parent
+    env = {k: v for k, v in os.environ.items() if k not in _ALL_IDENTITY_ENV}
+    env.update(BOTZ_GATEWAY_URL="http://127.0.0.1:9", **env_set)
+    proc = subprocess.run([_sys.executable, "-c", _PROBE, hostname, str(tools)],
+                          capture_output=True, text=True, env=env, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    return tuple(json.loads(proc.stdout.strip().splitlines()[-1]))
+
+
+@pytest.mark.parametrize("hostname,env_set,expected", [
+    ("POWERFULMOVES", {}, ("5090-claude", "whoami")),
+    ("some-laptop", {}, ("4090-claude", "whoami")),
+    ("pmoves-b850", {}, ("pmoves-b850-agent", "hostname")),
+    ("PMOVES-4090", {}, ("4090-claude", "whoami")),
+    ("POWERFULMOVES", {"PMOVES_AGENT_ID": "explicit-id"}, ("explicit-id", "PMOVES_AGENT_ID")),
+    ("pmoves-b850", {"PMOVES_REGISTER_IDENTITY": "B850-CLAUDE"}, ("B850-CLAUDE", "PMOVES_REGISTER_IDENTITY")),
+    ("pmoves-b850", {"PMOVES_NODE_ID": "pmoves-b850"}, ("pmoves-b850-agent", "hostname")),
+    ("POWERFULMOVES", {"PMOVES_NODE_IDENTITY": "claude_b850"}, ("5090-claude", "whoami")),
+])
+def test_inbox_resolution_equals_origin_main(hostname, env_set, expected):
+    assert _probe(hostname, **env_set) == expected
