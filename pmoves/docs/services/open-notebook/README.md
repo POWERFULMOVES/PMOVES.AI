@@ -99,6 +99,14 @@ Claude Code sessions get it through the `notebook-mcp` entry in `.claude/mcp.jso
 auth of its own: it forwards a caller's bearer if one is sent, and otherwise uses its own
 `OPEN_NOTEBOOK_API_TOKEN`. Keep it on loopback.
 
+If `save_note` / `search_notes` return `HTTP 401 {"detail":"Invalid password"}`, the token
+pair has drifted. The fork's `api/auth.py` validates the bearer against
+`OPEN_NOTEBOOK_PASSWORD` only. notebook-mcp, the `pmoves_notes` plugin and the other
+consumers send `OPEN_NOTEBOOK_API_TOKEN`. `Invalid password` (not
+`Missing authorization header`) means a non-empty bearer was sent and did not match, so both
+names are set and hold different values. Measured on knuckles 2026-12-10. Fix this by
+realigning the pair through the secrets pipeline, not by editing consumers one at a time.
+
 ## Make targets
 - `make up-open-notebook`
 - `make down-open-notebook`
