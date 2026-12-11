@@ -2666,14 +2666,29 @@ def _dispatch(argv: list[str] | None = None) -> int:
                              "(or set REGISTER_BATON_FROM)")
     parser.add_argument("--dry-run", action="store_true",
                         help="render and check the row, write nothing")
+    env_args = []
     if argv is None:
         try:
-            argv = sys.argv[1:] + args_from_env()
+            env_args = args_from_env()
         except ArgsRefused as exc:
             print(f"register-append: NOT MEASURED - {exc}. Nothing was read or "
                   "written.", file=sys.stderr)
             return EXIT_UNMEASURED
+        argv = sys.argv[1:] + env_args
     args = parser.parse_args(argv)
+
+    # `ARGS=--repo=...` THROUGH MAKE may not move a land (review of #3574 round
+    # 2, P3). The command line says `make -C pmoves`; a --repo carried in ARGS
+    # would write ANOTHER checkout's register without the command naming it,
+    # so it must resolve to this tool's own checkout -- the one -C named. A
+    # --repo typed on this tool's own command line is visible and unchanged.
+    if args.kind == "land" and any(t.split("=", 1)[0] == "--repo" for t in env_args):
+        if not args.repo or Path(args.repo).resolve() != REPO_ROOT.resolve():
+            print("register-land: NOT MEASURED - ARGS carries --repo naming a "
+                  "checkout other than the one `make -C` ran in; a land writes "
+                  "the register of the checkout the command names. Nothing was "
+                  "read or written.", file=sys.stderr)
+            return EXIT_UNMEASURED
 
     if args.kind == "sync":
         repo = Path(args.repo).resolve() if args.repo else REPO_ROOT

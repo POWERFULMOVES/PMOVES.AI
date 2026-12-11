@@ -2172,3 +2172,18 @@ def test_the_new_labels_do_not_misread_live_register_prose(land_env):
                   if any(not mod._MAC_TOKEN_RE.fullmatch(t)
                          for t in mod._SIG_SHAPED_RE.findall(l))]
     assert shaped_bad == [], shaped_bad[:5]
+
+
+# P3 (review round 2): `ARGS=--repo=...` through make pointed a land at ANOTHER
+# checkout's register while the command line named `-C pmoves` -- so neither
+# the hook nor a reader saw which register would be written. Refused unless it
+# resolves to the checkout this tool runs from (the one `-C` named).
+def test_args_repo_on_land_must_be_the_make_checkout(land_env, monkeypatch, capsys):
+    env = land_env
+    _peer(env, _fixture_rows()[0])
+    monkeypatch.setenv("REGISTER_ARGS", f"--repo={env.repo} --ref=upstream")
+    monkeypatch.setattr(sys, "argv", ["register_append.py", "land", "--owner", LANDER,
+                                      "--from", str(env.src)])
+    assert env.mod.main() == env.mod.EXIT_UNMEASURED
+    assert "--repo" in capsys.readouterr().err
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")

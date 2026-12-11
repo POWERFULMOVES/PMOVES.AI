@@ -268,7 +268,10 @@ def test_extra_make_targets_on_a_register_line_are_refused(cmd):
     f"make -C pmoves register-note OWNER=x SCOPE=s 'ARGS=--dry-run `id` {REG}'",
     f"make -C pmoves register-note OWNER=x 'SCOPE=$(shell id)' ARGS={REG}",
     f"make -C pmoves register-note OWNER=x SCOPE=s 'ARGS=--dry-run $(shell id) {REG}'",
-], ids=["args-backtick", "make-shell-in-scope", "make-shell-in-args"])
+    f"make -C pmoves register-note OWNER=x SCOPE=s 'BRANCH=$(shell id)' ARGS={REG}",
+    f"make -C pmoves register-note OWNER=x SCOPE=s 'ARGS=$(shell id)' FROM={REG}",
+], ids=["args-backtick", "make-shell-in-scope", "make-shell-in-args", "make-shell-in-branch",
+        "make-shell-as-args"])
 def test_args_and_values_cannot_carry_shell_or_make_expansion(cmd):
     verdict, why = _verdict_in_repo(cmd)
     assert verdict == BLOCK, f"{cmd!r} was allowed:\n{why[:400]}"
