@@ -47,6 +47,18 @@ import urllib.request
 from datetime import datetime, timezone
 
 
+# Same bound as the minter's insert. cipher_token_provision calls this IN
+# PROCESS during a rollback; an unbounded urlopen there hung the rollback with a
+# rejected bearer still bound (Codex P2 on #3576).
+REVOKE_TIMEOUT_S = 15
+
+
+def _unreachable(e: BaseException) -> str:
+    """One line, no URL: the request URL carries token_uuid in its filter."""
+    reason = getattr(e, "reason", None) or e
+    return f"{type(e).__name__}: {reason}"
+
+
 def _request(url: str, key: str, method: str, body: bytes | None = None) -> str:
     headers = {
         "apikey": key,
@@ -58,7 +70,9 @@ def _request(url: str, key: str, method: str, body: bytes | None = None) -> str:
         headers["Content-Type"] = "application/json"
         headers["Prefer"] = "return=representation"
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(req) as resp:
+    # The read is inside this call, so a timeout on the RESPONSE surfaces here
+    # too and is caught by the callers' OSError arm, not just the connect.
+    with urllib.request.urlopen(req, timeout=REVOKE_TIMEOUT_S) as resp:
         return resp.read().decode("utf-8")
 
 
@@ -97,8 +111,12 @@ def main() -> int:
     except urllib.error.HTTPError as e:
         print(f"error: Supabase returned {e.code} listing active tokens", file=sys.stderr)
         return 1
-    except (urllib.error.URLError, json.JSONDecodeError) as e:
-        print(f"error: could not list active tokens: {e}", file=sys.stderr)
+    except json.JSONDecodeError:
+        print("error: could not list active tokens: the response was not JSON", file=sys.stderr)
+        return 1
+    except (urllib.error.URLError, OSError) as e:  # incl. TimeoutError on connect OR read
+        print(f"error: could not list active tokens ({_unreachable(e)}); nothing was revoked",
+              file=sys.stderr)
         return 1
 
     n = len(active) if isinstance(active, list) else 0
@@ -126,8 +144,11 @@ def main() -> int:
         # the offending value here would be a token_uuid.
         print(f"error: Supabase returned {e.code} revoking tokens for {args.agent!r}", file=sys.stderr)
         return 1
-    except urllib.error.URLError as e:
-        print(f"error: could not reach Supabase: {e}", file=sys.stderr)
+    except (urllib.error.URLError, OSError) as e:  # incl. TimeoutError on connect OR read
+        # A timeout on the READ may mean the PATCH was applied; say "unknown".
+        print(f"error: could not reach Supabase revoking tokens for {args.agent!r} "
+              f"({_unreachable(e)}); whether the row was revoked is unknown -- re-run "
+              "with DRY_RUN=1 to count live rows", file=sys.stderr)
         return 1
 
     try:
