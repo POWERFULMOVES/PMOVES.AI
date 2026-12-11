@@ -781,11 +781,11 @@ def stub_docker_env(tmp_path_factory):
     return _docker_guard().build_stub_env(tmp_path_factory.mktemp("stub-docker"), stub_make=False)
 REGISTER_TARGETS = ("register-claim", "register-release", "register-amend",
                     "register-docs", "register-note", "register-land",
-                    "register-pickup")
-# Everything a caller supplies as CONTENT. Not ARGS, which carries flags the
-# caller wrote themselves and is expanded deliberately.
+                    "register-pickup", "register-sync", "register-status")
+# Everything a caller supplies. ARGS included since review of #3574 (P1-c): it
+# was "expanded deliberately" as flags, and `ARGS='--dry-run ; cmd'` ran cmd.
 FIELD_VARS = ("OWNER", "BRANCH", "SCOPE", "TTL", "CO_OWNER", "ANCHOR", "TEXT_FILE",
-              "FROM", "ROWS", "BATON_FROM")
+              "FROM", "ROWS", "BATON_FROM", "ARGS")
 
 
 def _register_recipe_lines():
@@ -1596,3 +1596,49 @@ def test_a_landed_valid_baton_lands(land_env):
     env.src.write_bytes(base + rel + b"\n")
     assert _land(env) == 0
     assert rel + b"\n" in env.reg.read_bytes()
+
+
+# P1-c, the Makefile half (review of #3574): the hook only sees commands that
+# NAME the register, so the recipe itself must not run what a caller splices
+# in. Both shapes below executed the marker command on a6cc70f6f. `--dry-run`
+# throughout: a NOTE dry run renders and returns before reading the register.
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+@pytest.mark.parametrize("target", ["register-note", "register-status"])
+def test_args_is_data_not_shell_in_the_recipe(tmp_path, stub_docker_env, target):
+    marker = tmp_path / "EXECUTED"
+    subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), target, "OWNER=PROBE-NODE", "SCOPE=s",
+         f"ARGS=--dry-run ; touch {marker}"],
+        capture_output=True, text=True, timeout=180, env=stub_docker_env)
+    assert not marker.exists(), f"{target}: ARGS reached the shell as a command"
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_register_python_cannot_be_overridden_from_the_command_line(tmp_path, stub_docker_env):
+    marker = tmp_path / "EXECUTED"
+    r = subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), "register-note", "OWNER=PROBE-NODE",
+         "SCOPE=a probe fact", "ARGS=--dry-run", f"REGISTER_PYTHON=touch {marker} ;"],
+        capture_output=True, text=True, timeout=180, env=stub_docker_env)
+    assert not marker.exists(), "REGISTER_PYTHON= replaced the interpreter"
+    assert r.returncode == 0 and "NOTE `PROBE-NODE`" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_args_flags_still_reach_the_tool(tmp_path, stub_docker_env):
+    scope = tmp_path / "scope.txt"
+    scope.write_text("a fact from a file.\n")
+    r = subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), "register-note", "OWNER=PROBE-NODE",
+         f"ARGS=--scope-file={scope} --dry-run"],
+        capture_output=True, text=True, timeout=180, env=stub_docker_env)
+    assert r.returncode == 0 and "a fact from a file." in r.stdout, r.stdout + r.stderr
+
+
+def test_register_args_refuses_an_unknown_token(mod, monkeypatch, capsys):
+    monkeypatch.setenv("REGISTER_ARGS", "--dry-run --definitely-not-a-flag")
+    monkeypatch.setattr(sys, "argv", ["register_append.py", "note", "--owner", "X",
+                                      "--scope", "s"])
+    assert mod.main() == mod.EXIT_UNMEASURED
+    assert "--definitely-not-a-flag" in capsys.readouterr().err

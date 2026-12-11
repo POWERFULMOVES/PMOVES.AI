@@ -416,7 +416,10 @@ docs-quickstart: ## Open the quick start guide
 # `register_append.py` needs both: PyYAML for the identity vocabulary above,
 # pydantic for the RegisterProse model that is the DECLARED prose contract.
 # A probe that checks one of two dependencies reports on the half it looked at.
-REGISTER_PYTHON = $(shell if $(PYTHON) -c 'import yaml, pydantic' >/dev/null 2>&1; then \
+# OVERRIDE, so a command-line `REGISTER_PYTHON=...` cannot replace the
+# interpreter a register recipe runs (review of #3574, P1-c: measured, the
+# override ran an arbitrary command under the register-note target name).
+override REGISTER_PYTHON = $(shell if $(PYTHON) -c 'import yaml, pydantic' >/dev/null 2>&1; then \
 	echo '$(PYTHON)'; \
 	elif command -v uv >/dev/null 2>&1; then echo 'uv run --script'; \
 	else echo '$(PYTHON)'; fi)
@@ -443,12 +446,20 @@ PYTHON_YAML = $(shell if $(PYTHON) -c 'import yaml' >/dev/null 2>&1; then \
 
 REGISTER_OWNER_VALUE := $(if $(OWNER),$(OWNER),$(REGISTER_OWNER))
 
+# ARGS IS DATA, NOT SHELL (review of #3574, P1-c). It used to be spliced into
+# every register recipe as `tools/register_append.py claim $(ARGS)`, so
+# `ARGS='--dry-run ; <anything>'` ran <anything> under a sanctioned target
+# name. It now travels by ENVIRONMENT, like every field, and `$(value ARGS)`
+# hands the tool the caller's text unexpanded: make never evaluates a `$(...)`
+# inside it. The tools shlex-split it and accept only their own flags.
+register-claim register-release register-note register-amend register-docs register-sync register-land register-pickup register-status: export REGISTER_ARGS = $(value ARGS)
+
 .PHONY: register-claim
 register-claim: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
 register-claim: export REGISTER_BRANCH = $(BRANCH)
 register-claim: export REGISTER_TTL = $(if $(TTL),$(TTL),72h)
 register-claim: export REGISTER_SCOPE = $(SCOPE)
-register-claim: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(ARGS))
+register-claim: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(value ARGS))
 register-claim: export REGISTER_CO_OWNERS = $(CO_OWNER)
 register-claim: ## Open a lane in the claim register (OWNER= BRANCH= SCOPE= [TTL=72h] [CO_OWNER=])
 	@if [ -z "$$REGISTER_BRANCH" ] || { [ -z "$$REGISTER_SCOPE" ] && [ -z "$$REGISTER_SCOPE_VIA_FILE" ]; }; then \
@@ -458,13 +469,13 @@ register-claim: ## Open a lane in the claim register (OWNER= BRANCH= SCOPE= [TTL
 		echo "  long prose: write it to a file and pass ARGS='--scope-file=path' so it never joins a command string."; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py claim $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py claim
 
 .PHONY: register-release
 register-release: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
 register-release: export REGISTER_BRANCH = $(BRANCH)
 register-release: export REGISTER_SCOPE = $(SCOPE)
-register-release: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(ARGS))
+register-release: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(value ARGS))
 register-release: export REGISTER_CO_OWNERS = $(CO_OWNER)
 # THE BATON. Lanes are shared, not locked (AGNOTE4482.md:1709-1713): a RELEASE
 # closes the named lane for every PARTICIPANT -- the signer's own rows, rows
@@ -490,7 +501,7 @@ register-release: ## Close a lane in the claim register (OWNER= BRANCH= SCOPE= [
 		echo "       BRANCH= is required. To close EVERY lane you hold, say so: ARGS=--all-lanes"; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py release $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py release
 
 .PHONY: register-note
 # THE FACT ROAD. Without it the only non-CLAIM kind this tool accepted was
@@ -505,7 +516,7 @@ register-note: export REGISTER_SCOPE = $(SCOPE)
 # This guard tested REGISTER_SCOPE alone, so `ARGS='--scope-file=x'` -- the
 # road every refusal recommends for long prose -- printed usage and exited 2
 # before the tool that reads the file ever ran.
-register-note: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(ARGS))
+register-note: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(value ARGS))
 register-note: export REGISTER_CO_OWNERS = $(CO_OWNER)
 register-note: ## Record a fact in the register WITHOUT opening or closing a lane (OWNER= SCOPE= [BRANCH=]; ARGS=--scope-file=path for long prose)
 	@if [ -z "$$REGISTER_SCOPE" ] && [ -z "$$REGISTER_SCOPE_VIA_FILE" ]; then \
@@ -513,7 +524,7 @@ register-note: ## Record a fact in the register WITHOUT opening or closing a lan
 		echo "  long prose: ARGS='--scope-file=path' so it never joins a command string."; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py note $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py note
 
 .PHONY: register-amend
 # THE AMEND ROAD. #2858's co-owner workflow needs the INCUMBENT to add
@@ -531,7 +542,7 @@ register-amend: ## Add co-owners to YOUR OWN open claim row (OWNER= BRANCH= CO_O
 		echo "usage: make register-amend OWNER='B850-CLAUDE (Knuckles)' BRANCH=fix/x CO_OWNER='4090-CLAUDE:filed the blocker'"; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py amend $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py amend
 
 .PHONY: register-docs
 register-docs: export REGISTER_ANCHOR = $(ANCHOR)
@@ -541,7 +552,7 @@ register-docs: ## Insert prose into the register without touching ledger rows (A
 		echo "usage: make register-docs ANCHOR='## Some unique heading' TEXT_FILE=section.md"; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py docs $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py docs
 
 .PHONY: register-sync
 # THE RECOVERY ROAD. A checkout whose register carries uncommitted appended rows
@@ -574,7 +585,7 @@ register-sync: export REGISTER_SYNC_REPO =
 register-sync: export REGISTER_SYNC_REAPPLY = $(REAPPLY)
 register-sync: export REGISTER_SYNC_REF = $(REF)
 register-sync: ## Drop uncommitted register rows main already has, keep the rest ([APPLY=1] [HOLD=1] [REAPPLY=sidecar] [REF=origin/main]) -- 0 done / 3 refused
-	@$(REGISTER_PYTHON) tools/register_append.py sync $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py sync
 
 .PHONY: register-land
 # THE PEER ROAD. Harnesses on one node share lanes (THREE_BODY_DOCTRINE.md) and
@@ -602,7 +613,7 @@ register-land: ## Land a PEER's rows byte-exact + your companion NOTE (OWNER=<la
 		echo "  OWNER is the LANDER: the rows keep their own authors; the companion NOTE says who carried them."; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py land $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py land
 
 .PHONY: register-pickup
 # THE BATON PICKUP, as ONE transaction. A baton RELEASE followed by a separate
@@ -616,7 +627,7 @@ register-pickup: export REGISTER_BRANCH = $(BRANCH)
 register-pickup: export REGISTER_BATON_FROM = $(BATON_FROM)
 register-pickup: export REGISTER_TTL = $(if $(TTL),$(TTL),72h)
 register-pickup: export REGISTER_SCOPE = $(SCOPE)
-register-pickup: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(ARGS))
+register-pickup: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(value ARGS))
 register-pickup: export REGISTER_CO_OWNERS = $(CO_OWNER)
 register-pickup: ## Pick up a PEER's lane: baton RELEASE + your CLAIM under one lock (OWNER= BRANCH= BATON_FROM=<holder> SCOPE=|ARGS=--scope-file=path [TTL=72h])
 	@if [ -z "$$REGISTER_BRANCH" ] || [ -z "$$REGISTER_BATON_FROM" ] || { [ -z "$$REGISTER_SCOPE" ] && [ -z "$$REGISTER_SCOPE_VIA_FILE" ]; }; then \
@@ -624,7 +635,7 @@ register-pickup: ## Pick up a PEER's lane: baton RELEASE + your CLAIM under one 
 		echo "  single-quote SCOPE (an absorbed expansion cannot be corrected later); ARGS='--scope-file=path' for long prose."; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py pickup $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py pickup
 
 .PHONY: register-status
 # THE SANCTIONED READ PATH. #2879 closed the shell write-hole correctly and left
@@ -642,7 +653,7 @@ register-pickup: ## Pick up a PEER's lane: baton RELEASE + your CLAIM under one 
 register-status: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
 register-status: export REGISTER_BRANCH = $(BRANCH)
 register-status: ## Read open lanes / whether a lane is free ([BRANCH=] [OWNER=]) -- 0 clean / 1 findings / 3 could not measure
-	@$(REGISTER_PYTHON) tools/register_status.py $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_status.py
 
 .PHONY: register-postdate-check
 register-postdate-check: ## Assert rows added on this branch are not postdated (0 clean / 1 findings / 3 could not measure)

@@ -63,6 +63,7 @@ import importlib.util
 import json
 import re
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -2261,6 +2262,54 @@ def _print_lane_delta(before: dict, after: dict) -> None:
                   file=sys.stderr)
 
 
+class ArgsRefused(ValueError):
+    """REGISTER_ARGS carried a token this tool does not take from ARGS."""
+
+
+# FLAGS ONLY, FROM ARGS (review of #3574, P1-c). The make targets hand ARGS to
+# the tool as REGISTER_ARGS -- data, never a recipe word -- and this is the
+# whole set of things it may say. A token outside it refuses rather than being
+# guessed at: `;`, a positional, an unknown flag.
+_ENV_ARG_FLAGS = frozenset({"--dry-run", "--i-have-coordinated",
+                            "--literal-assignments", "--all-lanes", "--apply",
+                            "--hold"})
+_ENV_ARG_VALUES = frozenset({"--scope-file", "--repo", "--ref", "--rows",
+                             "--reapply"})
+
+
+def args_from_env(name: str = "REGISTER_ARGS", flags=_ENV_ARG_FLAGS,
+                  values=_ENV_ARG_VALUES) -> list[str]:
+    """The allow-listed argv carried in `name`, shlex-split; ArgsRefused otherwise."""
+    raw = os.environ.get(name, "")
+    if not raw.strip():
+        return []
+    try:
+        toks = shlex.split(raw)
+    except ValueError as exc:
+        raise ArgsRefused(f"ARGS does not parse as arguments ({exc})") from None
+    out, i = [], 0
+    while i < len(toks):
+        tok = toks[i]
+        key = tok.split("=", 1)[0]
+        if key in values:
+            if "=" in tok:
+                out.append(tok)
+            elif i + 1 < len(toks):
+                out += [tok, toks[i + 1]]
+                i += 1
+            else:
+                raise ArgsRefused(f"ARGS flag {tok} needs a value")
+        elif tok in flags:
+            out.append(tok)
+        else:
+            raise ArgsRefused(
+                f"ARGS token {tok!r} is not a flag this tool takes from ARGS "
+                f"(allowed: {', '.join(sorted(flags | values))}). ARGS is passed "
+                "as data, never as shell, so it carries flags and nothing else")
+        i += 1
+    return out
+
+
 def _dispatch(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.splitlines()[0],
@@ -2392,6 +2441,13 @@ def _dispatch(argv: list[str] | None = None) -> int:
                              "(or set REGISTER_BATON_FROM)")
     parser.add_argument("--dry-run", action="store_true",
                         help="render and check the row, write nothing")
+    if argv is None:
+        try:
+            argv = sys.argv[1:] + args_from_env()
+        except ArgsRefused as exc:
+            print(f"register-append: NOT MEASURED - {exc}. Nothing was read or "
+                  "written.", file=sys.stderr)
+            return EXIT_UNMEASURED
     args = parser.parse_args(argv)
 
     if args.kind == "sync":

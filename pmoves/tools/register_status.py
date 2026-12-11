@@ -566,6 +566,30 @@ def main(argv=None) -> int:
                         help="read a different register file (for tests)")
     parser.add_argument("--now", default=None,
                         help="evaluate expiry against this ISO instant (tests)")
+    if argv is None:
+        # ARGS arrives as DATA in REGISTER_ARGS (the make target no longer
+        # splices it into the recipe), so only these flags are taken from it.
+        import shlex
+        try:
+            extra = shlex.split(os.environ.get("REGISTER_ARGS", ""))
+        except ValueError as exc:
+            print(f"register-status: NOT MEASURED - ARGS does not parse ({exc}).",
+                  file=sys.stderr)
+            return 3
+        bad, i = [], 0
+        while i < len(extra):
+            key = extra[i].split("=", 1)[0]
+            if key in ("--branch", "--owner") and "=" not in extra[i]:
+                i += 1                      # its value is the next token
+            elif key not in ("--json", "--branch", "--owner"):
+                bad.append(extra[i])
+            i += 1
+        if bad:
+            print(f"register-status: NOT MEASURED - ARGS token {bad[0]!r} is not a "
+                  "flag this tool takes from ARGS (--json, --branch=, --owner=).",
+                  file=sys.stderr)
+            return 3
+        argv = sys.argv[1:] + extra
     args = parser.parse_args(argv)
 
     register = Path(args.register) if args.register else REGISTER

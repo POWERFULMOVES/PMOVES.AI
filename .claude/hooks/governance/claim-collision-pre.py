@@ -1399,7 +1399,7 @@ def _runs_sanctioned_tool(tail, cwd) -> bool:
     return False
 
 
-def _make_verdict(rest, cwd):
+def _make_verdict(rest, cwd, prefix=()):
     """`make` is allowed only when it runs THIS repository's register targets.
 
     The target name alone was the test, which had the same defect the tool
@@ -1438,6 +1438,78 @@ def _make_verdict(rest, cwd):
             "`make -C " + directory + "` is not this repository's `pmoves` "
             "directory, so the `register-*` target it runs is not the "
             "validated one."
+        )
+    return _make_line_verdict(rest, prefix)
+
+
+# THE WHOLE LINE, NOT THE TARGET NAME (review of #3574, P1-c). Three measured
+# shapes ran something other than the register road under a sanctioned name:
+# a recipe-variable override (`REGISTER_PYTHON=`, `PYTHON=`, `SHELL=`, `-e`,
+# `MAKEFLAGS=`, `X:=`), extra targets beside the register one, and `$(...)` or
+# shell syntax in a value -- make expands `$` in command-line values, and ARGS
+# used to be spliced into the recipe raw. So a register line may carry exactly
+# one register-* target, the field variables the register targets read, `-C`
+# and the quiet flags, and nothing else. Fail-closed: anything unlisted refuses.
+_MAKE_FIELD_VARS = frozenset({
+    "OWNER", "REGISTER_OWNER", "BRANCH", "SCOPE", "TTL", "CO_OWNER", "ANCHOR",
+    "TEXT_FILE", "BATON_FROM", "FROM", "ROWS", "APPLY", "HOLD", "REAPPLY", "REF",
+    "ARGS", "EXPECT_SHA", "ALLOW_UNVERIFIED",
+})
+_MAKE_QUIET_FLAGS = frozenset({"-s", "--silent", "--quiet", "--no-print-directory"})
+_SHELL_SYNTAX_RE = re.compile(r"[;&|<>`$()\n\\]")
+
+
+def _make_line_verdict(rest, prefix=()):
+    if prefix:
+        return False, (
+            "an environment assignment or wrapper before `make` ("
+            + " ".join(prefix)[:80] + ") reaches the recipe as a make variable "
+            "-- `REGISTER_PYTHON=...`, `MAKEFLAGS=...` -- so the register-* "
+            "target name stops being evidence of what runs. Pass fields as "
+            "`make` arguments after the target."
+        )
+    targets = []
+    j = 0
+    while j < len(rest):
+        tok = rest[j]
+        if tok in _MAKE_DIR_FLAGS:
+            j += 2
+            continue
+        if tok.startswith("--directory=") or tok in _MAKE_QUIET_FLAGS:
+            j += 1
+            continue
+        if tok.startswith("-"):
+            return False, (
+                "`make " + tok + "` changes how make reads its variables or "
+                "rules, so the register-* recipe that runs is not the one in "
+                "the Makefile. Only `-C` and the quiet flags are recognised."
+            )
+        m = ASSIGNMENT_RE.match(tok)
+        if m:
+            name, value = m.group(1), m.group(2)
+            if name not in _MAKE_FIELD_VARS:
+                return False, (
+                    "`" + name + "=` overrides a make variable the register "
+                    "recipe does not take as a field -- an interpreter, a "
+                    "shell, a flag set -- so the target name no longer says "
+                    "what runs. Fields: " + ", ".join(sorted(_MAKE_FIELD_VARS)) + "."
+                )
+            if "$" in value or (name == "ARGS" and _SHELL_SYNTAX_RE.search(value)):
+                return False, (
+                    "`" + name + "=` carries `$` or shell syntax. make expands "
+                    "`$(...)` in a command-line value before any tool sees it, "
+                    "and ARGS carries flags only. Put prose in a file and pass "
+                    "ARGS='--scope-file=path'."
+                )
+            j += 1
+            continue
+        targets.append(tok)
+        j += 1
+    if len(targets) != 1 or not _SANCTIONED_MAKE_TARGET_RE.match(targets[0]):
+        return False, (
+            "a register line runs exactly one register-* target; this one names "
+            + ", ".join("`" + t + "`" for t in targets) + ". Run any other "
+            "target as its own command."
         )
     return True, ""
 
@@ -1994,7 +2066,9 @@ def _segment_verdict(segment, assignments, cwd):
     rest = tokens[i + 1:]
 
     if cmd == "make":
-        return _make_verdict(rest, cwd)
+        # The PREFIX too: `REGISTER_PYTHON=x make ...` and `env X=y make ...`
+        # reach the recipe as make variables, and `_strip_prefixes` drops them.
+        return _make_verdict(rest, cwd, prefix=tokens[:i])
     if cmd == "git":
         return _git_verdict(rest)
     if cmd in _ALWAYS_DESTRUCTIVE:

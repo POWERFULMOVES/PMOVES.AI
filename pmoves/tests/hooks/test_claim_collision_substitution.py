@@ -223,3 +223,62 @@ def test_register_land_did_not_relax_anything_else(cmd):
 def test_register_sync_did_not_relax_anything_else(cmd):
     verdict, why = _verdict_in_repo(cmd)
     assert verdict == BLOCK, f"{cmd!r} was allowed:\n{why[:400]}"
+
+
+# --- review of #3574, P1-c: a register-* target NAME is not the whole command ---
+#
+# The allowance was "a register-* target in this repo's pmoves Makefile". Three
+# measured shapes ran something else under that name, for EVERY register
+# target, not only land/pickup:
+#   1. a recipe-variable override: `REGISTER_PYTHON=<anything>` (or PYTHON=,
+#      SHELL=, `-e`, MAKEFLAGS=, a `:=` form) replaces the interpreter the
+#      recipe runs;
+#   2. extra targets on the line run recipes that are not register roads;
+#   3. ARGS was spliced into the recipe as raw shell, and make itself expands
+#      `$(...)` in any command-line value.
+# Each must now BLOCK. FAILING-BEFORE: all of these were ALLOW on a6cc70f6f.
+
+@pytest.mark.parametrize("cmd", [
+    f"make -C pmoves register-status REGISTER_PYTHON=/bin/sh ARGS={REG}",
+    f"make -C pmoves register-claim PYTHON=/bin/sh OWNER=x BRANCH=b SCOPE=s ARGS={REG}",
+    f"make -C pmoves register-status SHELL=/bin/sh ARGS={REG}",
+    f"make -C pmoves register-status REGISTER_PYTHON:=/bin/sh ARGS={REG}",
+    f"REGISTER_PYTHON=/bin/sh make -C pmoves register-status ARGS={REG}",
+    f"MAKEFLAGS=REGISTER_PYTHON=/bin/sh make -C pmoves register-status ARGS={REG}",
+    f"env REGISTER_PYTHON=/bin/sh make -C pmoves register-status ARGS={REG}",
+    f"make -e -C pmoves register-status ARGS={REG}",
+    f"make --eval=X=1 -C pmoves register-status ARGS={REG}",
+], ids=["REGISTER_PYTHON", "PYTHON", "SHELL", "colon-equals", "env-prefix",
+        "MAKEFLAGS", "env-wrapper", "make-e", "make-eval"])
+def test_a_recipe_variable_override_is_refused(cmd):
+    verdict, why = _verdict_in_repo(cmd)
+    assert verdict == BLOCK, f"{cmd!r} was allowed:\n{why[:400]}"
+
+
+@pytest.mark.parametrize("cmd", [
+    f"make -C pmoves register-status clean ARGS={REG}",
+    f"make -C pmoves register-status register-claim ARGS={REG}",
+])
+def test_extra_make_targets_on_a_register_line_are_refused(cmd):
+    verdict, why = _verdict_in_repo(cmd)
+    assert verdict == BLOCK, f"{cmd!r} was allowed:\n{why[:400]}"
+
+
+@pytest.mark.parametrize("cmd", [
+    f"make -C pmoves register-note OWNER=x SCOPE=s 'ARGS=--dry-run `id` {REG}'",
+    f"make -C pmoves register-note OWNER=x 'SCOPE=$(shell id)' ARGS={REG}",
+    f"make -C pmoves register-note OWNER=x SCOPE=s 'ARGS=--dry-run $(shell id) {REG}'",
+], ids=["args-backtick", "make-shell-in-scope", "make-shell-in-args"])
+def test_args_and_values_cannot_carry_shell_or_make_expansion(cmd):
+    verdict, why = _verdict_in_repo(cmd)
+    assert verdict == BLOCK, f"{cmd!r} was allowed:\n{why[:400]}"
+
+
+def test_the_ordinary_register_lines_still_pass():
+    for cmd in (f"make -C pmoves register-status ARGS={REG}",
+                f"make -s -C pmoves register-note OWNER='B850-CLAUDE (Knuckles)' "
+                f"SCOPE='a fact' ARGS='--scope-file=/tmp/x.txt --dry-run' BRANCH={REG}",
+                f"make -C pmoves register-land OWNER=B850 FROM=/peer/{REG} APPLY=1 "
+                f"EXPECT_SHA=abc ALLOW_UNVERIFIED=1"):
+        verdict, why = _verdict_in_repo(cmd)
+        assert verdict == ALLOW, f"{cmd!r}:\n{why[:400]}"
