@@ -66,35 +66,57 @@ SUMMARY="Auto-signed trail write: $BASENAME"
 # $CLAUDE_ENV_FILE cannot fix that: it reaches the model's Bash commands, not
 # hooks (TAC_HARNESS_OVERLAY_MAP.md § Claude Code native seams). Unresolved is
 # signed as `unresolved` -- stated, never a guessed name.
-SIGN_AGENT="${AGENT_ID:-}"
-if [ -z "$SIGN_AGENT" ] && [ -f "$SCRIPT_DIR/identity/hook_identity.py" ]; then
-    if command -v uv >/dev/null 2>&1; then
-        SIGN_AGENT="$(uv run --quiet "$SCRIPT_DIR/identity/hook_identity.py" field cipher_agent_id 2>/dev/null)" || SIGN_AGENT=""
-    else
-        SIGN_AGENT="$($PYTHON_CMD "$SCRIPT_DIR/identity/hook_identity.py" field cipher_agent_id 2>/dev/null)" || SIGN_AGENT=""
-    fi
-fi
-if [ -z "$SIGN_AGENT" ]; then
-    echo "[sign-trail] identity unresolved (AGENT_ID unset, resolver gave no card); signing as 'unresolved'" >&2
-    SIGN_AGENT="unresolved"
-fi
-# A subagent acts FOR the identity that spawned it: same card, role in the summary.
-ROLE="$(echo "$INPUT" | $PYTHON_CMD -c "
+#
+# BUDGET. The PostToolUse timeout for this hook is 10s (.claude/settings.json).
+# Resolve gets 3s and signing 6s, so both fit; a resolver timeout is disclosed
+# and signs `unresolved` rather than eating the signing budget.
+TIMEOUT_CMD="$(command -v timeout 2>/dev/null || echo "")"
+RESOLVE_BUDGET=3
+# The raw agent_type from the hook input. It is NOT used as-is: it goes to the
+# resolver, which validates it as an agent type name and hands back `role`.
+RAW_ROLE="$(echo "$INPUT" | $PYTHON_CMD -c "
 import sys, json
 try:
     v = json.load(sys.stdin).get('agent_type', '')
     print(v if isinstance(v, str) else '')
 except Exception:
     print('')
-" 2>/dev/null)" || ROLE=""
+" 2>/dev/null)" || RAW_ROLE=""
+SIGN_AGENT="${AGENT_ID:-}"
+ROLE=""
+if [ -f "$SCRIPT_DIR/identity/hook_identity.py" ]; then
+    if command -v uv >/dev/null 2>&1; then
+        _HELPER=(uv run --quiet "$SCRIPT_DIR/identity/hook_identity.py")
+    else
+        _HELPER=("$PYTHON_CMD" "$SCRIPT_DIR/identity/hook_identity.py")
+    fi
+    [ -n "$TIMEOUT_CMD" ] && _HELPER=("$TIMEOUT_CMD" "$RESOLVE_BUDGET" "${_HELPER[@]}")
+    # stderr is NOT discarded: the helper names why identity is unresolved
+    # (including its own 2.5s resolver timeout), and that must be visible.
+    _RESOLVED="$(PMOVES_HOOK_IDENTITY_TIMEOUT=2.5 "${_HELPER[@]}" field cipher_agent_id,role "--role=$RAW_ROLE")"
+    _rc=$?
+    if [ "$_rc" -eq 124 ]; then
+        echo "[sign-trail] identity resolver exceeded its ${RESOLVE_BUDGET}s budget; treating identity as unresolved" >&2
+        _RESOLVED=""
+    fi
+    _CARD="${_RESOLVED%%$'\t'*}"
+    case "$_RESOLVED" in *$'\t'*) ROLE="${_RESOLVED#*$'\t'}" ;; esac
+    [ -n "$SIGN_AGENT" ] || SIGN_AGENT="$_CARD"
+    unset _HELPER _RESOLVED _rc _CARD
+fi
+if [ -z "$SIGN_AGENT" ]; then
+    echo "[sign-trail] identity unresolved (AGENT_ID unset, resolver gave no card); signing as 'unresolved'" >&2
+    SIGN_AGENT="unresolved"
+fi
+# A subagent acts FOR the identity that spawned it: same card, and the
+# VALIDATED role (never the raw agent_type) in the summary.
 if [ -n "$ROLE" ]; then
     SUMMARY="$SUMMARY (role: $ROLE)"
 fi
 
-# Sign the trail entry (best-effort, 8s timeout)
-TIMEOUT_CMD="$(command -v timeout 2>/dev/null || echo "")"
+# Sign the trail entry (best-effort, 6s timeout; see BUDGET above)
 if [ -n "$TIMEOUT_CMD" ]; then
-    SIGNED_JSON="$($TIMEOUT_CMD 8 $PYTHON_CMD "$SIGN_TOOL" \
+    SIGNED_JSON="$($TIMEOUT_CMD 6 $PYTHON_CMD "$SIGN_TOOL" \
         --agent-id "$SIGN_AGENT" \
         --summary "$SUMMARY" \
         --phase "${PHASE:-Phase H}" \

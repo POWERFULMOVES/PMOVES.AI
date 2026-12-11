@@ -50,7 +50,15 @@ RESOLVER = REPO_ROOT / "pmoves" / "tools" / "node_identity.py"
 # pmoves.node_identity.v1 object for `--format json`).
 RESOLVER_ENV = "PMOVES_HOOK_IDENTITY_RESOLVER"
 HARNESS = "claude-code"
-TIMEOUT_S = 8
+def _timeout() -> float:
+    """Resolver budget. A caller inside a tight hook timeout lowers it."""
+    try:
+        return max(0.5, float(os.environ.get("PMOVES_HOOK_IDENTITY_TIMEOUT", "8")))
+    except ValueError:
+        return 8.0
+
+
+TIMEOUT_S = _timeout()
 
 # Values written to $CLAUDE_ENV_FILE are kept to the character set Claude Code
 # copies into PowerShell commands as-is (unquoted letters, digits, _@%+=:,./-).
@@ -81,6 +89,8 @@ def resolve(role: Optional[str] = None) -> Dict[str, Any]:
         proc = subprocess.run(
             cmd, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=str(REPO_ROOT),
         )
+    except subprocess.TimeoutExpired:
+        return _unresolved(f"identity resolver timed out after {TIMEOUT_S:g}s", role)
     except (OSError, subprocess.SubprocessError) as exc:
         return _unresolved(f"identity resolver did not run ({type(exc).__name__})", role)
     if proc.returncode != 0:
@@ -191,7 +201,11 @@ def env_exports(rec: Dict[str, Any], environ: Optional[Dict[str, str]] = None) -
     for key, value in wanted.items():
         if not value or environ.get(key):
             continue  # unresolved field, or explicit env wins
-        if not _PLAIN.match(str(value)):
+        # fullmatch, not match: `$` in re.match also accepts a trailing newline,
+        # which would write a second line into the env file.
+        if not _PLAIN.fullmatch(str(value)):
+            print(f"[hook-identity] {key} not exported: value outside the plain "
+                  "env-file character set (withheld, not printed)", file=sys.stderr)
             continue
         out[key] = str(value)
     return out
@@ -236,19 +250,22 @@ def main(argv: list[str]) -> int:
             _emit("SubagentStart", subagent_context(rec, agent_type))
             return 0
         if mode == "field" and len(argv) > 2:
+            # field <key>[,<key>...] [--role=<agent_type>]  -> values, tab-separated
+            keys = [k for k in argv[2].split(",") if k]
             role = None
-            if len(argv) > 4 and argv[3] == "--role":
-                role = argv[4]
+            for arg in argv[3:]:
+                if arg.startswith("--role="):
+                    role = arg[len("--role="):]
             rec = resolve(role)
             if not rec.get("ok"):
                 # An unresolved identity yields NO value, whatever the record
                 # carries: a card beside ok:false would be someone else's.
                 print(f"[hook-identity] {argv[2]}: identity unresolved ({_why(rec, 'identity')})",
                       file=sys.stderr)
-                print("")
+                print("\t".join("" for _ in keys))
                 return 0
-            value = rec.get(argv[2])
-            print(value if isinstance(value, str) else "")
+            values = [rec.get(k) for k in keys]
+            print("\t".join(v if isinstance(v, str) and "\t" not in v else "" for v in values))
             return 0
         print(f"[hook-identity] unknown mode {mode!r}", file=sys.stderr)
         return 0

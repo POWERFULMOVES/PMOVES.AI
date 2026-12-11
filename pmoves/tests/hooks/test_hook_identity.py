@@ -37,7 +37,8 @@ UNRESOLVED = dict(RESOLVED, ok=False, node=None, identity=None, identity_name=No
                   why={k: "fake: node unidentified" for k in RESOLVED["why"]})
 
 FAKE_RESOLVER = r'''
-import json, os, sys
+import json, os, sys, time
+time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
 rc = int(os.environ.get("FAKE_RC", "0"))
 if rc:
     sys.exit(rc)
@@ -139,6 +140,20 @@ def test_session_start_withholds_values_powershell_would_reject(fake, tmp_path):
     exported = _exports(envf)
     assert "PMOVES_REGISTER_IDENTITY" not in exported
     assert exported["PMOVES_AGENT_ID"] == "test-claude"
+
+
+@pytest.mark.parametrize("bad", ["TEST-CLAUDE\n", "TEST-CLAUDE\nexport EVIL=1"])
+def test_env_values_use_fullmatch_and_say_what_was_withheld(fake, tmp_path, bad):
+    """Review P3: `^...$` with re.match accepts a trailing newline."""
+    envf = tmp_path / "env"
+    envf.touch()
+    fake["CLAUDE_ENV_FILE"] = str(envf)
+    fake["FAKE_IDENTITY_JSON"] = json.dumps(dict(RESOLVED, identity_name=bad))
+    proc = _helper(fake, "session-start", stdin="{}")
+    text = envf.read_text(encoding="utf-8")
+    assert "PMOVES_REGISTER_IDENTITY" not in text and "EVIL" not in text
+    assert all(line.startswith("export ") for line in text.splitlines())
+    assert "PMOVES_REGISTER_IDENTITY not exported" in proc.stderr
 
 
 def test_session_start_survives_bad_stdin(fake):
@@ -263,6 +278,42 @@ def test_sign_trail_typo_identity_signs_unresolved_through_the_real_resolver(fak
     assert proc.returncode == 0
     argv = json.loads(Path(str(stub) + ".argv").read_text(encoding="utf-8"))
     assert argv[argv.index("--agent-id") + 1] == "unresolved"
+
+
+@pytest.mark.skipif(find_bash() is None, reason="bash required")
+def test_sign_trail_summary_uses_the_validated_role_not_raw_agent_type(fake, tmp_path):
+    root = _hook_tree(tmp_path, "post-tool-sign-trail.sh")
+    stub = root / "pmoves" / "tools" / "sign_trail.py"
+    stub.write_text(SIGN_STUB, encoding="utf-8")
+    fake["PMOVES_HOOK_IDENTITY_RESOLVER"] = str(REPO_ROOT / "pmoves" / "tools" / "node_identity.py")
+    fake["PMOVES_NODE_ID"] = "pmoves-b850"
+    stdin = json.dumps({"tool_input": {"file_path": "/x/AGENT_TRAIL.md"}, "agent_type": "x; bad role"})
+    proc = _run_hook(root, "post-tool-sign-trail.sh", fake, stdin)
+    assert proc.returncode == 0
+    argv = json.loads(Path(str(stub) + ".argv").read_text(encoding="utf-8"))
+    summary = argv[argv.index("--summary") + 1]
+    assert "bad role" not in summary and "role:" not in summary
+    assert argv[argv.index("--agent-id") + 1] == "b850-claude"
+
+
+@pytest.mark.skipif(find_bash() is None, reason="bash required")
+def test_sign_trail_resolver_budget_fits_the_hook_timeout(fake, tmp_path):
+    """Review P3: resolve (3s) + sign (6s) must fit the 10s PostToolUse timeout,
+    and a resolver timeout is disclosed, then signs `unresolved`."""
+    import time
+    root = _hook_tree(tmp_path, "post-tool-sign-trail.sh")
+    stub = root / "pmoves" / "tools" / "sign_trail.py"
+    stub.write_text(SIGN_STUB, encoding="utf-8")
+    fake["FAKE_SLEEP"] = "20"
+    t0 = time.monotonic()
+    proc = _run_hook(root, "post-tool-sign-trail.sh", fake,
+                     json.dumps({"tool_input": {"file_path": "/x/AGENT_TRAIL.md"}}))
+    elapsed = time.monotonic() - t0
+    assert proc.returncode == 0
+    assert elapsed < 4.5, f"resolve step took {elapsed:.1f}s; the hook has 10s for resolve + sign"
+    argv = json.loads(Path(str(stub) + ".argv").read_text(encoding="utf-8"))
+    assert argv[argv.index("--agent-id") + 1] == "unresolved"
+    assert "timed out" in proc.stderr or "budget" in proc.stderr
 
 
 @pytest.mark.skipif(find_bash() is None, reason="bash required")
