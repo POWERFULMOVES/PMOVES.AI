@@ -2187,3 +2187,14 @@ def test_args_repo_on_land_must_be_the_make_checkout(land_env, monkeypatch, caps
     assert env.mod.main() == env.mod.EXIT_UNMEASURED
     assert "--repo" in capsys.readouterr().err
     assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_a_row_added_to_the_source_after_the_dry_run_fails_expect_sha(land_env):
+    """Round-2 probe H, kept as a regression: the dry run's sha pins the rows."""
+    env = land_env
+    _peer(env, _row(env, "NOTE", scope="one."))
+    sha = _planned_sha(env)
+    _peer(env, _row(env, "NOTE", scope="one."),
+          _row(env, "NOTE", scope="sneaked in after the dry run."))
+    assert _land(env, expect_sha=sha) == env.mod.EXIT_UNMEASURED
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")

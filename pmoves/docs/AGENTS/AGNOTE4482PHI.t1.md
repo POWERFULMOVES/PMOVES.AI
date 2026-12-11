@@ -617,6 +617,35 @@ session's resolved identity (node_identity / `PMOVES_REGISTER_IDENTITY`) is a
 separate identity lane. `register_append.resolved_caller_identity()` is its
 single seam. Today it returns None, so no check runs.
 
+**Round 2 of the review of #3574 (2026-12-11).** These rules tighten the
+review block above:
+
+- **A MAC binds the WHOLE row.** The signed payload must carry the full row
+  text, with every MAC value removed, either verbatim or as its sha256. The
+  header prose, kind, owner and a CLAIM's branch are all covered. A payload
+  that carries only the scope does not bind.
+- **More MAC spellings are recognised:** `HMAC-SHA256 \`X\`` (as the live
+  register writes it), `signature \`X\`` and `mac: X`.
+- **One `-C` per register make line.** make chains each `-C` relative to the
+  one before it.
+- **A command holding a register make line may not also change the make
+  context.** Any other segment that does `cd`, `pushd`, `popd`, `export`,
+  `unset`, `alias`, `source`, `.`, `eval` or `exec` is refused. So is an
+  assignment-only segment, and any segment that sets `MAKEFILES`, `MAKEFLAGS`,
+  `PYTHON*`, `SHELL`, `PATH` or `REGISTER_*`. `timeout <N> make ...` is
+  allowed.
+- **Register goals pin their shell and interpreter.**
+  - `SHELL`/`.SHELLFLAGS` are overridden to `/bin/sh -c`; on Windows they stay
+    on Git bash `-lc`.
+  - The register tools no longer take their interpreter from `$(PYTHON)`.
+    They use the repo's bring-up venv, else `python3`/`python` from PATH, and
+    it must report `cpython`. If it doesn't, the recipe exits 3.
+  - `MAKEFILES` in the environment is an error.
+- **`$` in a register-line value is refused by the hook, and that refusal is
+  the guard.** make exports command-line variables and expands them, so
+  `BRANCH='$(shell ...)'` runs at make time.
+- **`ARGS=--repo=...` on a land must name the checkout `-C` ran in.**
+
 **Picking up a peer's lane: `register-pickup`** (added 2026-12-10).
 
     make -C pmoves register-pickup OWNER='<you>' BRANCH=fix/x BATON_FROM='<holder>' SCOPE='why you are carrying it'
