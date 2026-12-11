@@ -491,11 +491,15 @@ def test_the_double_quoted_backtick_really_runs_through_make(tmp_path, stub_dock
     quotes before make starts. Measured against a scratch Makefile, never the
     repo's register targets."""
     import shutil as _sh
+    from pmoves.tools.bash_resolver import find_bash  # never System32's WSL stub
     if _sh.which("make") is None:
         pytest.skip("make not installed")
+    bash = find_bash()
+    if bash is None:
+        pytest.skip("no usable bash (System32's WSL stub does not count)")
     marker = tmp_path / "EXECUTED"
     mk = tmp_path / "Makefile"
     mk.write_text("probe:\n\t@true\n", encoding="utf-8")
-    subprocess.run(["bash", "-c", f'make -C {tmp_path} probe BRANCH="`touch {marker}`"'],
+    subprocess.run([bash, "-c", f'make -C {tmp_path} probe BRANCH="`touch {marker}`"'],
                    capture_output=True, timeout=60, env=stub_docker_path)
     assert marker.exists(), "bash stopped substituting inside double quotes?"
