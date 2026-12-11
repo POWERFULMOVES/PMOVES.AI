@@ -22,6 +22,39 @@ unexport KEY
 # (KEY="${KEY:-...}"), is not a victim: line 46 resets KEY="" first, and no make
 # target invokes it. Sub-makes still get KEY via MAKEFLAGS, unexpanded.
 
+# THE REGISTER ROADS RUN ON A SHELL AND AN INTERPRETER THE CALLER CANNOT CHOOSE
+# (review of #3574 round 2, P1-e). Placed HERE, above every include and every
+# parse-time $(shell), because a command-line SHELL= is the shell those run
+# under. Applies only when a register-* target is the goal, so every other
+# target keeps the bash it relies on.
+#   * SHELL / .SHELLFLAGS pinned with `override`: a command-line SHELL=<prog>
+#     ran <prog> as the recipe shell (measured with a marker).
+#   * MAKEFILES set in the environment is refused: those files are read BEFORE
+#     this one and can add a prerequisite whose recipe runs ahead of the
+#     register recipe (measured). A parse-time $(shell) inside such a file runs
+#     before ANY Makefile line and cannot be stopped from here -- the collision
+#     hook refuses a register line beside `export MAKEFILES=`.
+REGISTER_TARGETS := register-claim register-release register-note register-amend \
+	register-docs register-sync register-land register-pickup register-status
+ifneq ($(filter $(REGISTER_TARGETS),$(MAKECMDGOALS)),)
+  ifneq ($(strip $(MAKEFILES)),)
+    $(error register targets refuse to run with MAKEFILES set in the environment (it is read before this Makefile and can change what the register recipe runs). Unset MAKEFILES and re-run)
+  endif
+  ifeq ($(OS),Windows_NT)
+    ifneq ("$(wildcard C:/PROGRA~1/Git/bin/bash.exe)","")
+      override SHELL := C:/PROGRA~1/Git/bin/bash.exe
+    else ifneq ("$(wildcard C:/PROGRA~1/Git/usr/bin/bash.exe)","")
+      override SHELL := C:/PROGRA~1/Git/usr/bin/bash.exe
+    else
+      override SHELL := bash
+    endif
+    override .SHELLFLAGS := -lc
+  else
+    override SHELL := /bin/sh
+    override .SHELLFLAGS := -c
+  endif
+endif
+
 # Many targets rely on bashisms (heredocs, arrays, $'...' quoting).
 # On Windows, force Git Bash to avoid cmd.exe fallback for bash-style recipes.
 ifeq ($(OS),Windows_NT)
@@ -417,13 +450,30 @@ docs-quickstart: ## Open the quick start guide
 # `register_append.py` needs both: PyYAML for the identity vocabulary above,
 # pydantic for the RegisterProse model that is the DECLARED prose contract.
 # A probe that checks one of two dependencies reports on the half it looked at.
+# REGISTER_PY_BASE: THE REGISTER INTERPRETER IS NOT DERIVED FROM $(PYTHON) (review round 2, P1-e). PYTHON honours the
+# environment and MAKEFLAGS by design, so `PYTHON=<prog> make register-note`
+# ran <prog> -- in the very probe that picks the interpreter, before the
+# recipe even started (measured with a marker). The register roads resolve
+# their OWN base: the repo's bring-up venv when present, else python3/python
+# from PATH. And it must be a real Python: a base that is not one makes the
+# recipe print why and exit 3 instead of running whatever the path holds.
+ifeq ($(OS),Windows_NT)
+override REGISTER_PY_BASE := python
+else
+override REGISTER_PY_BASE = $(shell c='$(CURDIR)/.venv-pmoves/bin/python'; \
+	[ -x "$$c" ] || c=$$(command -v python3 || command -v python); \
+	[ -n "$$c" ] && [ "$$("$$c" -c 'import sys; print(sys.implementation.name)' 2>/dev/null)" = cpython ] \
+	&& echo "$$c")
+endif
+
 # OVERRIDE, so a command-line `REGISTER_PYTHON=...` cannot replace the
 # interpreter a register recipe runs (review of #3574, P1-c: measured, the
 # override ran an arbitrary command under the register-note target name).
-override REGISTER_PYTHON = $(shell if $(PYTHON) -c 'import yaml, pydantic' >/dev/null 2>&1; then \
-	echo '$(PYTHON)'; \
+#
+override REGISTER_PYTHON = $(if $(REGISTER_PY_BASE),$(shell if '$(REGISTER_PY_BASE)' -c 'import yaml, pydantic' >/dev/null 2>&1; then \
+	echo '$(REGISTER_PY_BASE)'; \
 	elif command -v uv >/dev/null 2>&1; then echo 'uv run --script'; \
-	else echo '$(PYTHON)'; fi)
+	else echo '$(REGISTER_PY_BASE)'; fi),echo 'register: no real Python interpreter for the register tools (the venv python, python3 and python each failed the cpython check); refusing.' >&2; exit 3;)
 
 # THE PATTERN, stated once so it can be reused instead of re-derived.
 #
@@ -450,10 +500,16 @@ REGISTER_OWNER_VALUE := $(if $(OWNER),$(OWNER),$(REGISTER_OWNER))
 # ARGS IS DATA, NOT SHELL (review of #3574, P1-c). It used to be spliced into
 # every register recipe as `tools/register_append.py claim $(ARGS)`, so
 # `ARGS='--dry-run ; <anything>'` ran <anything> under a sanctioned target
-# name. It now travels by ENVIRONMENT, like every field, and `$(value ARGS)`
-# hands the tool the caller's text unexpanded: make never evaluates a `$(...)`
-# inside it. The tools shlex-split it and accept only their own flags.
-register-claim register-release register-note register-amend register-docs register-sync register-land register-pickup register-status: export REGISTER_ARGS = $(value ARGS)
+# name. It now travels by ENVIRONMENT, like every field, as `$(value ARGS)`,
+# and the tools shlex-split it and accept only their own flags. That closes
+# the RECIPE splice and nothing more. A command-line variable is EXPORTED by
+# default and make EXPANDS it while building each child environment (see the
+# `unexport KEY` note at the top), so `ARGS='$(shell ...)'` or
+# `BRANCH='$(shell ...)'` still runs at make time, before any tool sees it.
+# The guard for that is the collision hook, which refuses `$` in any value on
+# a register line; tests/hooks/test_claim_collision_substitution.py pins it and
+# test_register_append.py measures the hazard it guards.
+$(REGISTER_TARGETS): export REGISTER_ARGS = $(value ARGS)
 
 .PHONY: register-claim
 register-claim: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)

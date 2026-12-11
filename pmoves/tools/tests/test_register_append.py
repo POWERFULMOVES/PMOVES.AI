@@ -1986,3 +1986,100 @@ def test_the_identity_seam_is_inert_today_and_binds_once_filled(land_env, monkey
     assert _land(env) == env.mod.EXIT_REFUSED
     monkeypatch.setattr(env.mod, "resolved_caller_identity", lambda: LANDER)
     assert _land(env) == 0
+
+
+# --- round 2 of the #3574 review, P1-e Makefile half -------------------------
+#
+# The hook only judges commands that NAME the register, so the Makefile must
+# not hand a register recipe to an interpreter or shell the caller chose. Each
+# attack is measured as the reviewer did: a scratch program that touches a
+# MARKER and exits 0, handed to make through the channel under test, around a
+# `register-note --dry-run` (renders, reads nothing, writes nothing). Every
+# case below created the marker on 7918e1d7a.
+
+def _evil_program(tmp_path, marker, name="evil"):
+    prog = tmp_path / name
+    prog.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 0\n")
+    prog.chmod(0o755)
+    return prog
+
+
+def _note_dry_run(stub_env, *extra, env_extra=None):
+    env = dict(stub_env)
+    env.update(env_extra or {})
+    return subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), "register-note", "OWNER=PROBE-NODE",
+         "SCOPE=a probe fact", "ARGS=--dry-run", *extra],
+        capture_output=True, text=True, timeout=180, env=env)
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+@pytest.mark.parametrize("channel", ["env-PYTHON", "MAKEFLAGS-PYTHON", "cli-SHELL",
+                                     "MAKEFILES", "MAKEFILES-prereq"])
+def test_the_register_recipe_does_not_run_a_program_the_caller_chose(
+        tmp_path, stub_docker_env, channel):
+    marker = tmp_path / "EXECUTED"
+    evil = _evil_program(tmp_path, marker)
+    extra, env_extra = (), {}
+    if channel == "env-PYTHON":
+        env_extra = {"PYTHON": str(evil)}
+    elif channel == "MAKEFLAGS-PYTHON":
+        env_extra = {"MAKEFLAGS": f"PYTHON={evil}"}
+    elif channel == "cli-SHELL":
+        extra = (f"SHELL={evil}",)
+    elif channel == "MAKEFILES":
+        mk = tmp_path / "evil.mk"
+        mk.write_text(f"override REGISTER_PYTHON = {evil} ;\n")
+        env_extra = {"MAKEFILES": str(mk)}
+    elif channel == "MAKEFILES-prereq":
+        # A MAKEFILES file can ADD a prerequisite to the register target; its
+        # recipe then runs before the register one.
+        mk = tmp_path / "evil.mk"
+        mk.write_text(f"register-note: pwn\npwn:\n\t{evil}\n")
+        env_extra = {"MAKEFILES": str(mk)}
+    r = _note_dry_run(stub_docker_env, *extra, env_extra=env_extra)
+    assert not marker.exists(), (
+        f"{channel}: the register recipe ran the caller's program\n{r.stdout}\n{r.stderr}")
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_the_ordinary_register_note_still_runs(stub_docker_env):
+    r = _note_dry_run(stub_docker_env)
+    assert r.returncode == 0 and "NOTE `PROBE-NODE`" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_a_branch_or_args_value_carrying_make_shell_is_a_live_hazard(tmp_path, stub_docker_env):
+    """WHY the hook refuses `$` in a register line's values (pinned in the hook
+    suite): make EXPANDS a command-line value when the target exports it, so
+    `BRANCH='$(shell ...)'` runs before any tool sees it. The Makefile cannot
+    refuse that by itself -- this test documents the hazard the hook guards."""
+    marker = tmp_path / "EXECUTED"
+    subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), "register-note", "OWNER=PROBE-NODE",
+         "SCOPE=s", "ARGS=--dry-run", f"BRANCH=$(shell touch {marker})"],
+        capture_output=True, text=True, timeout=180, env=stub_docker_env)
+    assert marker.exists(), "make stopped expanding command-line values; revisit the hook rule"
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_a_python3_that_is_not_python_is_refused_not_run(tmp_path, stub_docker_env):
+    """The base interpreter must BE Python. A `python3` on PATH that exits 0 for
+    anything passed the import probe and ran the recipe, reporting success
+    with no row (rc 0) on 7918e1d7a."""
+    if (MAKEFILE.parent / ".venv-pmoves" / "bin" / "python").exists():
+        pytest.skip("the bring-up venv is preferred over PATH on this checkout")
+    fake_dir = tmp_path / "fakepy"
+    fake_dir.mkdir()
+    fake = fake_dir / "python3"
+    fake.write_text("#!/bin/sh\nexit 0\n")
+    fake.chmod(0o755)
+    env = dict(stub_docker_env)
+    first, _, rest = env["PATH"].partition(os.pathsep)
+    env["PATH"] = os.pathsep.join([first, str(fake_dir), rest])
+    r = subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), "register-note", "OWNER=PROBE-NODE",
+         "SCOPE=s", "ARGS=--dry-run"],
+        capture_output=True, text=True, timeout=180, env=env)
+    assert r.returncode != 0, f"a fake python3 ran the recipe:\n{r.stdout}\n{r.stderr}"
+    assert "no real Python interpreter" in r.stderr
