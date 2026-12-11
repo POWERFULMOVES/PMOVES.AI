@@ -610,3 +610,41 @@ cards:
     color: "#65A30D"     # lime-600
     voice: witness
     role: agent
+
+  # ---- LEDGE (b850-ledger) on B850/Knuckles (H half only, INACTIVE) ----
+  #
+  # The b850-ledger alter of b850-claude, registered as its own identity
+  # (identity_vocabulary.yaml `b850-ledger`, register form
+  # `B850-LEDGER (Knuckles)`; agent_registry.yaml `claude_b850_ledger`).
+  # Same posture as the B850 Village Rule body cards above: H half seeded,
+  # `active: false`, every ML key field null. KEYS ARE OPERATOR-ONLY -- the
+  # operator issues the key per pmoves/docs/operations/SIGNING_IDENTITY_CARDS.md
+  # and flips `active: true` in the same signed commit.
+  #
+  # While inactive, nothing about trail signing changes: agent_signatures.yaml
+  # still declares `b850-ledger` only as an ALTER of b850-claude (no top-level
+  # signature), so sign_trail.py resolves it to b850-claude and stamps
+  # b850-claude's card. Promoting the signature to top level belongs in the
+  # same operator commit that activates this card; doing it first would leave
+  # LEDGE trails with no active card at all.
+  #
+  # Card id ...057, not ...056: open PR #3352 (spark-crush) already holds ...056.
+- card_id: "00000000-0000-4000-8000-000000000057"
+  issued_at: "2026-12-11T00:00:00Z"
+  active: false
+  notes: |
+    H half only, INACTIVE. LEDGE -- b850-ledger, alt of b850-claude on
+    B850/Knuckles; owns room b850-ledger.room.evidence (stage rehearsal).
+    Glyph/colour/voice copied from its alter entry in agent_signatures.yaml.
+    Operator issues the key per pmoves/docs/operations/SIGNING_IDENTITY_CARDS.md.
+  ml:
+    primary_method: ssh
+    ssh_fingerprint:
+    ssh_allowed_signers_line:
+  h:
+    agent_id: "b850-ledger"
+    display_name: "LEDGE"
+    glyph: "⌬"          # ⌬ benzene ring -- same lineage as b850-claude
+    color: "#DC2626"     # AMD red, as the alter entry
+    voice: analytical
+    role: agent

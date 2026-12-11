@@ -166,6 +166,30 @@ identities:
       0 entries at declaration (2026-09-26). The peer steward session
       pmoves-ai-7d on Knuckles; register form `B850-CLAUDE-FUNNEL (Knuckles)`.
 
+  # LEDGE -- the b850-ledger ALTER of b850-claude, registered as its OWN
+  # identity (an alt, not folded into the parent). Same distinct-BASE shape as
+  # b850-claude-funnel above, for the same reason: `B850-CLAUDE (ledger)` would
+  # fold to b850-claude, so the collision gate would see one identity and a
+  # bare RELEASE by either session would close the other's lanes. The lineage
+  # edge back to b850-claude is the second `alter_lineage` row for this alter
+  # (append-only -- the 2026-09-05 declaration row is left as written).
+  # `claude_b850_ledger` is the agent_registry.yaml key, aliased per the
+  # registry-key doctrine at the head of this file (its signature `b850-ledger`
+  # is held by exactly one key).
+  - canonical: b850-ledger
+    aliases: ["B850-LEDGER", "LEDGE", "claude_b850_ledger"]
+    node: knuckles
+    register_form: "B850-LEDGER (Knuckles)"
+    note: >-
+      0 entries at declaration (2026-12-11). LEDGE, the evidence-room alt on
+      Knuckles (room `b850-ledger.room.evidence`, stage rehearsal -- unchanged
+      by this declaration). Declared so B850-CLAUDE can call it as a separate
+      peer (ACP) rather than wear it as a parenthetical. Signing card
+      00000000-0000-4000-8000-000000000057 is H-half only and INACTIVE: until
+      the operator issues its key, sign_trail.py still resolves `b850-ledger`
+      as an alter of b850-claude and signs with b850-claude's card. Lane
+      feat/ledge-identity-acp-2026-11-28 (B850-CLAUDE (Knuckles), PR #3572).
+
   - canonical: spark-claude
     # Declared at declaration-time (2026-09-28) because the lane-2979 register
     # closeout carried 10 stranded spark-claude rows onto main and the
@@ -640,6 +664,25 @@ alter_lineage:
       it. The room ships at stage `rehearsal`; activation is the operator's to
       grant, and the operator may rename both room and alter.
     confidence: declared-at-creation
+
+  # The same alter, one step further: alter -> own identity. A NEW row rather
+  # than an edit to the row above, so the 2026-09-05 record of how the alter
+  # began survives unchanged -- the same append-only rule `corrections` follows.
+  - identity: b850-claude
+    alter: b850-ledger
+    became: own-identity
+    origin: declared-2026-12-11
+    asserted_on: '2026-12-11'
+    note: >-
+      Registered as its own identity (`identities:` row `b850-ledger`, register
+      form `B850-LEDGER (Knuckles)`) so b850-claude can reach it as a separate
+      peer over ACP on Knuckles instead of wearing it. An ALT, not a successor:
+      b850-claude continues, so this is not a `successions` edge (that edge
+      means "A became B" and A stops). Like the 2026-09-05 row, DECLARED rather
+      than discovered: still zero register entries signed as b850-ledger, so
+      there is no path to reconstruct. Room, stage and activation are untouched;
+      the signing card is inactive until the operator issues its key.
+    confidence: declared-at-promotion
 
 # The HARNESS the identity was worn through. Surfaced by parsing: `SPARK-KIMI
 # (Crush, GLM via qwen3-coder)` x17 put a harness in the parenthetical, which

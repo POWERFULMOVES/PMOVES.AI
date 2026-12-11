@@ -15,6 +15,7 @@ teams:
     - kiloclaw         # hosted VPS ops claw (Fly Machine, loopback-only)
     - claude_4090
     - claude_b850
+    - claude_b850_ledger  # LEDGE: b850-ledger alt of claude_b850, own identity (B850-LEDGER)
     - crush_glm52
     - claude_5090       # Claude Code CLI identity on the 5090 (primary workhorse)
     - claude_z890       # Claude Code CLI identity on the Z890 (infra coordinator)
