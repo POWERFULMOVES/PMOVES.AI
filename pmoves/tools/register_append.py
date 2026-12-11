@@ -1683,15 +1683,56 @@ _SIG_SHAPED_RE = re.compile(_HMAC_LABEL + r"([A-Za-z0-9+/=_-]{16,})", re.IGNOREC
 _MAC_TOKEN_RE = re.compile(r"[A-Za-z0-9+/]{43}=")
 _CITED_JSON_RE = re.compile(r"(?<![A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.json)\b")
 SIGNED_TRAIL_GLOB = "pmoves/docs/logs/graphiti_signed*.json"
-# Names this road never opens, whoever cites them: env files, keys, secrets
-# manifests. Checked on FROM, ROWS and every CHIT payload candidate.
+# Names this road never opens, whoever cites them: env files, keys, SSH
+# identities, tokens, MCP rosters (they carry bearers), gh's hosts.yml, secrets
+# manifests. Checked on FROM, ROWS and every CHIT payload candidate. Widened in
+# review of #3574 (P2) after a private-key-shaped ROWS file was echoed back.
 _FORBIDDEN_NAME_RE = re.compile(
-    r"^(\.?env\b.*|.*\.env|.*\.(pem|key)|.*(secret|credential).*)$", re.I)
+    r"^(\.?env\b.*|.*\.env|.*\.(pem|key|p12|pfx|kdbx|ppk)|id_.*|.*mcp\.json"
+    r"|hosts\.ya?ml|\.netrc|\.pgpass|.*(secret|credential|token).*)$", re.I)
+_ROWS_MAX_BYTES = 1024 * 1024
 _PAYLOAD_MAX_BYTES = 5 * 1024 * 1024
 
 
 def _forbidden_read(path) -> bool:
     return bool(_FORBIDDEN_NAME_RE.match(Path(path).name))
+
+
+def _scratch_roots() -> list:
+    """Where a ROWS file may live besides the two checkouts: the temp area
+    (agent scratchpads and pytest live under it)."""
+    import tempfile
+    return [Path(tempfile.gettempdir())]
+
+
+def _read_rows_file(rows_file, roots) -> list:
+    """The exact lines of a ROWS file -- only a plain text file in an allowed area.
+
+    Review of #3574 (P2): ROWS was opened wherever it pointed and its lines
+    were echoed back as "absent", so it could print any readable file. Now:
+    never a secret-shaped name; inside a checkout or the scratch area; a
+    regular file under 1 MiB of UTF-8 with no NUL; and its lines are never
+    printed, only counted (see `land_rows`).
+    """
+    path = Path(rows_file)
+    if _forbidden_read(path):
+        raise SyncRefused(f"ROWS names `{path.name}`, which this road never reads")
+    real = os.path.realpath(path)
+    areas = [os.path.realpath(r) for r in list(roots) + _scratch_roots()]
+    if not any(real == a or real.startswith(a.rstrip(os.sep) + os.sep) for a in areas):
+        raise SyncRefused("ROWS is outside the scratch area and both checkouts; "
+                          "write the rows to a scratch file and pass that")
+    if not os.path.isfile(real) or os.path.getsize(real) > _ROWS_MAX_BYTES:
+        raise SyncRefused("ROWS must be a plain text file (a regular file under "
+                          f"{_ROWS_MAX_BYTES} bytes)")
+    data = Path(real).read_bytes()
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise SyncRefused("ROWS must be a plain text file (it is not UTF-8)") from None
+    if b"\x00" in data:
+        raise SyncRefused("ROWS must be a plain text file (it carries NUL bytes)")
+    return [_strip_eol(ln) for ln in _split_lines(data) if ln.strip()]
 
 
 def _git_toplevel(path: Path) -> Path | None:
@@ -2098,14 +2139,11 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
                           "to land from it")
     rows_filter = None
     if rows_file:
-        if _forbidden_read(rows_file):
-            raise SyncRefused(f"ROWS names `{Path(rows_file).name}`, which this "
-                              "road never reads")
+        areas = [r for r in (repo, _git_toplevel(src_reg.parent)) if r is not None]
         try:
-            rows_filter = [_strip_eol(ln) for ln in _split_lines(Path(rows_file).read_bytes())
-                           if ln.strip()]
+            rows_filter = _read_rows_file(rows_file, areas)
         except OSError as exc:
-            raise SyncRefused(f"ROWS file unreadable ({exc})") from exc
+            raise SyncRefused(f"ROWS file unreadable ({type(exc).__name__})") from None
         if not rows_filter:
             raise SyncRefused("the ROWS file holds no rows")
     try:
@@ -2147,13 +2185,18 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
             raise SyncRefused("the target register does not end in a newline; an "
                               "append would glue onto its last row")
 
-        problems = [(EXIT_REFUSED, f"named in ROWS but not a ledger row of the "
-                     f"source: {_show(r)!r}") for r in absent]
+        # NEVER ECHOED: a ROWS line the source lacks is reported by its line
+        # number in the ROWS file, not by its text (review P2).
+        absent_at = [str(rows_filter.index(r) + 1) for r in absent]
+        problems = ([(EXIT_REFUSED, f"{len(absent)} line(s) named in ROWS are not a "
+                      "ledger row of the source: ROWS line(s) "
+                      + ", ".join(absent_at))] if absent else [])
         ledger = _union_ledger(ref_blob, current)
         landed, owners, chit = [], [], []
         now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
-        for body in absent:
-            print(f"  ABSENT        {_show(body)}  (named in ROWS, not in the source)")
+        if absent:
+            print(f"  ABSENT        {len(absent)} ROWS line(s) not in the source: "
+                  f"ROWS line(s) {', '.join(absent_at)}")
         for body in skipped:
             print(f"  SKIP present  {_show(body)}")
         for body in todo:

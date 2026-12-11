@@ -1389,9 +1389,12 @@ def test_land_refuses_a_rows_line_absent_from_the_source(land_env, capsys):
     env = land_env
     r1 = _fixture_rows()[0]
     _peer(env, r1)
-    assert _land(env, rows=[r1[:-1] + b"!"]) == env.mod.EXIT_REFUSED
+    assert _land(env, rows=[r1, b"NOT-IN-SOURCE-" + b"Q" * 40]) == env.mod.EXIT_REFUSED
     cap = capsys.readouterr()
-    assert "ABSENT" in cap.out and "not a ledger row of the source" in cap.err
+    assert "not a ledger row of the source" in cap.err
+    # NEVER ECHOED (review P2): a count and ROWS line numbers, not the text.
+    assert "NOT-IN-SOURCE" not in cap.out + cap.err
+    assert "ROWS line(s) 2" in cap.out + cap.err
     assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
 
 
@@ -1706,3 +1709,49 @@ def test_the_collision_gate_reads_the_ref_too(land_env, capsys):
     assert _land(env) == env.mod.EXIT_REFUSED
     assert "already claimed by `4090-CLAUDE`" in capsys.readouterr().err
     assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+
+# P2 (review of #3574): ROWS is an input path, so it is held to what it may be.
+# The reviewer's probe: a private-key-shaped file passed as ROWS had its
+# content echoed back as "absent" rows.
+@pytest.mark.parametrize("name", ["id_ed25519", ".mcp.json", "hosts.yml",
+                                  "gh_token.txt", "aws_credentials"])
+def test_a_secret_named_rows_file_is_never_read(land_env, capsys, name):
+    env = land_env
+    _peer(env, _row(env, "NOTE", scope="x."))
+    secret = env.tmp / name
+    secret.write_text("-----BEGIN OPENSSH PRIVATE KEY-----\nFAKEFAKEFAKEb3BlbnNzaC1rZXk\n")
+    with pytest.raises(env.mod.SyncRefused, match="never reads"):
+        env.mod.land_rows(env.repo, env.src, LANDER, "upstream", False,
+                          rows_file=secret, now=LAND_NOW)
+    cap = capsys.readouterr()
+    assert "FAKEFAKEFAKE" not in cap.out + cap.err
+
+
+def test_a_rows_file_that_is_not_plain_text_is_refused(land_env):
+    env = land_env
+    _peer(env, _row(env, "NOTE", scope="x."))
+    binary = env.tmp / "rows.bin"
+    binary.write_bytes(b"- `2026` NOTE \x00\x01\x02\n")
+    with pytest.raises(env.mod.SyncRefused, match="plain text"):
+        env.mod.land_rows(env.repo, env.src, LANDER, "upstream", False,
+                          rows_file=binary, now=LAND_NOW)
+    with pytest.raises(env.mod.SyncRefused, match="plain text"):
+        env.mod.land_rows(env.repo, env.src, LANDER, "upstream", False,
+                          rows_file=env.tmp, now=LAND_NOW)
+
+
+def test_a_rows_file_outside_the_scratch_and_worktree_areas_is_refused(
+        land_env, monkeypatch, tmp_path_factory):
+    env = land_env
+    _peer(env, _row(env, "NOTE", scope="x."))
+    rows = env.tmp / "rows.txt"
+    rows.write_text("x\n")
+    # The scratch area moved elsewhere: tmp_path is now OUTSIDE every area.
+    elsewhere = tmp_path_factory.mktemp("other-scratch")
+    import tempfile
+    monkeypatch.setattr(tempfile, "tempdir", str(elsewhere))
+    with pytest.raises(env.mod.SyncRefused, match="outside"):
+        env.mod.land_rows(env.repo, env.src, LANDER, "upstream", False,
+                          rows_file=rows, now=LAND_NOW)
