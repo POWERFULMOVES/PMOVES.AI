@@ -1721,13 +1721,20 @@ _LAND_HEAD_RE = re.compile(
 # first two matched before, so a FAILING MAC written any other way read as
 # "unsigned" and landed. Prose (`hmac.compare_digest`, "the hmac field") does
 # not match: the label must be followed by a token.
-_HMAC_LABEL = r"\bhmac(?:_b64)?\b[\"'\s:=`]*"
+# Round 2 (P2-b) adds the spellings the LIVE register uses -- `HMAC-SHA256
+# \`X\`` after a kid -- and `signature \`X\``, `mac: X`. `agent_signature`
+# does not match (no word boundary before `signature`), and a label followed
+# by a short word ("mac and linux") is not signature-shaped.
+# At least ONE separator after the label: measured over this register's 1282
+# rows, `signature/claim/malformed` and `HMAC-SHA256 kid=chit-signing-v01` were
+# the only shapes the widened label misread, and neither is a MAC.
+_HMAC_LABEL = r"\b(?:hmac-sha256|hmac(?:_b64)?|signature|mac)\b[\"'\s:=`]+"
 _HMAC_VALUE_RE = re.compile(_HMAC_LABEL + r"([A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=])",
                             re.IGNORECASE)
 # Anything SHAPED like a signature value after the label. One that is not a
 # well-formed MAC is a refusal, never "unsigned" -- a signature this road
 # cannot read is not the absence of one.
-_SIG_SHAPED_RE = re.compile(_HMAC_LABEL + r"([A-Za-z0-9+/=_-]{16,})", re.IGNORECASE)
+_SIG_SHAPED_RE = re.compile(_HMAC_LABEL + r"([A-Za-z0-9+/_-]{16,}={0,2})", re.IGNORECASE)
 _MAC_TOKEN_RE = re.compile(r"[A-Za-z0-9+/]{43}=")
 _CITED_JSON_RE = re.compile(r"(?<![A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.json)\b")
 SIGNED_TRAIL_GLOB = "pmoves/docs/logs/graphiti_signed*.json"

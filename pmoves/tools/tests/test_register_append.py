@@ -2143,3 +2143,32 @@ def test_a_mac_over_the_whole_stripped_row_verbatim_binds(land_env, monkeypatch)
     v = _probe_sign(env, monkeypatch, row_without_mac)
     _peer(env, _signed_row(env, v))
     assert _land(env) == 0
+
+
+# P2-b (review round 2): the spellings the LIVE register uses -- `HMAC-SHA256
+# \`X\`` after a kid -- plus `signature \`X\`` and `mac: X`. A tampered MAC in
+# any of them read as "unsigned" and landed on 7918e1d7a.
+@pytest.mark.parametrize("spelling", [
+    "kid `chit-signing-v01`, HMAC-SHA256 `{mac}`", "signature `{mac}`", "mac: {mac}",
+], ids=["HMAC-SHA256", "signature", "mac"])
+def test_the_live_registers_mac_spellings_are_verified(land_env, monkeypatch, capsys, spelling):
+    env = land_env
+    value = _signed_payload(env, monkeypatch, tamper=True)
+    _peer(env, _signed_row(env, value, scope=f"signed: {spelling}."))
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert "CHIT signature fails" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_the_new_labels_do_not_misread_live_register_prose(land_env):
+    """Over every ledger row of THIS checkout's register: no row whose label
+    is followed by a real MAC fails to parse, and prose like
+    `agent_signature: ACK::...` or "mac and linux" is not signature-shaped."""
+    mod = land_env.mod
+    reg = Path(mod.REPO_ROOT) / REG_REL
+    rows = [l for l in reg.read_text(encoding="utf-8").split("\n") if l.startswith("- `")]
+    assert len(rows) > 500, f"read {len(rows)} rows; the corpus is not the register"
+    shaped_bad = [l[:80] for l in rows
+                  if any(not mod._MAC_TOKEN_RE.fullmatch(t)
+                         for t in mod._SIG_SHAPED_RE.findall(l))]
+    assert shaped_bad == [], shaped_bad[:5]
