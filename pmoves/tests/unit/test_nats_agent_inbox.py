@@ -50,10 +50,7 @@ import socket
 
 import pytest
 
-# The node-identity overrides too: since lane C the canonical step is
-# node_identity.py, which reads them before the hostname.
-_IDENTITY_ENV = ("PMOVES_AGENT_ID", "PMOVES_REGISTER_IDENTITY", "PMOVES_NODE_ID",
-                 "PMOVES_NODE_IDENTITY", "PMOVES_CIPHER_AGENT_ID", "PMOVES_HARNESS")
+_IDENTITY_ENV = ("PMOVES_AGENT_ID", "PMOVES_REGISTER_IDENTITY")
 
 
 @pytest.fixture
@@ -108,7 +105,7 @@ def test_canonical_identity_survives_a_broken_resolver(clean_identity_env):
 
 
 def test_canonical_identity_reuses_the_sitrep_resolver(clean_identity_env):
-    """The real resolver chain: agent_terminal_theme -> node_identity.py (vocabulary alias, no gateway call)."""
+    """The real agent_terminal_theme resolver, via its hostname map (no gateway call)."""
     clean_identity_env.setattr(socket, "gethostname", lambda: "PMOVES-4090")
     assert nats_agent_inbox._load_whoami() is not None
     assert nats_agent_inbox._canonical_identity() == "4090-claude"
@@ -118,3 +115,26 @@ def test_parser_default_is_lazy_and_not_codex():
     args = nats_agent_inbox.build_parser().parse_args([])
     assert args.agent_id is None
     assert "CODEX" not in (nats_agent_inbox.build_parser().format_help())
+
+
+# --- lane C (#3577 review): the inbox stays byte-equivalent to origin/main --
+# agent_terminal_theme's whoami moved onto node_identity.py, where the 5090's
+# hostname POWERFULMOVES is `kind: unresolved`. The inbox must NOT follow it
+# until the operator decides that vocabulary entry: on origin/main a
+# POWERFULMOVES host with no env listens as 5090-claude.
+
+@pytest.mark.parametrize("hostname,expected", [
+    ("POWERFULMOVES", "5090-claude"),
+    ("PMOVES-4090", "4090-claude"),
+    ("PMOVES-Z890", "z890-claude"),
+])
+def test_inbox_identity_matches_origin_main_for_known_hostnames(clean_identity_env, hostname, expected):
+    clean_identity_env.setattr(socket, "gethostname", lambda: hostname)
+    assert nats_agent_inbox.resolve_agent_id() == (expected, "whoami")
+
+
+def test_inbox_ignores_node_identity_overrides_like_origin_main(clean_identity_env):
+    """origin/main's chain never read PMOVES_NODE_ID; neither does the inbox yet."""
+    clean_identity_env.setattr(socket, "gethostname", lambda: "POWERFULMOVES")
+    clean_identity_env.setenv("PMOVES_NODE_ID", "definitely-not-a-node")
+    assert nats_agent_inbox.resolve_agent_id() == ("5090-claude", "whoami")
