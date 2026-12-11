@@ -49,6 +49,10 @@ RESOLVER = REPO_ROOT / "pmoves" / "tools" / "node_identity.py"
 # Test seam: point at a fake resolver. Same contract (prints one
 # pmoves.node_identity.v1 object for `--format json`).
 RESOLVER_ENV = "PMOVES_HOOK_IDENTITY_RESOLVER"
+# Fixed on purpose, not inferred: these hooks are registered in
+# .claude/settings.json and load only in Claude Code (CLI, SDK and the ACP
+# adapter, which reads project settings). They never run under crush, kimi,
+# codex or hermes, so they never resolve another harness's identity.
 HARNESS = "claude-code"
 def _timeout() -> float:
     """Resolver budget. A caller inside a tight hook timeout lowers it."""

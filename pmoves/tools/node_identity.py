@@ -314,8 +314,9 @@ def resolve_cipher_agent_id(
     `identity` on the node(s) whose default it IS -- still declared, never
     derived. No such node, or two that disagree, yields None with the reason.
     `identity=None` keeps the node-default lookup unchanged -- UNLESS
-    `identity_required` is set, which every caller holding a resolve_identity()
-    result does. There, None means the identity did NOT resolve (a typo'd
+    `identity_required` is set, which ONLY identity_record (the JSON record the
+    Claude Code hooks consume) does. The human/shell/cmd output that every
+    harness launcher reads keeps origin/main's behaviour (#3577 ruling 2f). There, None means the identity did NOT resolve (a typo'd
     PMOVES_NODE_IDENTITY, an unregistered key), and handing back the node
     default's card would give an unresolved session someone else's agentId:
     the exact guess this module refuses (review of #3577, P2-a).
@@ -677,7 +678,13 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(identity_record(args.harness, args.role), sort_keys=True))
         return 0
     node, identity, why = resolve_identity(args.harness)
-    cipher_id, cipher_why = resolve_cipher_agent_id(args.harness, node, identity=identity, identity_required=True)
+    # NO identity_required here, deliberately (lane C, #3577 ruling 2f). The
+    # human/shell/cmd modes feed pm-node-identity.sh, which every harness
+    # launcher (crush, kimi, codex, hermes, ...) reads; their behaviour stays
+    # exactly origin/main's. Only the JSON record that the Claude Code hooks
+    # consume (identity_record) withholds the node default's card from an
+    # unresolved identity. B850-CLAUDE's lane speaks only for its own bodies.
+    cipher_id, cipher_why = resolve_cipher_agent_id(args.harness, node, identity=identity)
     # Only looked up for a BOUND identity: naming a session whose registry
     # identity did not resolve would put a name on an unbound session.
     if identity:

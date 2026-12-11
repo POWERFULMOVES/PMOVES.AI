@@ -132,11 +132,16 @@ def test_registry_vocabulary_mismatch_is_unresolved_not_guessed():
     assert "identity is unresolved" in rec["why"]["cipher_agent_id"]
 
 
-def test_typo_identity_yields_no_card_in_json_or_shell():
+def test_typo_identity_yields_no_card_in_the_json_record_only():
+    """identity_required applies to the JSON record the Claude hooks read. The
+    shell/cmd output every harness launcher reads keeps origin/main's
+    behaviour, the node default's card (#3577 ruling 2f: this lane speaks only
+    for its own bodies)."""
     _, rec, _ = _run(PMOVES_NODE_ID="pmoves-b850", PMOVES_NODE_IDENTITY="claude_typo")
     assert rec["ok"] is False and rec["cipher_agent_id"] is None
     sh = _shell(PMOVES_NODE_ID="pmoves-b850", PMOVES_NODE_IDENTITY="claude_typo")
-    assert sh["PMOVES_CIPHER_AGENT_ID"] == ""
+    assert sh["PMOVES_RESOLVED_IDENTITY"] == ""
+    assert sh["PMOVES_CIPHER_AGENT_ID"] == "b850-claude"
 
 
 def test_operator_card_override_still_wins_when_identity_unresolved():
