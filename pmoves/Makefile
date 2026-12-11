@@ -22,18 +22,28 @@ unexport KEY
 # (KEY="${KEY:-...}"), is not a victim: line 46 resets KEY="" first, and no make
 # target invokes it. Sub-makes still get KEY via MAKEFLAGS, unexpanded.
 
-# THE REGISTER ROADS RUN ON A SHELL AND AN INTERPRETER THE CALLER CANNOT CHOOSE
-# (review of #3574 round 2, P1-e). Placed HERE, above every include and every
-# parse-time $(shell), because a command-line SHELL= is the shell those run
-# under. Applies only when a register-* target is the goal, so every other
-# target keeps the bash it relies on.
+# THE REGISTER ROADS PIN THEIR SHELL AND INTERPRETER (review of #3574, rounds
+# 2 and 4). Placed HERE, above every include and every parse-time $(shell),
+# because a command-line SHELL= is the shell those run under. Applies only when
+# a register-* target is the goal, so every other target keeps the bash it
+# relies on.
 #   * SHELL / .SHELLFLAGS pinned with `override`: a command-line SHELL=<prog>
 #     ran <prog> as the recipe shell (measured with a marker).
-#   * MAKEFILES set in the environment is refused: those files are read BEFORE
-#     this one and can add a prerequisite whose recipe runs ahead of the
-#     register recipe (measured). A parse-time $(shell) inside such a file runs
-#     before ANY Makefile line and cannot be stopped from here -- the collision
-#     hook refuses a register line beside `export MAKEFILES=`.
+#   * MAKEFILES in the environment is an error for register goals. This STOPS
+#     AN ACCIDENTAL MAKEFILES -- one left exported by some other tool. It is
+#     NOT a control against a hostile environment: make reads a MAKEFILES file
+#     before this line, so anything that file does at parse time has already
+#     happened by the time this check runs.
+# OUT OF SCOPE, stated rather than half-defended: an environment set up
+# OUTSIDE the command -- MAKEFILES, MAKEFLAGS (including `--eval`, which make
+# also reads before any Makefile), PATH (which decides what `make`, `python3`
+# and `/bin/sh` resolve to), a shell profile. No Makefile line can win that
+# fight. The collision hook refuses the in-command shapes (`export
+# MAKEFILES=...; make ...` and friends); see its THREAT MODEL paragraph.
+# WINDOWS IS PINNED MORE WEAKLY, disclosed rather than hidden: the Git bash
+# path is an 8.3 short name (C:/PROGRA~1/...) and falls back to a
+# PATH-resolved `bash`; .SHELLFLAGS stays `-lc`, so a login profile runs; and
+# REGISTER_PY_BASE is a PATH-resolved `python` with no cpython check.
 REGISTER_TARGETS := register-claim register-release register-note register-amend \
 	register-docs register-sync register-land register-pickup register-status
 ifneq ($(filter $(REGISTER_TARGETS),$(MAKECMDGOALS)),)

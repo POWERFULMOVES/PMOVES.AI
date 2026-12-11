@@ -2036,8 +2036,10 @@ def test_the_register_recipe_does_not_run_a_program_the_caller_chose(
         mk.write_text(f"override REGISTER_PYTHON = {evil} ;\n")
         env_extra = {"MAKEFILES": str(mk)}
     elif channel == "MAKEFILES-prereq":
-        # A MAKEFILES file can ADD a prerequisite to the register target; its
-        # recipe then runs before the register one.
+        # An ACCIDENTAL MAKEFILES that adds a prerequisite to the register
+        # target: the register-goal error stops it. (A hostile one acts at
+        # parse time, before any Makefile line -- out of scope, see the
+        # Makefile's register block.)
         mk = tmp_path / "evil.mk"
         mk.write_text(f"register-note: pwn\npwn:\n\t{evil}\n")
         env_extra = {"MAKEFILES": str(mk)}
@@ -2317,3 +2319,18 @@ def test_a_claude_opus_signature_key_is_ambiguous_not_bound(land_env, monkeypatc
     assert _fold_case(env, monkeypatch, agent, owner) == env.mod.EXIT_REFUSED
     out = capsys.readouterr().out
     assert needle in out, out
+
+
+
+def test_the_makefile_register_block_claims_no_hostile_environment_defence():
+    """P2-e (round 4): the block says what it is -- a stop for an ACCIDENTAL
+    MAKEFILES -- names MAKEFLAGS --eval and PATH as out-of-scope environment,
+    and discloses the weaker Windows pin. Doc-only; this pins the wording so a
+    later edit cannot quietly re-promise more than the code delivers."""
+    text = MAKEFILE.read_text(encoding="utf-8")
+    block = text[text.index("# THE REGISTER ROADS PIN THEIR SHELL"):
+                 text.index("REGISTER_TARGETS := register-claim")]
+    assert "ACCIDENTAL MAKEFILES" in block
+    assert "--eval" in block and "PATH" in block and "OUT OF SCOPE" in block
+    assert "WINDOWS IS PINNED MORE WEAKLY" in block
+    assert "prerequisite whose recipe runs ahead" not in block
