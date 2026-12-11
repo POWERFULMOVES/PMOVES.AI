@@ -171,6 +171,19 @@ class TestWhoami:
         assert data["agent_id"] == "unresolved"
         assert "claude_typo" in result.stderr
 
+    def test_operator_card_override_is_honoured_when_identity_unresolved(self):
+        """Review r2 P3-a: same answer as the record."""
+        env = {k: v for k, v in os.environ.items() if k != "PMOVES_AGENT_ID"}
+        env.update(PYTHONUTF8="1", PMOVES_NODE_ID="pmoves-b850", PMOVES_NODE_IDENTITY="claude_typo",
+                   PMOVES_CIPHER_AGENT_ID="b850-claude", BOTZ_GATEWAY_URL="http://127.0.0.1:9")
+        result = subprocess.run(
+            [sys.executable, _SCRIPT, "--whoami", "--json"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=env, timeout=10,
+        )
+        data = json.loads(result.stdout)
+        assert (data["agent_id"], data["source"]) == ("b850-claude", "resolver")
+
 
 # ---------------------------------------------------------------------------
 # Remote fallback

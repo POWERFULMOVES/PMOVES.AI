@@ -21,7 +21,8 @@ RESOLVER = REPO_ROOT / "pmoves" / "tools" / "node_identity.py"
 
 KEYS = {
     "schema", "ok", "harness", "node", "identity", "identity_name",
-    "register_form", "cipher_agent_id", "role", "acting_as", "host_roots", "why",
+    "register_form", "cipher_agent_id", "cipher_agent_id_source", "role", "acting_as",
+    "host_roots", "why",
 }
 WHY_KEYS = {"identity", "cipher_agent_id", "register_form", "host_roots", "role"}
 OVERRIDES = (
@@ -139,7 +140,20 @@ def test_typo_identity_yields_no_card_in_json_or_shell():
 
 
 def test_operator_card_override_still_wins_when_identity_unresolved():
-    """PMOVES_CIPHER_AGENT_ID is the operator knowing better; it stays first."""
+    """PMOVES_CIPHER_AGENT_ID is the operator knowing better; it stays first, and
+    the record says so (review r2 P3-a), so consumers can honour it too."""
     _, rec, _ = _run(PMOVES_NODE_ID="pmoves-b850", PMOVES_NODE_IDENTITY="claude_typo",
                      PMOVES_CIPHER_AGENT_ID="b850-claude")
     assert rec["ok"] is False and rec["cipher_agent_id"] == "b850-claude"
+    assert rec["cipher_agent_id_source"] == "override"
+    assert "explicit operator override" in rec["why"]["cipher_agent_id"]
+
+
+@pytest.mark.parametrize("env,source", [
+    ({"PMOVES_NODE_ID": "pmoves-b850"}, "declared"),
+    ({"PMOVES_NODE_ID": "pmoves-b850", "PMOVES_CIPHER_AGENT_ID": "b850-claude"}, "override"),
+    ({"PMOVES_NODE_ID": "pmoves-b850", "PMOVES_NODE_IDENTITY": "claude_typo"}, None),
+])
+def test_cipher_agent_id_source_says_where_the_card_came_from(env, source):
+    _, rec, _ = _run(**env)
+    assert rec["cipher_agent_id_source"] == source

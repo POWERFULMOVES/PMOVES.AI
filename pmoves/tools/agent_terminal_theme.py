@@ -252,6 +252,10 @@ def _resolver_card() -> tuple[Optional[str], str]:
     except Exception as exc:  # resolver unavailable (no PyYAML, unreadable config)
         return None, f"{RESOLVER_UNAVAILABLE}: node_identity resolver did not run ({type(exc).__name__})"
     if not rec.get("ok"):
+        # The operator's explicit PMOVES_CIPHER_AGENT_ID is a declaration, not a
+        # guess: honoured, same as the record says (review r2 P3-a).
+        if rec.get("cipher_agent_id_source") == "override" and rec.get("cipher_agent_id"):
+            return rec["cipher_agent_id"], rec["why"]["cipher_agent_id"]
         return None, f"identity unresolved: {rec['why']['identity']}"
     card = rec.get("cipher_agent_id")
     return (card or None), rec["why"]["cipher_agent_id"]

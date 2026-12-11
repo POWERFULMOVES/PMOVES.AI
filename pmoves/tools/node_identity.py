@@ -591,6 +591,23 @@ def identity_record(harness: str = "claude-code", role: str | None = None) -> di
     """
     node, identity, why = resolve_identity(harness)
     cipher_id, cipher_why = resolve_cipher_agent_id(harness, node, identity=identity, identity_required=True)
+    # Where the card came from. "override" is the operator's explicit
+    # PMOVES_CIPHER_AGENT_ID: an operator declaration, not a guess, so the
+    # record AND every consumer honour it even when the identity is
+    # unresolved (review r2 P3-a). "declared" is node-vocabulary.yaml, which is
+    # only ever returned beside a resolved identity.
+    override = (os.environ.get("PMOVES_CIPHER_AGENT_ID") or "").strip()
+    if cipher_id and override and cipher_id == override:
+        cipher_source = "override"
+        if not identity:
+            cipher_why = (
+                f"cipher agentId {override!r} set by PMOVES_CIPHER_AGENT_ID: an explicit "
+                f"operator override, honoured although the identity is unresolved"
+            )
+    elif cipher_id:
+        cipher_source = "declared"
+    else:
+        cipher_source = None
     if identity:
         reg_name, reg_form, reg_why = resolve_register_name(identity, node)
     else:
@@ -616,6 +633,7 @@ def identity_record(harness: str = "claude-code", role: str | None = None) -> di
         "identity_name": reg_name,
         "register_form": reg_form,
         "cipher_agent_id": cipher_id,
+        "cipher_agent_id_source": cipher_source,
         "role": role,
         "acting_as": acting_as,
         "host_roots": host_roots,

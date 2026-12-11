@@ -121,12 +121,46 @@ def _why(rec: Dict[str, Any], key: str) -> str:
     return str(why.get(key) or "no reason given")
 
 
+def override_card(rec: Dict[str, Any]) -> Optional[str]:
+    """The operator's explicit PMOVES_CIPHER_AGENT_ID, as the record reports it.
+
+    Honoured even when the identity is unresolved: an explicit operator
+    declaration is not a guess (review r2 P3-a). A card with any OTHER source
+    beside ok:false is refused.
+    """
+    card = rec.get("cipher_agent_id")
+    if rec.get("cipher_agent_id_source") == "override" and isinstance(card, str) and card:
+        return card
+    return None
+
+
+def usable_value(rec: Dict[str, Any], key: str) -> str:
+    """A field a consumer may use: anything when resolved; when unresolved,
+    only the operator-override card."""
+    if rec.get("ok"):
+        value = rec.get(key)
+    elif key == "cipher_agent_id":
+        value = override_card(rec)
+    else:
+        value = None
+    return value if isinstance(value, str) and "\t" not in value else ""
+
+
+def _override_sentence(rec: Dict[str, Any]) -> str:
+    card = override_card(rec)
+    if not card:
+        return ""
+    return (f" The operator set PMOVES_CIPHER_AGENT_ID explicitly: pass Cipher agentId "
+            f"'{card}' (an operator declaration, honoured while identity is unresolved).")
+
+
 def session_context(rec: Dict[str, Any]) -> str:
     if not rec.get("ok"):
         return (
             "PMOVES identity is UNRESOLVED this session (pmoves/tools/node_identity.py: "
             f"{_why(rec, 'identity')}). Say so at session start. Do not claim or sign "
             "under a guessed name: ask the operator which owner string to use."
+            + _override_sentence(rec)
         )
     parts = [
         f"PMOVES identity (resolved at session start by pmoves/tools/node_identity.py): "
@@ -168,6 +202,7 @@ def subagent_context(rec: Dict[str, Any], agent_type: str) -> str:
             f"You are a '{role}' subagent, and the identity you act for is UNRESOLVED "
             f"(pmoves/tools/node_identity.py: {_why(rec, 'identity')}). Do not claim or "
             "sign under a guessed name; report it to the agent that spawned you."
+            + _override_sentence(rec)
         )
     parts = [
         f"You are a '{role}' subagent acting FOR {rec.get('register_form') or rec.get('identity')}. "
@@ -262,13 +297,11 @@ def main(argv: list[str]) -> int:
             rec = resolve(role)
             if not rec.get("ok"):
                 # An unresolved identity yields NO value, whatever the record
-                # carries: a card beside ok:false would be someone else's.
-                print(f"[hook-identity] {argv[2]}: identity unresolved ({_why(rec, 'identity')})",
+                # carries -- except the operator's explicit card override.
+                kept = " (operator PMOVES_CIPHER_AGENT_ID honoured)" if override_card(rec) else ""
+                print(f"[hook-identity] {argv[2]}: identity unresolved ({_why(rec, 'identity')}){kept}",
                       file=sys.stderr)
-                print("\t".join("" for _ in keys))
-                return 0
-            values = [rec.get(k) for k in keys]
-            print("\t".join(v if isinstance(v, str) and "\t" not in v else "" for v in values))
+            print("\t".join(usable_value(rec, k) for k in keys))
             return 0
         print(f"[hook-identity] unknown mode {mode!r}", file=sys.stderr)
         return 0

@@ -223,6 +223,24 @@ def test_field_mode_refuses_a_card_beside_ok_false(fake):
     assert "identity unresolved" in proc.stderr
 
 
+def test_field_mode_honours_the_operator_override_beside_ok_false(fake):
+    """Review r2 P3-a: an explicit PMOVES_CIPHER_AGENT_ID is honoured by the
+    record AND the consumers -- consistently, and said so on stderr."""
+    fake["FAKE_IDENTITY_JSON"] = json.dumps(dict(UNRESOLVED, cipher_agent_id_source="override"))
+    proc = _helper(fake, "field", "cipher_agent_id,register_form")
+    assert proc.stdout.rstrip("\n").split("\t") == ["test-claude", ""]
+    assert "honoured" in proc.stderr
+    ctx = _context(_helper(fake, "session-start", stdin="{}"), "SessionStart")
+    assert "UNRESOLVED" in ctx and "'test-claude'" in ctx and "PMOVES_CIPHER_AGENT_ID" in ctx
+
+
+def test_field_mode_override_through_the_real_resolver(fake):
+    fake.pop("PMOVES_HOOK_IDENTITY_RESOLVER")
+    fake.update(PMOVES_NODE_ID="pmoves-b850", PMOVES_NODE_IDENTITY="claude_typo",
+                PMOVES_CIPHER_AGENT_ID="b850-claude")
+    assert _helper(fake, "field", "cipher_agent_id").stdout.strip() == "b850-claude"
+
+
 def test_field_mode_typo_identity_through_the_real_resolver(fake):
     """No fake: PMOVES_NODE_IDENTITY=claude_typo on a known node -> no card."""
     fake.pop("PMOVES_HOOK_IDENTITY_RESOLVER")
