@@ -54,10 +54,16 @@ verified locally here, merged by this lane), #3552 (sentinel node-health,
 1. **Knuckles provisioning (operator-gated):** run runbook §2 steps 1-3 —
    `bootstrap_env.py --rotate CIPHER_API_TOKEN`, `chit-export` + `secrets-funnel`,
    `up-cipher` — so the value lives in the sanctioned road instead of the three
-   ad-hoc places. Or supersede with the per-agent road: #3540's
-   `make -C pmoves cipher-token-provision AGENT=<card-agent>` per sibling, which
+   ad-hoc places. Then, **in addition to §2** (never instead of it), the
+   per-agent road: `make -C pmoves cipher-token-provision AGENT=<this node's
+   cipher_agent_id>` once per identity declared for the node in
+   `node-vocabulary.yaml` (on knuckles: `b850-claude`, `knuckles-kimi`), which
    also fixes the identity-carry gap (writes file under the agent, not
-   `bootstrap`).
+   `bootstrap`). It cannot supersede §2: the server's enforcing
+   `CIPHER_API_TOKEN` is still read from the container's create-time env only,
+   so a per-agent token does nothing for a server that was never put into
+   enforcing mode. *(Corrected 2026-12-10 after the #3540 post-merge review;
+   this line first read "Or supersede with".)*
 2. **mcp-toolkit-connect inline-token emission** (follow-up lane): emit the
    doctrine form (`type: http` `/mcp` + env-resolved bearer) instead of inline
    tokens, regenerated on funnel runs.

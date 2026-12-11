@@ -6335,11 +6335,28 @@ cipher-mint-token: ## Mint a per-agent cipher token (requires an ACTIVE signing 
 	@if [ -z "$(AGENT)" ]; then echo "Usage: make -C pmoves cipher-mint-token AGENT=z890-claude [SCOPES='memory:read,memory:write']"; exit 1; fi
 	@$(PYTHON) $(CURDIR)/scripts/mint_cipher_token.py --agent "$(AGENT)" --scopes "$(or $(SCOPES),$(CIPHER_MINT_DEFAULT_SCOPES))"
 
-cipher-token-provision: ## Mint AND bind a per-agent cipher token into pmoves/.env.local, never printed: AGENT=4090-claude [SCOPES=...] [REPLACE=1]
-	@if [ -z "$(AGENT)" ]; then echo "Usage: make -C pmoves cipher-token-provision AGENT=4090-claude [REPLACE=1]"; exit 1; fi
-	@# with-env.sh puts SUPABASE_SERVICE_KEY into THIS child only; the token goes
-	@# minter -> os.pipe -> .env.local inside one python process (see the script).
-	@bash -lc '. ./scripts/with-env.sh; exec $(PYTHON) scripts/cipher_token_provision.py --agent "$(AGENT)" --scopes "$(or $(SCOPES),$(CIPHER_MINT_DEFAULT_SCOPES))" $(if $(REPLACE),--replace,)'
+# ONE VALUE crosses from with-env.sh: the service key. with-env.sh is sourced
+# in a throwaway subshell that prints only that key into a shell variable, and
+# python receives it as SUPABASE_SERVICE_KEY in its environment -- never argv.
+# Sourcing it in python's own shell (the #3540 shape) also handed python
+# SUPABASE_REST_URL=http://supabase-kong:8000/rest/v1, which no host resolves,
+# plus every CIPHER_TOKEN_* in .env.local. The REST URL is the HOST form unless
+# REST_URL= names another (split/remote node).
+#
+# AGENT, SCOPES, REST_URL and PROBE_URL reach python through the ENVIRONMENT,
+# copied with $(value ...) so make never expands them and no recipe line
+# contains their text -- the #3540 recipe pasted $(AGENT) into a single-quoted
+# `bash -lc` string, so AGENT=x'$$(cmd)' ran cmd. python checks the shape before
+# anything else happens.
+cipher-token-provision: export CIPHER_PROVISION_AGENT = $(value AGENT)
+cipher-token-provision: export CIPHER_PROVISION_SCOPES = $(or $(value SCOPES),$(CIPHER_MINT_DEFAULT_SCOPES))
+cipher-token-provision: export CIPHER_PROVISION_REST_URL = $(value REST_URL)
+cipher-token-provision: export CIPHER_PROVISION_PROBE_URL = $(value PROBE_URL)
+cipher-token-provision: ## Mint AND bind THIS node's cipher token into pmoves/.env.local, never printed: AGENT=b850-claude [REPLACE=1] [REST_URL=...] [PROBE_URL=...]
+	@if [ -z "$$CIPHER_PROVISION_AGENT" ]; then echo "Usage: make -C pmoves cipher-token-provision AGENT=<this node's cipher_agent_id, e.g. b850-claude on knuckles> [REPLACE=1] [REST_URL=http://localhost:8000/rest/v1]"; exit 1; fi
+	@svc="$$(bash -c '. ./scripts/with-env.sh >/dev/null 2>&1 || exit 3; printf %s "$${SUPABASE_SERVICE_KEY:-$${SERVICE_ROLE_KEY:-}}"')" \
+	  || { echo "error: scripts/with-env.sh failed to load; nothing was minted" >&2; exit 3; }; \
+	SUPABASE_SERVICE_KEY="$$svc" exec $(PYTHON_YAML) scripts/cipher_token_provision.py $(if $(REPLACE),--replace,)
 
 cipher-revoke-token: ## Retire an agent's cipher tokens (sets revoked_at; auth.ts already rejects them): AGENT=z890-claude [TOKEN_UUID=... DRY_RUN=1]
 	@if [ -z "$(AGENT)" ]; then echo "Usage: make -C pmoves cipher-revoke-token AGENT=z890-claude [TOKEN_UUID=<one> DRY_RUN=1]"; exit 1; fi

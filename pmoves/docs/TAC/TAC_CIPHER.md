@@ -234,9 +234,21 @@ a source of truth, and a submodule parked on someone's open PR is a source of
 `git -C Pmoves-cipher status -sb` first — or just let the test say it.
 
 **Still open — operator decisions, not code.** The carry is now *measured*, not
-*closed*. Closing it means minting `cipher_<uuid>` tokens per carded agent and
-delivering them through the CHIT pipeline; no launcher can do that without
-putting a secret through a shell, so it is not attempted here.
+*closed*. Closing it means minting a `cipher_<uuid>` token for each cipher
+identity a node declares and binding it where that node's launcher reads it.
+**What is implemented (2026-12-10)** is a node-local road, not the CHIT
+pipeline: `make -C pmoves cipher-token-provision AGENT=<id>` refuses any id
+not in this node's `cipher_agent_id` set (`node-vocabulary.yaml`), mints in
+process, writes `CIPHER_TOKEN_<ID>` into `pmoves/.env.local` through
+`tools/env_local_key.py` (audit row, backup, value on stdin), and keeps the
+binding only if a `POST /mcp initialize` with the new bearer is accepted by the
+launcher's own cipher URL. The token never passes through a shell, a
+transcript, `chit-export` or `secrets-funnel`. Consequences to own: the binding
+lives in one node-local file, so a node rebuild loses it while the
+`cipher_agent_tokens` row stays live (retire it with `cipher-revoke-token
+TOKEN_UUID=...`, or re-run provision with `REPLACE=1`, which revokes the old row
+by its uuid); and nothing is CHIT-signed or CHIT-recorded. Delivery through the
+CHIT pipeline remains unbuilt.
 
 Two findings fall out of the card gate and are recorded rather than fixed:
 
@@ -387,9 +399,14 @@ as the list of agents that still need a per-agent token.
 2. **Card each one.** Every declared id needs an ACTIVE card in
    `pmoves/config/signing_identity_cards.yaml`. Check with
    `make -C pmoves cipher-identity AGENT=<id>`.
-3. **Mint per-agent tokens.** Run `make -C pmoves cipher-mint-token AGENT=<id>`
-   for each agent, and deliver the tokens through the CHIT pipeline
-   (`secrets-funnel`). Operator step; not run here.
+3. **Mint per-agent tokens.** On each node, for each id that node declares in
+   `node-vocabulary.yaml` `cipher_agent_id`, run
+   `make -C pmoves cipher-token-provision AGENT=<id>`. It mints and binds into
+   that node's `pmoves/.env.local` (via `env_local_key.py`, audited) and keeps
+   the token only if the node's local cipher accepts it. This is node-local,
+   NOT CHIT-pipeline delivery (`secrets-funnel` carries no per-agent tokens);
+   a rebuilt node must re-provision. `cipher-mint-token` still exists but
+   prints the bearer, so it is the transcript-unsafe road. Operator step.
 4. **Confirm the carry.** For each agent, `cipher-identity` should report
    `cipher mode per-agent`.
 5. **Watch again.** The `ADVISORY` lines should stop.
