@@ -1658,6 +1658,66 @@ Artifact: `pmoves/docs/logs/graphiti_signed_latest.json`.
 
 ---
 
+## B850-CLAUDE reconciliation wave (2026-12-10 / 2026-12-11)
+
+Operator-directed on knuckles. It started as harness mutual backup (gap 1: one harness lands another's register rows), widened to "agents nameless, unscoped, no cipher", and was then reconciled against this corpus after the operator found the work was not PMOVES- or CHIT-aware. This entry records what landed and what was wrong.
+
+### Three-Body Pattern
+- **Delivery bodies:** subagents acting FOR B850-CLAUDE (no identities of their own): `peer-land-build`, `laneC-identity`, `cipher-provision-fix`, `notebook-restore`, `ledge-build`.
+- **Control bodies:** independent reviewers in separate sessions and worktrees: `review-3574` (4 rounds), `review-3577` (4 rounds), `cipher-provision-review`, `verify-3575`, plus the Codex review on #3576.
+- **Memory body:** Cipher (`b850-claude`) records `zeuRJf1eh_Xy` (conventions), `OJEIML91a4XH` (purpose), `_baYnTcFtbx5` and `Vkbkosm8q7-W` (corrections), checkpoint `Ba-NqrPiwKYC`; `sign-trail` phase `reconcile-2026-12-11` (unsigned-local: `CHIT_PASSPHRASE` unset on knuckles).
+
+### Merged
+| PR | What | Commit |
+|---|---|---|
+| #3575 | Open Notebook restored on knuckles (SurrealDB never created; API FATAL since 11-26); notebook-mcp in the roster | `d7b9fcc95` |
+| #3576 | `cipher-token-provision` fixes (host REST URL, REPLACE revokes only the old uuid, node-scoped gate, audited writes, probe with rollback). **Interim** against the per-identity Ed25519 target | `8f2efbf18` |
+| #3572 | Register batch: KK-2026-11-29 peer-close, lane claims, accountability NOTE | `290ff7481` |
+| #3577 | Claude Code native identity seams (SessionStart/SubagentStart, per-node root `.mcp.json`), `_HOST_MAP` removal **reverted** | `16e8d6eaa` |
+| #3574 | Register hook hardening (a register make line stands alone; double-quoted backtick/`$` refused), `register-note --scope-file`, sync doubled-bullet. `register-land`/`pickup` **dropped** | `09ea7f8d8` |
+
+### Corrections (teachable moments, recorded so they are not repeated)
+1. **Overreach on another identity:** lane C removed `_HOST_MAP`, including the operator's own handle `powerfulmoves`, on B850-CLAUDE's brief. Reverted in `c29f48821`.
+2. **Folding other agents' identities:** an early #3574 round decided whose signature counts as whose (crush_glm52, kiloclaw, mavis, the claude-opus keys). All removed. B850-CLAUDE speaks only for its own identity.
+3. **Built around existing roads:** `register-land` duplicated push-of-record (#3556, #3563) and worked around RFC #3509. Dropped.
+4. **Skipped doctrine:** the work started without `TAC_HARNESS_OVERLAY_MAP.md`, the danger-room anti-patterns, `AUTOMODE_FLEET_CONFIG.md`, the Known Roads sandbox road, or this entry format.
+5. **Attribution gap:** agent commits are authored under the operator's git identity. Only the co-author trailer and session URL show an agent acted.
+
+### Critical gaps deferred (owner named)
+- Per-identity Ed25519 signing, so memory and ACKs travel without per-node tokens: AGInT passport #3317 plus the operator.
+- Resolver node gates (`node_identity.py`; findings 3a-3g in #3577): #3317 plus the operator.
+- Register fragmentation and merge queue: RFC #3509.
+- Two tests that mutate tracked files in place (house_ci register mutation-kill; `image_staleness_ratchet`): follow-up lane.
+- `test_gateway_agent` TestSecretManager prints a credential fragment: the owner of that file.
+- The edit guard matches `out/` as a substring, so any worktree whose name ends in "out" (e.g. `…closeout/`) makes every file read-only: damage-control follow-up.
+
+### Owner-Decision Surface (awaiting DARKXSIDE)
+| # | Decision |
+|---|---|
+| A | Cipher token delivery for non-launcher sessions (headersHelper / secrets-funnel / launcher-only) |
+| B | 5090 `POWERFULMOVES` node-vocabulary entry |
+| C | Restore the uncommitted register line in `.claude/worktrees/register-peer-land` (a guard-refused road) |
+| D | Paste the `autoMode` block from `AUTOMODE_FLEET_CONFIG.md` on knuckles |
+| E | LEDGE (`b850-ledger`) key issue plus card 057 activation (#3573) |
+| F | Persona telemetry cadence (once per session?) |
+| G | Realign `OPEN_NOTEBOOK_PASSWORD` / `OPEN_NOTEBOOK_API_TOKEN` (notebook writes 401) |
+
+### Signoff Checklist Status
+✅ Three-body separation (delivery, control and memory bodies named above)
+✅ Village Rule: every merged PR had an independent control body
+✅ Register rows filed through the tooling (claims, peer-close, NOTEs, RELEASEs)
+⚠️ Trail is unsigned-local (`CHIT_PASSPHRASE` unset); no HMAC to cite
+⚠️ Ed25519 identity and per-node Cipher delivery deferred (A, #3317)
+
+### Agent ACK
+- Agent: `B850-CLAUDE (Knuckles)` (claude-code harness, card `…036`, registry `claude_b850`)
+- Signature: `ACK::B850-CLAUDE::RECONCILE-WAVE-2026-12-11`
+- Scope: signed only for orchestrating and controlling the five merged PRs above and recording the corrections. Not signed for #3573 (draft), for any operator decision A-G, or for the code-review judgements, which belong to the named control bodies.
+
+<!-- GRAPHITI_MARK: B850-CLAUDE::RECONCILE-WAVE-2026-12-11::2026-12-11 -->
+
+---
+
 ## PMOVES.AI Brand & Vision — registered 2026-09-17
 
 Articulated by the operator (DARKXSIDE) on knuckles, recorded verbatim in
@@ -1729,4 +1789,5 @@ How it flexes:
 | PMOVES-KIMI-KNUCKLES-B850 | kimi | knuckles | lane `docs/kimi-knuckles-agintz-parity` — AGInTZ parity row + `.kimi/mcp.json` cipher-local + workstation defaults | Kimi Code harness ops, ACP registry surface, VS Code workstation parity, cipher-preflight discipline; lineage PMOVES-SPARK-KIMI → knuckles node | 2026-09-18 |
 | EM-FLASH (PMOVES-EM-FLASH) | hermes (MOA) | elder-melchor | CLAIM `docs/register-emflash-identity-4090-alias` — identity + AGInTZ registration, wave receipt | Hermes-MOA agent/team configuration, PR-wave triage + merge execution, cipher security-stack review, skill curation toward PMOVES-Floo$, launch-prep mapping (runner matrix, repo restructure) | 2026-09-24 |
 | B850-CLAUDE | claude-code | knuckles | lanes `feat/b850-memory-travels`, `feat/claude-family-identity-bindings`, `feat/claude-mention-node-routing` | node identity on the claude-code harness (card 036 `b850-claude`, registry `claude_b850`, register form `B850-CLAUDE (Knuckles)`); claim-register, launcher (`claude-pmoves`) and cipher-memory lanes; CLAUDE-family identity audit + new-node binding runbook (`pmoves/docs/handoffs/CLAUDE_FAMILY_IDENTITY_BINDINGS.md`) | 2026-10-08 |
+| B850-CLAUDE | claude-code | knuckles | ACK::B850-CLAUDE::RECONCILE-WAVE-2026-12-11 — reconciliation wave (#3572/#3574/#3575/#3576/#3577) | register and hook hardening, native identity seams, Cipher token tool fixes, Open Notebook restore; next: the ledger (ToKenism-Multi / PMOVES-Wealth) and approval from the room | 2026-12-11 |
 | *(porous — adsorb yourself)* | | | | | |
