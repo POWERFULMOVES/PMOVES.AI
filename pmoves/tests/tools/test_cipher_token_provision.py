@@ -636,3 +636,75 @@ def test_make_dry_run_shows_no_agent_text(tmp_path, stub_docker_path):
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert hostile not in proc.stdout and "touch" not in proc.stdout
     assert not (tmp_path / "pwned").exists()
+
+
+# ------------- rollback restores the binding whatever revocation does --------
+# Codex P2 on #3576 (thread at :482): rollback revoked FIRST, and the real
+# revoker had no timeout and no handler on the response read, so a Supabase
+# that stopped answering aborted (or hung) the rollback with the REJECTED
+# bearer still bound. These run the REAL revoker with its network faked.
+
+class _ReadTimesOut:
+    def read(self):
+        raise TimeoutError("The read operation timed out")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _real_revoker(monkeypatch):
+    rev = P._load(P.REVOKER, "_pmoves_revoke_cipher_token_under_test")
+    monkeypatch.setattr(rev.urllib.request, "urlopen", lambda req, *a, **k: _ReadTimesOut())
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "svc-key-not-for-output")
+    return rev
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_a_revoker_response_timeout_still_restores_the_previous_binding(
+        tmp_path, monkeypatch, capsys, existing):
+    env = tmp_path / ".env.local"
+    before = f"A=1\nCIPHER_TOKEN_4090_CLAUDE={OLD}\n" if existing else "A=1\n"
+    env.write_text(before, encoding="utf-8")
+    try:
+        rc, _ = run(env, *(["--replace"] if existing else []),
+                    revoker=_real_revoker(monkeypatch), probe=FakeProbe(status=401))
+    except BaseException as exc:  # the defect: rollback aborted mid-way
+        rc = f"raised {type(exc).__name__}"
+    assert env.read_text(encoding="utf-8") == before, "the rejected bearer is still bound"
+    assert rc == 3, rc
+    out = capsys.readouterr()
+    for secret in (FAKE, FAKE_UUID, FAKE[7:], OLD, OLD_UUID, "svc-key-not-for-output"):
+        assert secret not in out.out + out.err
+    # existence stated, value withheld, and an operator road that is real
+    assert "could NOT be revoked" in out.err and "still live" in out.err
+    assert ".bak-" in out.err and "cipher-revoke-token AGENT=4090-claude TOKEN_UUID=" in out.err
+
+
+def test_a_revoker_that_raises_does_not_stop_the_restore(tmp_path, capsys):
+    class Boom(FakeRevoker):
+        def main(self):
+            super().main()
+            raise RuntimeError("revoker exploded")
+
+    env = tmp_path / ".env.local"
+    env.write_text(f"CIPHER_TOKEN_4090_CLAUDE={OLD}\n", encoding="utf-8")
+    rc, kw = run(env, "--replace", revoker=Boom(), probe=FakeProbe(status=401))
+    assert env.read_text(encoding="utf-8") == f"CIPHER_TOKEN_4090_CLAUDE={OLD}\n"
+    assert rc == 3 and kw["revoker"].uuids == [FAKE_UUID]
+
+
+def test_restore_happens_before_the_revoke(tmp_path):
+    env = tmp_path / ".env.local"
+    env.write_text(f"CIPHER_TOKEN_4090_CLAUDE={OLD}\n", encoding="utf-8")
+    seen = []
+
+    class Rev(FakeRevoker):
+        def main(self):
+            seen.append(env.read_text(encoding="utf-8"))
+            return super().main()
+
+    run(env, "--replace", revoker=Rev(), probe=FakeProbe(status=401))
+    assert seen == [f"CIPHER_TOKEN_4090_CLAUDE={OLD}\n"]

@@ -260,6 +260,20 @@ def revoke_minted(agent: str, token: str, revoker=None, rest_url: str = DEFAULT_
         sys.argv = argv
 
 
+def _revoke_guarded(agent: str, token: str, revoker, rest_url: str) -> int | str:
+    """revoke_minted, but an exception is a RESULT, not an abort: the callers
+    are rollback paths that must finish. Returns the rc, or the exception class
+    name (never its text, which a revoker could fill with a uuid)."""
+    try:
+        return revoke_minted(agent, token, revoker=revoker, rest_url=rest_url)
+    except Exception as exc:  # noqa: BLE001 - reported by name by every caller
+        return type(exc).__name__
+
+
+def _rc_text(rc) -> str:
+    return f"rc={rc}" if isinstance(rc, int) else f"raised {rc}"
+
+
 def mint(agent: str, scopes: str, minter=None, rest_url: str = DEFAULT_REST_URL) -> tuple[int, str]:
     """Run the real minter with --emit fd into a pipe; return (rc, token)."""
     minter = minter or _load_minter()
@@ -459,11 +473,12 @@ def _locked(args, agent, key, env_file, probe_url, probe, minter, revoker, elk) 
         return EXIT_REFUSED
 
     def retire_new(reason: str) -> str:
-        rrc = revoke_minted(agent, token, revoker=revoker, rest_url=args.rest_url)
+        rrc = _revoke_guarded(agent, token, revoker, args.rest_url)
         return (f"{reason}; the token just minted was revoked" if rrc == 0 else
-                f"{reason}; the token just minted could NOT be revoked (rc={rrc}) and its "
-                f"row is still live -- count live rows with make -C pmoves "
-                f"cipher-revoke-token AGENT={agent} DRY_RUN=1")
+                f"{reason}; the token just minted could NOT be revoked ({_rc_text(rrc)}) and its "
+                f"row is still live with no binding -- count live rows with make -C pmoves "
+                f"cipher-revoke-token AGENT={agent} DRY_RUN=1 (counts only; the listing "
+                "never shows a uuid)")
 
     # --- 5. bind through the Known Road --------------------------------------
     brc = bind(env_file, key, token, audit_log=args.audit_log, elk=elk)
@@ -476,26 +491,51 @@ def _locked(args, agent, key, env_file, probe_url, probe, minter, revoker, elk) 
     status = probe(probe_url, token)
     print(f"PROBE {probe_url} initialize -> {status if status is not None else 'no answer'}")
     if status != 200:
-        rb = retire_new(f"the new token did not verify at {probe_url} "
-                        f"({status if status is not None else 'no answer'})")
-        rrc = bind(env_file, key, old, audit_log=args.audit_log, elk=elk) if existed \
-            else unbind(env_file, key, audit_log=args.audit_log, elk=elk)
-        restored = ("the previous binding was restored" if existed else f"{key} was removed") \
-            if rrc in (EXIT_OK, EXIT_UNAUDITED) else \
-            (f"the previous binding could NOT be restored (env_local_key rc={rrc}); "
-             f"the pre-run file is the newest {env_file.name}.bak-* beside it")
+        why = f"the new token did not verify at {probe_url} " \
+              f"({status if status is not None else 'no answer'})"
+        # RESTORE FIRST, whatever revocation then does. The rejected bearer must
+        # not stay bound because Supabase is slow or the revoker raised (Codex
+        # P2 on #3576: revoke-then-restore left it bound on a read timeout).
+        try:
+            restore_rc = bind(env_file, key, old, audit_log=args.audit_log, elk=elk) if existed \
+                else unbind(env_file, key, audit_log=args.audit_log, elk=elk)
+        except Exception as exc:  # noqa: BLE001 - reported, then the revoke still runs
+            restore_rc = f"{type(exc).__name__}"
+        restored_ok = restore_rc in (EXIT_OK, EXIT_UNAUDITED)
+        # env_local_key's backup of the file AS IT WAS before the restore: the
+        # one place the new bearer now lives. Name only, never content.
+        bak = getattr(elk, "_STATE", {}).get("backup") if restored_ok else None
+        restored = (("the previous binding was restored" if existed else f"{key} was removed")
+                    if restored_ok else
+                    f"the previous binding could NOT be restored (env_local_key rc={restore_rc}); "
+                    f"the REJECTED bearer is still bound -- the pre-run file is the newest "
+                    f"{env_file.name}.bak-* beside it")
+        rrc = _revoke_guarded(agent, token, revoker, args.rest_url)
         del token
-        print(f"error: {rb}; {restored}", file=sys.stderr)
-        return EXIT_UNMEASURABLE if status is None else EXIT_REFUSED
+        if rrc == 0:
+            print(f"error: {why}; {restored}; the token just minted was revoked", file=sys.stderr)
+            if not restored_ok:
+                return EXIT_REFUSED
+            return EXIT_UNMEASURABLE if status is None else EXIT_REFUSED
+        where = (f"its bearer is in the backup {bak} beside {env_file}" if bak else
+                 f"its bearer is in {env_file}" if not restored_ok else
+                 f"its bearer is in the newest {env_file.name}.bak-* beside {env_file}")
+        print(f"error: {why}; {restored}; the token just minted could NOT be revoked "
+              f"({_rc_text(rrc)}) and its row is still live. The dry-run listing shows "
+              f"counts only, never a uuid, so {where}: derive TOKEN_UUID from it "
+              "OFF-transcript (cipher_<32 hex> -> dashed uuid) and run "
+              f"make -C pmoves cipher-revoke-token AGENT={agent} TOKEN_UUID=<that uuid>",
+              file=sys.stderr)
+        return EXIT_UNMEASURABLE
     del token
 
     # --- 7. retire the replaced token, by uuid only ---------------------------
     print(f"PROVISIONED {key} in {env_file} for agent {agent} (verified)")
     rc_out = EXIT_UNAUDITED if brc == EXIT_UNAUDITED else EXIT_OK
     if existed:
-        orc = revoke_minted(agent, old, revoker=revoker, rest_url=args.rest_url)
+        orc = _revoke_guarded(agent, old, revoker, args.rest_url)
         if orc != 0:
-            print(f"error: the REPLACED token could not be revoked (rc={orc}); it stays "
+            print(f"error: the REPLACED token could not be revoked ({_rc_text(orc)}); it stays "
                   f"VALID. Its bearer is in the env_local_key backup of {env_file}; retire "
                   f"it with make -C pmoves cipher-revoke-token AGENT={agent} "
                   "TOKEN_UUID=<from it>", file=sys.stderr)
