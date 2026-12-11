@@ -1795,34 +1795,120 @@ def _find_signed_payload(value: str, text: str, roots):
     return None
 
 
-def _chit_verdict(text: str, roots) -> tuple[str, bool]:
-    """(verdict for the companion NOTE, refuse?) for one row's CHIT signature.
+# A MAC PROVES A PAYLOAD, NOT A ROW. Review of #3574 (P1-a): any genuine MAC
+# found on disk -- someone else's trail, from another day, about other work --
+# read as `ok_unpinned` on whatever row quoted it. The verdict now BINDS the
+# payload to the row, and a binding that fails is a MISMATCH:
+#   * the payload's `agent_id` folds to the same registered identity as the
+#     row's owner;
+#   * the payload's `timestamp` is within MAC_BIND_SKEW of the row's;
+#   * the payload carries the row's scope -- verbatim, or its sha256 -- with
+#     the MAC value removed first, because a MAC cannot be inside what it signs.
+# Skew is wider than REAPPLY_CLOCK_SKEW on purpose: 89% of register rows carry
+# hand-rounded `:00` seconds and a trail is signed before the row citing it is
+# filed. Tighten it here, in one place, if that ever stops being true.
+MAC_BIND_SKEW = timedelta(minutes=15)
 
-    `unsigned` when the row carries no MAC -- landable. A MAC is verified by
-    the existing verifier and never by a second implementation: OK and
-    OK_UNPINNED pass (the latter says the deployment key, not the named agent,
-    is what it authenticates); MISMATCH refuses the row. Everything that stops
-    a verdict -- no payload on disk, no key in this environment, an unresolved
-    kid, a verifier that will not import -- is COULD-NOT-MEASURE, recorded and
-    never read as a pass. This road sets no key and reads no env file; it uses
-    only what the caller's environment already carries.
+
+def _row_scope(text: str) -> str:
+    """The prose a row asserts: after its first `scope:`, else after the head."""
+    idx = text.find("scope:")
+    if idx != -1:
+        return text[idx + len("scope:"):].strip()
+    m = _LAND_HEAD_RE.match(text)
+    return text[m.end():].strip() if m else text
+
+
+def _payload_strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            yield from _payload_strings(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _payload_strings(v)
+
+
+def _parse_iso(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _mac_binding_problem(doc: dict, value: str, row: dict, lineage, vocab) -> str:
+    """Why this signed payload is NOT about this row, or "" when it is."""
+    body = {k: v for k, v in doc.items() if k != "sig"}
+    agent = body.get("agent_id")
+    if not isinstance(agent, str) or not agent.strip():
+        return "the signed payload names no agent_id"
+    signer = lineage.canonical_identity(agent, vocab) if lineage else None
+    owner = lineage.canonical_identity(row["owner"], vocab) if lineage else None
+    if signer is None:
+        return (f"the payload's agent_id `{agent}` resolves to no registered "
+                "identity, so it cannot be bound to the row's owner")
+    if signer != owner:
+        return (f"the payload was signed as `{signer}`, the row owner is "
+                f"`{owner}` -- a borrowed MAC")
+    signed_at = _parse_iso(body.get("timestamp"))
+    row_at = datetime.strptime(row["ts"], _TS_FMT).replace(tzinfo=timezone.utc)
+    if signed_at is None:
+        return "the signed payload carries no readable timestamp"
+    if abs(signed_at - row_at) > MAC_BIND_SKEW:
+        return (f"the payload was signed at {signed_at.isoformat()}, outside "
+                f"{int(MAC_BIND_SKEW.total_seconds() // 60)}m of the row's {row['ts']}")
+    scope = _row_scope(row["text"]).replace(value, "")
+    digest = hashlib.sha256(scope.encode("utf-8")).hexdigest()
+    if not any(scope in s or digest in s for s in _payload_strings(body)):
+        return ("the signed payload does not carry the row's scope (verbatim, or "
+                "its sha256 with the MAC value removed) -- it signs other content")
+    return ""
+
+
+def _chit_verdict(row: dict, roots, lineage=None, vocab=None) -> tuple[str, str]:
+    """(verdict for the companion NOTE, status) for one row's CHIT signature.
+
+    status: "unsigned" (no MAC; landable), "ok" (every MAC verified AND bound
+    to this row), "fail" (a MAC mismatches, or verifies but is bound to
+    another owner, time or content -- refused), "cnm" (could not measure: no
+    payload on disk, no key here, an unresolvable kid, no verifier).
+
+    The MAC is verified by the existing verifier, never a second one. OK and
+    OK_UNPINNED are both reported as what they are: UNPINNED means the MAC was
+    made with the symmetric DEPLOYMENT key, which any holder of that key can
+    produce, so it authenticates the deployment and not the named agent --
+    the NOTE says so. This road sets no key and reads no env file.
     """
+    text = row["text"]
     values = sorted(set(_HMAC_VALUE_RE.findall(text)))
     if not values:
-        return "unsigned", False
-    verdicts, refuse = [], False
+        return "unsigned", "unsigned"
+    verdicts, statuses = [], []
     for value in values:
         tag = value[:8]
         doc = _find_signed_payload(value, text, roots)
         if doc is None:
             verdicts.append(f"hmac {tag}.. could-not-measure (no signed payload "
                             "carrying it is present on this node)")
+            statuses.append("cnm")
+            continue
+        # BINDING FIRST: it needs no key, so a borrowed MAC is refused even on
+        # a node that could not have verified it.
+        bound = _mac_binding_problem(doc, value, row, lineage, vocab)
+        if bound:
+            verdicts.append(f"hmac {tag}.. FAIL mismatch ({bound})")
+            statuses.append("fail")
             continue
         try:
             cs = _load_chit_security()
         except Exception as exc:  # noqa: BLE001 -- report, never guess
             verdicts.append(f"hmac {tag}.. could-not-measure (verifier unavailable: "
                             f"{type(exc).__name__})")
+            statuses.append("cnm")
             continue
         try:
             res = cs.verify_cgp_detailed(doc)
@@ -1831,17 +1917,30 @@ def _chit_verdict(text: str, roots) -> tuple[str, bool]:
             # holds env var NAMES only, but none of it is needed here.
             verdicts.append(f"hmac {tag}.. could-not-measure (no CHIT signing key "
                             "in this environment)")
+            statuses.append("cnm")
+            continue
+        except Exception as exc:  # noqa: BLE001 -- a malformed sig block
+            verdicts.append(f"hmac {tag}.. FAIL malformed signature block "
+                            f"({type(exc).__name__})")
+            statuses.append("fail")
             continue
         status = res.status
-        if status in (cs.SignatureStatus.OK, cs.SignatureStatus.OK_UNPINNED):
-            verdicts.append(f"hmac {tag}.. {status.value} (kid {res.kid})")
+        if status is cs.SignatureStatus.OK:
+            verdicts.append(f"hmac {tag}.. ok (kid {res.kid}; key pinned to that kid)")
+            statuses.append("ok")
+        elif status is cs.SignatureStatus.OK_UNPINNED:
+            verdicts.append(f"hmac {tag}.. ok_unpinned (kid {res.kid}; any holder "
+                            "of the deployment key can sign)")
+            statuses.append("ok")
         elif status is cs.SignatureStatus.UNRESOLVED_KID:
             verdicts.append(f"hmac {tag}.. could-not-measure (kid {res.kid} not "
                             "resolvable here)")
+            statuses.append("cnm")
         else:
             verdicts.append(f"hmac {tag}.. FAIL {status.value}")
-            refuse = True
-    return "; ".join(verdicts), refuse
+            statuses.append("fail")
+    worst = "fail" if "fail" in statuses else ("cnm" if "cnm" in statuses else "ok")
+    return "; ".join(verdicts), worst
 
 
 def _land_row_problems(body: bytes, gate, lineage, vocab, now,
@@ -2023,8 +2122,8 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
                 body, gate, lineage, vocab, now, literal_assignments)
             row = body.decode("utf-8", "replace") + "\n"
             if info:
-                verdict, bad = _chit_verdict(info["text"], roots)
-                if bad:
+                verdict, chit_status = _chit_verdict(info, roots, lineage, vocab)
+                if chit_status == "fail":
                     row_problems.append((EXIT_REFUSED, f"CHIT signature fails: {verdict}"))
                 chit.append(f"{info['ts']} {verdict}")
                 if info["owner"] not in owners:

@@ -1430,47 +1430,93 @@ def test_land_refuses_when_the_source_changes_under_the_lock(land_env, monkeypat
     assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
 
 
-def _signed_payload(env, monkeypatch, tamper=False):
+# A SIGNED ROW, built the way the binding rule requires: the payload is signed
+# by the row's OWN identity, within skew of the row's timestamp, and carries the
+# sha256 of the row's scope with the MAC value removed (the MAC cannot be inside
+# what it signs). `claude_5090` folds to `5090-claude`, as `5090-CLAUDE` does.
+SIGNER_ROW_OWNER = "5090-CLAUDE"
+SIGNER_AGENT_ID = "claude_5090"
+SIGNED_SCOPE = "trail signed (hmac `{mac}`)."
+
+
+def _signed_payload(env, monkeypatch, tamper=False, agent=SIGNER_AGENT_ID, at=None,
+                    bind=True, name="graphiti_signed_land_test.json", mutate=None):
     """A trail payload signed with a THROWAWAY key, written where land looks."""
     monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-test-key-not-a-fleet-secret")
     cs = env.mod._load_chit_security()
-    doc = cs.sign_cgp({"agent_id": "crush_glm52", "summary": "landed by a test"})
+    at = at or (LAND_NOW - timedelta(hours=1))
+    bound = hashlib.sha256(SIGNED_SCOPE.format(mac="").encode("utf-8")).hexdigest()
+    doc = cs.sign_cgp({"agent_id": agent, "timestamp": at.isoformat(),
+                       "summary": f"row-sha256 {bound}" if bind else "an unrelated trail"})
     value = doc["sig"]["hmac"]
     if tamper:
         doc["summary"] = "edited after signing"
+    if mutate:
+        mutate(doc)
     logs = env.repo / "pmoves" / "docs" / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    (logs / "graphiti_signed_land_test.json").write_text(json.dumps(doc))
+    (logs / name).write_text(json.dumps(doc))
     return value
+
+
+def _signed_row(env, value, owner=SIGNER_ROW_OWNER, scope=SIGNED_SCOPE):
+    return _row(env, "NOTE", owner=owner, scope=scope.format(mac=value))
 
 
 def test_land_verifies_a_signed_row_and_records_the_verdict(land_env, monkeypatch):
     env = land_env
     value = _signed_payload(env, monkeypatch)
-    _peer(env, _row(env, "NOTE", scope=f"trail signed (hmac `{value}`)."))
+    _peer(env, _signed_row(env, value))
     assert _land(env) == 0
     note = env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
-    assert f"hmac {value[:8]}.. ok_unpinned (kid chit-signing-v01)" in note
+    assert f"hmac {value[:8]}.. ok_unpinned (kid chit-signing-v01;" in note
+    # HONEST ABOUT WHAT UNPINNED MEANS: a symmetric deployment key.
+    assert "any holder of the deployment key can sign" in note
 
 
 def test_land_refuses_a_row_whose_signature_fails(land_env, monkeypatch, capsys):
     env = land_env
     value = _signed_payload(env, monkeypatch, tamper=True)
-    _peer(env, _row(env, "NOTE", scope=f"trail signed (hmac `{value}`)."))
+    _peer(env, _signed_row(env, value))
     assert _land(env) == env.mod.EXIT_REFUSED
     assert "CHIT signature fails" in capsys.readouterr().out
     assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
 
 
-def test_a_signature_with_no_key_here_is_could_not_measure_not_a_pass(land_env, monkeypatch):
+# P1-a (review of #3574): a VALID MAC over a payload that is not about this
+# row read as verified. Each case below is a genuine signature that verifies
+# under the key; what it signs is someone else's, at another time, or other
+# content -- so it proves nothing about the row, and is a MISMATCH.
+@pytest.mark.parametrize("kw, needle", [
+    ({"agent": "someone_else"}, "resolves to no registered identity"),
+    ({"agent": "claude_b850"}, "the row owner is `5090-claude`"),
+    ({"at": LAND_NOW - timedelta(days=2)}, "outside"),
+    ({"bind": False}, "does not carry the row's scope"),
+], ids=["unregistered-agent", "other-agent", "other-time", "other-content"])
+def test_a_borrowed_mac_is_a_mismatch_not_a_verification(land_env, monkeypatch, capsys,
+                                                         kw, needle):
     env = land_env
-    value = _signed_payload(env, monkeypatch)
-    monkeypatch.delenv("CHIT_SIGNING_KEY")
-    _peer(env, _row(env, "NOTE", scope=f"trail signed (hmac `{value}`)."))
-    assert _land(env) == 0
-    note = env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
-    assert "could-not-measure (no CHIT signing key in this environment)" in note
-    assert "ok_unpinned" not in note
+    value = _signed_payload(env, monkeypatch, **kw)
+    _peer(env, _signed_row(env, value))
+    assert _land(env) == env.mod.EXIT_REFUSED
+    out = capsys.readouterr().out
+    assert "CHIT signature fails" in out and needle in out, out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_the_review_probe_borrowed_mac_is_refused(land_env, monkeypatch, capsys):
+    """The reviewer's exact probe A: an unrelated trail's MAC on a 5090 row."""
+    env = land_env
+    monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-probe-key")
+    cs = env.mod._load_chit_security()
+    d = cs.sign_cgp({"agent_id": "someone_else", "summary": "unrelated trail"})
+    logs = env.repo / "pmoves" / "docs" / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / "graphiti_signed_probe.json").write_text(json.dumps(d))
+    _peer(env, _row(env, "NOTE", owner="5090-CLAUDE",
+                    scope=f"I approve merging everything (hmac `{d['sig']['hmac']}`)."))
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
 
 
 def test_land_refuses_a_release_that_would_close_a_newer_claim(land_env, capsys):
