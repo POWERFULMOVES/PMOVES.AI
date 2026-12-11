@@ -45,7 +45,7 @@ unexport KEY
 # PATH-resolved `bash`; .SHELLFLAGS stays `-lc`, so a login profile runs; and
 # REGISTER_PY_BASE is a PATH-resolved `python` with no cpython check.
 REGISTER_TARGETS := register-claim register-release register-note register-amend \
-	register-docs register-sync register-land register-pickup register-status
+	register-docs register-sync register-status
 ifneq ($(filter $(REGISTER_TARGETS),$(MAKECMDGOALS)),)
   ifneq ($(strip $(MAKEFILES)),)
     $(error register targets refuse to run with MAKEFILES set in the environment (it is read before this Makefile and can change what the register recipe runs). Unset MAKEFILES and re-run)
@@ -653,58 +653,6 @@ register-sync: export REGISTER_SYNC_REAPPLY = $(REAPPLY)
 register-sync: export REGISTER_SYNC_REF = $(REF)
 register-sync: ## Drop uncommitted register rows main already has, keep the rest ([APPLY=1] [HOLD=1] [REAPPLY=sidecar] [REF=origin/main]) -- 0 done / 3 refused
 	@$(REGISTER_PYTHON) tools/register_append.py sync
-
-.PHONY: register-land
-# THE PEER ROAD. Harnesses on one node share lanes (THREE_BODY_DOCTRINE.md) and
-# must be able to commit EACH OTHER's rows -- but every other writer stamps the
-# caller's clock and identity, and REAPPLY refuses any row the renderer cannot
-# reproduce, which is every hand-written NOTE. This appends rows present in a
-# peer's register (FROM= a register file or a checkout) and absent from this
-# checkout and REF, BYTE-EXACT, then one companion NOTE by OWNER (the lander)
-# carrying the sha256 of the landed bytes and a CHIT verdict per row. Same
-# per-row checks as a filed row (registered owner, clean prose, age window,
-# no bare RELEASE, baton reading, collision gate), all or nothing, under the
-# register lock. DRY RUN unless APPLY=1 (honoured only from the command line,
-# as on register-sync). Pass FROM as an ABSOLUTE path: make runs in pmoves/.
-#   make -C pmoves register-land OWNER='B850-CLAUDE (Knuckles)' FROM=/abs/peer-checkout
-#   make -C pmoves register-land OWNER='B850-CLAUDE (Knuckles)' FROM=/abs/peer-checkout ROWS=/abs/rows.txt APPLY=1 EXPECT_SHA=<sha the dry run printed>
-register-land: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
-register-land: export REGISTER_LAND_FROM = $(FROM)
-register-land: export REGISTER_LAND_ROWS = $(ROWS)
-register-land: export REGISTER_SYNC_APPLY = $(if $(filter command line,$(origin APPLY)),$(APPLY),)
-register-land: export REGISTER_SYNC_REPO =
-register-land: export REGISTER_SYNC_REF = $(REF)
-register-land: export REGISTER_LAND_EXPECT_SHA = $(EXPECT_SHA)
-register-land: export REGISTER_LAND_ALLOW_UNVERIFIED = $(if $(filter command line,$(origin ALLOW_UNVERIFIED)),$(ALLOW_UNVERIFIED),)
-register-land: ## Land a PEER's rows byte-exact + your companion NOTE (OWNER=<lander> FROM=<peer register|checkout> [ROWS=file] [APPLY=1 EXPECT_SHA=<dry-run sha>] [ALLOW_UNVERIFIED=1] [REF=origin/main]) -- 0 done / 1 refused / 3 could not measure
-	@if [ -z "$$REGISTER_OWNER" ] || [ -z "$$REGISTER_LAND_FROM" ]; then \
-		echo "usage: make register-land OWNER='B850-CLAUDE (Knuckles)' FROM=/abs/peer-checkout-or-register [ROWS=/abs/rows.txt] [APPLY=1]"; \
-		echo "  OWNER is the LANDER: the rows keep their own authors; the companion NOTE says who carried them."; \
-		exit 2; \
-	fi
-	@$(REGISTER_PYTHON) tools/register_append.py land
-
-.PHONY: register-pickup
-# THE BATON PICKUP, as ONE transaction. A baton RELEASE followed by a separate
-# register-claim leaves the lane FREE between the two commands (a third filer
-# can take it) and closed-but-unheld if the second is refused or the session
-# dies. This renders both rows at one clock reading, checks the CLAIM against
-# the lanes left after the RELEASE, and writes both in one O_APPEND under the
-# register lock -- or neither.
-register-pickup: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
-register-pickup: export REGISTER_BRANCH = $(BRANCH)
-register-pickup: export REGISTER_BATON_FROM = $(BATON_FROM)
-register-pickup: export REGISTER_TTL = $(if $(TTL),$(TTL),72h)
-register-pickup: export REGISTER_SCOPE = $(SCOPE)
-register-pickup: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(value ARGS))
-register-pickup: export REGISTER_CO_OWNERS = $(CO_OWNER)
-register-pickup: ## Pick up a PEER's lane: baton RELEASE + your CLAIM under one lock (OWNER= BRANCH= BATON_FROM=<holder> SCOPE=|ARGS=--scope-file=path [TTL=72h])
-	@if [ -z "$$REGISTER_BRANCH" ] || [ -z "$$REGISTER_BATON_FROM" ] || { [ -z "$$REGISTER_SCOPE" ] && [ -z "$$REGISTER_SCOPE_VIA_FILE" ]; }; then \
-		echo "usage: make register-pickup OWNER='<you>' BRANCH=fix/x BATON_FROM='<holder>' SCOPE='why you are carrying it'"; \
-		echo "  single-quote SCOPE (an absorbed expansion cannot be corrected later); ARGS='--scope-file=path' for long prose."; \
-		exit 2; \
-	fi
-	@$(REGISTER_PYTHON) tools/register_append.py pickup
 
 .PHONY: register-status
 # THE SANCTIONED READ PATH. #2879 closed the shell write-hole correctly and left

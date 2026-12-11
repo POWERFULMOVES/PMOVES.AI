@@ -780,12 +780,12 @@ def stub_docker_env(tmp_path_factory):
         pytest.skip("stub tool dir uses POSIX sh recorders")
     return _docker_guard().build_stub_env(tmp_path_factory.mktemp("stub-docker"), stub_make=False)
 REGISTER_TARGETS = ("register-claim", "register-release", "register-amend",
-                    "register-docs", "register-note", "register-land",
-                    "register-pickup", "register-sync", "register-status")
+                    "register-docs", "register-note", "register-sync",
+                    "register-status")
 # Everything a caller supplies. ARGS included since review of #3574 (P1-c): it
 # was "expanded deliberately" as flags, and `ARGS='--dry-run ; cmd'` ran cmd.
 FIELD_VARS = ("OWNER", "BRANCH", "SCOPE", "TTL", "CO_OWNER", "ANCHOR", "TEXT_FILE",
-              "FROM", "ROWS", "BATON_FROM", "ARGS")
+              "BATON_FROM", "ARGS")
 
 
 def _register_recipe_lines():
@@ -1143,7 +1143,7 @@ def test_register_note_accepts_a_scope_file(tmp_path, stub_docker_env):
     tool ever read the file. `--dry-run`: rendered, never written -- a NOTE dry
     run returns before the register is even read."""
     scope = tmp_path / "scope.txt"
-    scope.write_text("a fact carried in a file, not a command string.\n")
+    scope.write_text("a fact carried in a file, not a command string.\n", encoding="utf-8")
     r = subprocess.run(
         ["make", "-C", str(MAKEFILE.parent), "register-note", "OWNER=PROBE-NODE",
          f"ARGS=--scope-file={scope} --dry-run"],
@@ -1152,472 +1152,6 @@ def test_register_note_accepts_a_scope_file(tmp_path, stub_docker_env):
     assert r.returncode == 0, f"{r.stdout}\n{r.stderr}"
     assert "NOTE `PROBE-NODE`" in r.stdout
     assert "a fact carried in a file" in r.stdout
-
-
-# --- pickup: baton RELEASE + CLAIM, one transaction ---------------------------
-
-def _open_lanes(mod) -> dict:
-    gate = mod._load_gate()
-    text = mod.REGISTER.read_text(encoding="utf-8")
-    return {k: set().union(*(r[1] for r in v))
-            for k, v in gate.open_claims_in(text).items()}
-
-
-def test_pickup_writes_the_baton_and_the_claim_in_one_append(mod, monkeypatch):
-    writes = []
-    real = mod._append_checked
-    monkeypatch.setattr(mod, "_append_checked",
-                        lambda reg, data: (writes.append(data), real(reg, data)))
-    rc = mod.main(["pickup", "--owner", "AGENT-B", "--branch", "feat/widget",
-                   "--baton-from", "AGENT-A", "--scope", "carrying it while A is down"])
-    assert rc == mod.EXIT_OK
-    rows = _rows(mod)
-    assert len(rows) == 3
-    assert "RELEASE `AGENT-B`" in rows[1] and "baton-from: `AGENT-A`" in rows[1]
-    assert "CLAIM `AGENT-B`" in rows[2] and "branch: `feat/widget`" in rows[2]
-    assert rows[1][:24] == rows[2][:24], "both rows must carry one clock reading"
-    assert len(writes) == 1, "the pair must be ONE write, or the lane is free between them"
-    lanes = _open_lanes(mod)
-    assert lanes.get("AGENT-B") == {"feat/widget"}
-    assert "AGENT-A" not in lanes
-
-
-def test_pickup_writes_neither_row_when_a_third_owner_also_holds_the_lane(mod, capsys):
-    with open(mod.REGISTER, "a", encoding="utf-8") as fh:
-        fh.write("- `2026-01-02T00:00:00Z` CLAIM `AGENT-C` branch: `feat/widget` "
-                 "· scope: also here.\n")
-    before = mod.REGISTER.read_bytes()
-    rc = mod.main(["pickup", "--owner", "AGENT-B", "--branch", "feat/widget",
-                   "--baton-from", "AGENT-A", "--scope", "carrying it"])
-    assert rc == mod.EXIT_REFUSED
-    assert "already claimed by `AGENT-C`" in capsys.readouterr().err
-    assert mod.REGISTER.read_bytes() == before, "a refused pickup wrote a row"
-
-
-def test_pickup_of_a_lane_the_holder_does_not_hold_writes_nothing(mod, capsys):
-    before = mod.REGISTER.read_bytes()
-    rc = mod.main(["pickup", "--owner", "AGENT-B", "--branch", "feat/not-held",
-                   "--baton-from", "AGENT-A", "--scope", "carrying it"])
-    assert rc == mod.EXIT_REFUSED
-    assert "closes nothing" in capsys.readouterr().err
-    assert mod.REGISTER.read_bytes() == before
-
-
-def test_pickup_needs_a_holder(mod):
-    before = mod.REGISTER.read_bytes()
-    assert mod.main(["pickup", "--owner", "AGENT-B", "--branch", "feat/widget",
-                     "--scope", "s"]) == mod.EXIT_UNMEASURED
-    assert mod.REGISTER.read_bytes() == before
-
-
-# --- land: a peer harness's rows, byte-exact ---------------------------------
-#
-# Everything runs against a THROWAWAY git repository in tmp_path (main plus an
-# `upstream` ref standing in for origin/main) and a peer register FILE beside
-# it. Nothing here reads or writes the real register.
-#
-# FIXTURE: Crush's two real hand-written NOTEs (lines 1-2) and a RELEASE since
-# superseded on main (line 3), copied from the B850 batch. One substitution:
-# a real Tailscale IP in line 2 is a hostname here, because the damage-control
-# topology pattern flags real tailnet IPs in committed files. It changes no
-# character class the checks read.
-
-FIXTURE = Path(__file__).resolve().parent / "fixtures" / "register_peer_land_crush_rows.txt"
-# Assembled, not literal: see pmoves/tests/hooks/test_claim_collision_substitution.py.
-REG_NAME = "AGNOTE4482" + "PHI.t1.md"
-REG_REL = "pmoves/docs/AGENTS/" + REG_NAME
-LANDER = "B850-CLAUDE (Knuckles)"
-PEER = "CRUSH-GLM52 (Knuckles)"
-# Pinned, so the fixture rows' real timestamps stay inside the 30-day window
-# however long this suite lives. Line 3 is 2026-12-11T01:18:57Z.
-LAND_NOW = datetime(2026, 12, 11, 2, 0, 0, tzinfo=timezone.utc)
-LAND_BASE = ("# register\n\n## Active Claim Register\n"
-             "- `2026-11-20T00:00:00Z` CLAIM `5090-CLAUDE` branch: "
-             "`feat/held-by-5090` · scope: holding.\n")
-
-
-def _fixture_rows() -> list:
-    return [line for line in FIXTURE.read_bytes().split(b"\n") if line]
-
-
-def _lgit(repo: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t",
-                    "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
-                    *args], check=True, capture_output=True, text=True)
-
-
-@pytest.fixture()
-def land_env(tmp_path, monkeypatch):
-    m = _load()
-    repo = tmp_path / "repo"
-    (repo / "pmoves" / "docs" / "AGENTS").mkdir(parents=True)
-    _lgit(repo, "init", "-q", "-b", "main")
-    _lgit(repo, "config", "core.autocrlf", "false")
-    (repo / "pmoves" / ".gitignore").write_text("data/register-sync/\n")
-    reg = repo / REG_REL
-    reg.write_bytes(LAND_BASE.encode("utf-8"))
-    _lgit(repo, "add", "-A")
-    _lgit(repo, "commit", "-q", "-m", "base")
-    _lgit(repo, "branch", "upstream")
-    peer = tmp_path / "peer"
-    peer.mkdir()
-    # No signing material from the caller's shell reaches these tests; the
-    # CHIT tests below provision a THROWAWAY key themselves.
-    for name in [k for k in os.environ if k.startswith("CHIT_")]:
-        monkeypatch.delenv(name)
-    return SimpleNamespace(mod=m, repo=repo, reg=reg, src=peer / REG_NAME, tmp=tmp_path)
-
-
-def _peer(env, *rows) -> None:
-    env.src.write_bytes(LAND_BASE.encode("utf-8") + b"".join(r + b"\n" for r in rows))
-
-
-def _land(env, apply=True, rows=None, **kw) -> int:
-    """land_rows with the CLI's exception-to-exit mapping (see `_dispatch`)."""
-    rows_file = None
-    if rows is not None:
-        rows_file = env.tmp / "rows.txt"
-        rows_file.write_bytes(b"".join(r + b"\n" for r in rows))
-    kw.setdefault("now", LAND_NOW)
-    if apply and "expect_sha" not in kw:
-        # What the dry run would print: the sha256 of the planned rows, read
-        # through the tool's own plan. Tests of EXPECT_SHA itself pass it.
-        kw["expect_sha"] = _planned_sha(env, rows)
-    try:
-        return env.mod.land_rows(env.repo, env.src, kw.pop("lander", LANDER),
-                                 "upstream", apply, rows_file=rows_file, **kw)
-    except env.mod.SyncLaneHeld:
-        return env.mod.EXIT_REFUSED
-    except env.mod.SyncRefused:
-        return env.mod.EXIT_UNMEASURED
-
-
-def _planned_sha(env, rows=None) -> str:
-    ref_blob = subprocess.run(["git", "-C", str(env.repo), "show", f"upstream:{REG_REL}"],
-                              capture_output=True, check=True).stdout
-    src_path = env.src / REG_REL if env.src.is_dir() else env.src
-    src = src_path.read_bytes() if src_path.is_file() else b""
-    todo = env.mod._land_plan(src, env.reg.read_bytes(), ref_blob, rows)[0]
-    return hashlib.sha256(b"".join(r + b"\n" for r in todo)).hexdigest()
-
-
-def _row(env, kind, owner=PEER, branch="", scope="a fact.", at=None, baton_from=""):
-    return env.mod.build_row(kind=kind, owner=owner, branch=branch, scope=scope,
-                             now=at or LAND_NOW - timedelta(hours=1),
-                             baton_from=baton_from).rstrip("\n").encode("utf-8")
-
-
-def test_the_fixture_notes_fail_the_reapply_round_trip_failing_before(land_env):
-    """FAILING-BEFORE, on the road that still exists: REAPPLY refuses both NOTEs.
-
-    The real HOLD -> REAPPLY sequence, not a call to the private checker: the
-    rows are appended to the target's working register, held into a sidecar by
-    `sync --hold --apply`, and reapplied. The round-trip runs before the
-    timestamp window, so the refusal is the renderer's whatever the date.
-    """
-    env, mod = land_env, land_env.mod
-    r1, r2 = _fixture_rows()[:2]
-    with open(env.reg, "ab") as fh:
-        fh.write(r1 + b"\n" + r2 + b"\n")
-    assert mod.sync_register(env.repo, "upstream", apply=True, hold=True) == 0
-    keep = next((env.repo / "pmoves" / "data" / "register-sync").glob("*.keep.md"))
-    with pytest.raises(mod.SyncRefused, match="not a row the append roads render"):
-        mod.reapply_sidecar(env.repo, keep, "upstream", apply=True)
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_land_carries_the_crush_notes_byte_exact_under_a_hashed_note(land_env):
-    env = land_env
-    r1, r2 = _fixture_rows()[:2]
-    _peer(env, r1, r2)
-    before = env.reg.read_bytes()
-    assert _land(env, rows=[r1, r2]) == 0
-    after = env.reg.read_bytes()
-    landed = r1 + b"\n" + r2 + b"\n"
-    assert after.startswith(before + landed), "the rows did not land byte-exact"
-    note = after[len(before + landed):].decode("utf-8")
-    assert note.count("\n") == 1 and note.endswith("\n"), "exactly one companion row"
-    assert note.startswith("- `2026-12-11T02:00:00Z` NOTE `B850-CLAUDE (Knuckles)` · scope: "
-                           "LANDED 2 row(s) for `CRUSH-GLM52 (Knuckles)` from ")
-    assert f"sha256={hashlib.sha256(landed).hexdigest()}" in note
-    assert "2026-11-29T22:10:00Z unsigned" in note and "2026-11-29T22:12:00Z unsigned" in note
-    assert str(env.tmp) not in note, "the NOTE leaked an absolute path"
-    # The rows are what the gate reads, and the note changed no lane.
-    gate = env.mod._load_gate()
-    assert gate.open_claims_in(after.decode()) == gate.open_claims_in(before.decode())
-
-    # IDEMPOTENT: a re-run finds both rows present and writes nothing at all.
-    assert _land(env, rows=[r1, r2]) == 0
-    assert _land(env) == 0
-    assert env.reg.read_bytes() == after
-
-
-def test_land_without_rows_takes_exactly_what_the_target_lacks(land_env, capsys):
-    env = land_env
-    r1, r2 = _fixture_rows()[:2]
-    _peer(env, r1, r2)
-    assert _land(env, apply=False) == 0
-    out = capsys.readouterr().out
-    assert out.count("  LAND ") == 2 and "DRY RUN" in out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8"), "a dry run wrote"
-
-
-def test_land_through_the_cli_maps_exits(land_env, capsys):
-    env = land_env
-    row = _row(env, "NOTE", at=datetime.now(timezone.utc) - timedelta(hours=1))
-    _peer(env, row)
-    argv = ["land", "--repo", str(env.repo), "--ref", "upstream", "--owner", LANDER,
-            "--from", str(env.src)]
-    assert env.mod.main(argv) == 0
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-    assert env.mod.main(argv + ["--apply"]) == env.mod.EXIT_UNMEASURED  # no EXPECT_SHA
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-    sha = hashlib.sha256(row + b"\n").hexdigest()
-    assert env.mod.main(argv + ["--apply", "--expect-sha", sha]) == 0
-    assert row + b"\n" in env.reg.read_bytes()
-    assert env.mod.main(["land", "--repo", str(env.repo), "--owner", LANDER,
-                         "--from", str(env.tmp / "nope")]) == env.mod.EXIT_UNMEASURED
-
-
-@pytest.mark.parametrize("make, needle", [
-    (lambda e: _row(e, "NOTE", owner="NOBODY-REAL-AGENT"), "not a registered identity"),
-    (lambda e: _row(e, "NOTE", at=LAND_NOW + timedelta(hours=1)), "in the future"),
-    (lambda e: _row(e, "NOTE", at=LAND_NOW - timedelta(days=31)), "older than 30d"),
-    (lambda e: _row(e, "RELEASE"), "bare RELEASE"),
-    (lambda e: _row(e, "NOTE", scope="the env had FOO_TOKEN= set"), "absorbed"),
-    (lambda e: _row(e, "CLAIM", branch="feat/held-by-5090"), "already claimed by `5090-CLAUDE`"),
-    (lambda e: b"- " + _fixture_rows()[0], "the header is not"),
-], ids=["unregistered-owner", "future-ts", "too-old-ts", "bare-release",
-        "expansion-symptom", "claim-collides-with-third-owner", "doubled-bullet-source"])
-def test_land_refuses_a_bad_row_and_writes_nothing(land_env, capsys, make, needle):
-    env = land_env
-    good = _fixture_rows()[0]
-    bad = make(env)
-    _peer(env, good, bad)
-    before = env.reg.read_bytes()
-    assert _land(env) == env.mod.EXIT_REFUSED
-    cap = capsys.readouterr()
-    assert needle in cap.out + cap.err, cap.out + cap.err
-    assert env.reg.read_bytes() == before, "all or nothing: the good row landed too"
-
-
-def test_land_refuses_a_rows_line_absent_from_the_source(land_env, capsys):
-    env = land_env
-    r1 = _fixture_rows()[0]
-    _peer(env, r1)
-    assert _land(env, rows=[r1, b"NOT-IN-SOURCE-" + b"Q" * 40]) == env.mod.EXIT_REFUSED
-    cap = capsys.readouterr()
-    assert "not a ledger row of the source" in cap.err
-    # NEVER ECHOED (review P2): a count and ROWS line numbers, not the text.
-    assert "NOT-IN-SOURCE" not in cap.out + cap.err
-    assert "ROWS line(s) 2" in cap.out + cap.err
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_a_row_main_carries_with_a_doubled_bullet_is_present(land_env, capsys):
-    """Main's three CRUSH rows start `- - `; the single-bullet copy is the same
-    row, for land AND for sync -- and main's bytes are not rewritten."""
-    env, mod = land_env, land_env.mod
-    r1 = _fixture_rows()[0]
-    _lgit(env.repo, "checkout", "-q", "upstream")
-    env.reg.write_bytes(LAND_BASE.encode("utf-8") + b"- " + r1 + b"\n")
-    _lgit(env.repo, "commit", "-q", "-am", "doubled bullet")
-    _lgit(env.repo, "checkout", "-q", "main")
-    _peer(env, r1)
-    assert _land(env) == 0
-    assert "SKIP present" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-    ref_blob = LAND_BASE.encode("utf-8") + b"- " + r1 + b"\n"
-    assert mod.classify_uncommitted([r1 + b"\n"], ref_blob) == [(mod.ON_MAIN, r1 + b"\n")]
-
-
-def test_land_refuses_when_the_source_changes_under_the_lock(land_env, monkeypatch, capsys):
-    env, mod = land_env, land_env.mod
-    r1, r2 = _fixture_rows()[:2]
-    _peer(env, r1, r2)
-    real = mod.register_lock
-
-    @contextlib.contextmanager
-    def edit_then_lock(target, timeout=None):
-        data = env.src.read_bytes()
-        env.src.write_bytes(data.replace(r2, r2[:-1] + b"?"))   # one byte
-        with real(target, timeout):
-            yield
-
-    monkeypatch.setattr(mod, "register_lock", edit_then_lock)
-    assert _land(env) == mod.EXIT_UNMEASURED
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-# A SIGNED ROW, built the way the binding rule requires: the payload is signed
-# by the row's OWN identity, within skew of the row's timestamp, and carries the
-# sha256 of the row's scope with the MAC value removed (the MAC cannot be inside
-# what it signs). `claude_5090` folds to `5090-claude`, as `5090-CLAUDE` does.
-SIGNER_ROW_OWNER = "5090-CLAUDE"
-SIGNER_AGENT_ID = "claude_5090"
-SIGNED_SCOPE = "trail signed (hmac `{mac}`)."
-
-
-def _signed_payload(env, monkeypatch, tamper=False, agent=SIGNER_AGENT_ID, at=None,
-                    bind=True, name="graphiti_signed_land_test.json", mutate=None,
-                    owner=SIGNER_ROW_OWNER):
-    """A trail payload signed with a THROWAWAY key, written where land looks."""
-    monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-test-key-not-a-fleet-secret")
-    cs = env.mod._load_chit_security()
-    at = at or (LAND_NOW - timedelta(hours=1))
-    # THE WHOLE ROW with the MAC removed (review round 2, P2-a): header, kind,
-    # owner, branch and scope are all covered, not a scope substring.
-    bound = hashlib.sha256(
-        _signed_row(env, "", owner=owner).rstrip(b"\n")).hexdigest()
-    doc = cs.sign_cgp({"agent_id": agent, "timestamp": at.isoformat(),
-                       "summary": f"row-sha256 {bound}" if bind else "an unrelated trail"})
-    value = doc["sig"]["hmac"]
-    if tamper:
-        doc["summary"] = "edited after signing"
-    if mutate:
-        mutate(doc)
-    logs = env.repo / "pmoves" / "docs" / "logs"
-    logs.mkdir(parents=True, exist_ok=True)
-    (logs / name).write_text(json.dumps(doc))
-    return value
-
-
-def _signed_row(env, value, owner=SIGNER_ROW_OWNER, scope=SIGNED_SCOPE):
-    return _row(env, "NOTE", owner=owner, scope=scope.format(mac=value))
-
-
-def test_land_verifies_a_signed_row_and_records_the_verdict(land_env, monkeypatch):
-    env = land_env
-    value = _signed_payload(env, monkeypatch)
-    _peer(env, _signed_row(env, value))
-    assert _land(env) == 0
-    note = env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
-    assert f"hmac {value[:8]}.. ok_unpinned (kid chit-signing-v01;" in note
-    # HONEST ABOUT WHAT UNPINNED MEANS: a symmetric deployment key.
-    assert "any holder of the deployment key can sign" in note
-
-
-def test_land_refuses_a_row_whose_signature_fails(land_env, monkeypatch, capsys):
-    env = land_env
-    value = _signed_payload(env, monkeypatch, tamper=True)
-    _peer(env, _signed_row(env, value))
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert "CHIT signature fails" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-# P1-a (review of #3574): a VALID MAC over a payload that is not about this
-# row read as verified. Each case below is a genuine signature that verifies
-# under the key; what it signs is someone else's, at another time, or other
-# content -- so it proves nothing about the row, and is a MISMATCH.
-@pytest.mark.parametrize("kw, needle", [
-    ({"agent": "claude_b850"}, "the row owner is `5090-claude`"),
-    ({"at": LAND_NOW - timedelta(days=2)}, "outside"),
-    ({"bind": False}, "does not carry this WHOLE row"),
-], ids=["other-agent", "other-time", "other-content"])
-def test_a_borrowed_mac_is_a_mismatch_not_a_verification(land_env, monkeypatch, capsys,
-                                                         kw, needle):
-    env = land_env
-    value = _signed_payload(env, monkeypatch, **kw)
-    _peer(env, _signed_row(env, value))
-    assert _land(env) == env.mod.EXIT_REFUSED
-    out = capsys.readouterr().out
-    assert "CHIT signature fails" in out and needle in out, out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_the_review_probe_borrowed_mac_is_refused(land_env, monkeypatch, capsys):
-    """The reviewer's exact probe A: an unrelated trail's MAC on a 5090 row."""
-    env = land_env
-    monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-probe-key")
-    cs = env.mod._load_chit_security()
-    d = cs.sign_cgp({"agent_id": "someone_else", "summary": "unrelated trail"})
-    logs = env.repo / "pmoves" / "docs" / "logs"
-    logs.mkdir(parents=True, exist_ok=True)
-    (logs / "graphiti_signed_probe.json").write_text(json.dumps(d))
-    _peer(env, _row(env, "NOTE", owner="5090-CLAUDE",
-                    scope=f"I approve merging everything (hmac `{d['sig']['hmac']}`)."))
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_land_refuses_a_release_that_would_close_a_newer_claim(land_env, capsys):
-    """File order is the ledger's order: an old RELEASE appended after a newer
-    CLAIM on the same lane would close the newer one."""
-    env = land_env
-    claim = _row(env, "CLAIM", branch="feat/peer-lane", at=LAND_NOW - timedelta(hours=1))
-    with open(env.reg, "ab") as fh:
-        fh.write(claim + b"\n")
-    old_release = _row(env, "RELEASE", branch="feat/peer-lane", at=LAND_NOW - timedelta(hours=5))
-    _peer(env, old_release)
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert "out of order" in capsys.readouterr().out
-
-
-def test_land_refuses_an_unregistered_lander(land_env):
-    env = land_env
-    _peer(env, _fixture_rows()[0])
-    assert _land(env, lander="NOBODY-REAL-AGENT") == env.mod.EXIT_REFUSED
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_land_never_reads_an_env_file(land_env):
-    env = land_env
-    secret = env.tmp / "env.shared"
-    secret.write_text("NOT_READ=1\n")
-    with pytest.raises(env.mod.SyncRefused, match="never reads"):
-        env.mod.land_rows(env.repo, secret, LANDER, "upstream", False, now=LAND_NOW)
-
-
-# P1-b (review of #3574): a landed RELEASE skipped the release road's baton
-# rules. One baton row closes ONE lane, and a baton that closes nothing is
-# refused -- exactly as `register-release BATON_FROM=` refuses them.
-
-def _commit_base(env, extra: bytes) -> bytes:
-    base = LAND_BASE.encode("utf-8") + extra
-    env.reg.write_bytes(base)
-    _lgit(env.repo, "commit", "-q", "--allow-empty", "-am", "claims")
-    _lgit(env.repo, "branch", "-f", "upstream")
-    return base
-
-
-def test_a_landed_baton_closing_an_extra_lane_is_refused(land_env, capsys):
-    """The reviewer's probe C: a baton naming feat/a whose scope also DECLARES
-    `branch: feat/b` would close both of the holder's lanes."""
-    env = land_env
-    base = _commit_base(env,
-        _row(env, "CLAIM", branch="feat/a", at=LAND_NOW - timedelta(hours=5)) + b"\n"
-        + _row(env, "CLAIM", branch="feat/b", at=LAND_NOW - timedelta(hours=5)) + b"\n")
-    rel = _row(env, "RELEASE", owner="5090-CLAUDE", branch="feat/a", baton_from=PEER,
-               scope="carrying it; also branch: `feat/b` done.")
-    env.src.write_bytes(base + rel + b"\n")
-    assert _land(env) == env.mod.EXIT_REFUSED
-    cap = capsys.readouterr()
-    assert "One baton row, one lane" in cap.out + cap.err
-    assert env.reg.read_bytes() == base
-
-
-def test_a_landed_baton_that_closes_nothing_is_refused(land_env, capsys):
-    env = land_env
-    base = _commit_base(env, b"")
-    rel = _row(env, "RELEASE", owner="5090-CLAUDE", branch="feat/never-held",
-               baton_from=PEER, scope="carrying it.")
-    env.src.write_bytes(base + rel + b"\n")
-    assert _land(env) == env.mod.EXIT_REFUSED
-    cap = capsys.readouterr()
-    assert "a baton that closes nothing" in cap.out + cap.err
-    assert env.reg.read_bytes() == base
-
-
-def test_a_landed_valid_baton_lands(land_env):
-    env = land_env
-    base = _commit_base(env,
-        _row(env, "CLAIM", branch="feat/a", at=LAND_NOW - timedelta(hours=5)) + b"\n")
-    rel = _row(env, "RELEASE", owner="5090-CLAUDE", branch="feat/a", baton_from=PEER,
-               scope="carrying it.")
-    env.src.write_bytes(base + rel + b"\n")
-    assert _land(env) == 0
-    assert rel + b"\n" in env.reg.read_bytes()
 
 
 # P1-c, the Makefile half (review of #3574): the hook only sees commands that
@@ -1650,7 +1184,7 @@ def test_register_python_cannot_be_overridden_from_the_command_line(tmp_path, st
 @pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
 def test_args_flags_still_reach_the_tool(tmp_path, stub_docker_env):
     scope = tmp_path / "scope.txt"
-    scope.write_text("a fact from a file.\n")
+    scope.write_text("a fact from a file.\n", encoding="utf-8")
     r = subprocess.run(
         ["make", "-C", str(MAKEFILE.parent), "register-note", "OWNER=PROBE-NODE",
          f"ARGS=--scope-file={scope} --dry-run"],
@@ -1666,331 +1200,6 @@ def test_register_args_refuses_an_unknown_token(mod, monkeypatch, capsys):
     assert "--definitely-not-a-flag" in capsys.readouterr().err
 
 
-# P2 (review of #3574): every MAC spelling the register uses is a MAC. Before,
-# only `hmac X` / `hmac: X` matched, so a FAILING signature written any other
-# way read as "unsigned" and landed -- the reviewer's probe B.
-@pytest.mark.parametrize("spelling", [
-    'sig {{"hmac": "{mac}"}}', "HMAC {mac}", "hmac_b64 {mac}", "hmac `{mac}`",
-], ids=["json", "upper", "hmac_b64", "backticked"])
-def test_every_mac_spelling_is_verified(land_env, monkeypatch, capsys, spelling):
-    env = land_env
-    value = _signed_payload(env, monkeypatch, tamper=True)
-    _peer(env, _signed_row(env, value, scope=f"signed: {spelling}."))
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert "CHIT signature fails" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-@pytest.mark.parametrize("token", ["hmac: AAAAAAAAAAAAAAAAAAAAAAAA",
-                                   "HMAC `Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFy`"])
-def test_a_signature_shaped_token_that_does_not_parse_is_refused(land_env, capsys, token):
-    env = land_env
-    _peer(env, _row(env, "NOTE", scope=f"signed: {token}."))
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert "signature-shaped" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_prose_about_hmac_is_not_a_signature(land_env):
-    env = land_env
-    _peer(env, _row(env, "NOTE", scope="uses hmac.compare_digest; the hmac field is "
-                                       "never computed."))
-    assert _land(env) == 0
-
-
-# P2 (review of #3574): lane state is the REF UNION the target. A checkout
-# behind the ref read only its own working tree, so a lane the ref holds was
-# invisible to both the order guard and the collision gate.
-
-def _ref_gains(env, rows: bytes) -> None:
-    _lgit(env.repo, "checkout", "-q", "upstream")
-    env.reg.write_bytes(LAND_BASE.encode("utf-8") + rows)
-    _lgit(env.repo, "commit", "-qam", "ref moved on")
-    _lgit(env.repo, "checkout", "-q", "main")
-
-
-def test_the_order_guard_reads_the_ref_too(land_env, capsys):
-    """The reviewer's probe D: the ref carries a NEWER claim the target lacks."""
-    env = land_env
-    newer = _row(env, "CLAIM", branch="feat/l", at=LAND_NOW - timedelta(hours=1))
-    older_rel = _row(env, "RELEASE", branch="feat/l", at=LAND_NOW - timedelta(hours=3))
-    _ref_gains(env, newer + b"\n")
-    env.src.write_bytes(LAND_BASE.encode("utf-8") + older_rel + b"\n" + newer + b"\n")
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert "out of order" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_the_collision_gate_reads_the_ref_too(land_env, capsys):
-    env = land_env
-    _ref_gains(env, _row(env, "CLAIM", owner="4090-CLAUDE", branch="feat/z") + b"\n")
-    _peer(env, _row(env, "CLAIM", branch="feat/z"))
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert "already claimed by `4090-CLAUDE`" in capsys.readouterr().err
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-
-# P2 (review of #3574): ROWS is an input path, so it is held to what it may be.
-# The reviewer's probe: a private-key-shaped file passed as ROWS had its
-# content echoed back as "absent" rows.
-@pytest.mark.parametrize("name", ["id_ed25519", ".mcp.json", "hosts.yml",
-                                  "gh_token.txt", "aws_credentials"])
-def test_a_secret_named_rows_file_is_never_read(land_env, capsys, name):
-    env = land_env
-    _peer(env, _row(env, "NOTE", scope="x."))
-    secret = env.tmp / name
-    secret.write_text("-----BEGIN OPENSSH PRIVATE KEY-----\nFAKEFAKEFAKEb3BlbnNzaC1rZXk\n")
-    with pytest.raises(env.mod.SyncRefused, match="never reads"):
-        env.mod.land_rows(env.repo, env.src, LANDER, "upstream", False,
-                          rows_file=secret, now=LAND_NOW)
-    cap = capsys.readouterr()
-    assert "FAKEFAKEFAKE" not in cap.out + cap.err
-
-
-def test_a_rows_file_that_is_not_plain_text_is_refused(land_env):
-    env = land_env
-    _peer(env, _row(env, "NOTE", scope="x."))
-    binary = env.tmp / "rows.bin"
-    binary.write_bytes(b"- `2026` NOTE \x00\x01\x02\n")
-    with pytest.raises(env.mod.SyncRefused, match="plain text"):
-        env.mod.land_rows(env.repo, env.src, LANDER, "upstream", False,
-                          rows_file=binary, now=LAND_NOW)
-    with pytest.raises(env.mod.SyncRefused, match="plain text"):
-        env.mod.land_rows(env.repo, env.src, LANDER, "upstream", False,
-                          rows_file=env.tmp, now=LAND_NOW)
-
-
-def test_a_rows_file_outside_the_scratch_and_worktree_areas_is_refused(
-        land_env, monkeypatch, tmp_path_factory):
-    env = land_env
-    _peer(env, _row(env, "NOTE", scope="x."))
-    rows = env.tmp / "rows.txt"
-    rows.write_text("x\n")
-    # The scratch area moved elsewhere: tmp_path is now OUTSIDE every area.
-    elsewhere = tmp_path_factory.mktemp("other-scratch")
-    import tempfile
-    monkeypatch.setattr(tempfile, "tempdir", str(elsewhere))
-    with pytest.raises(env.mod.SyncRefused, match="outside"):
-        env.mod.land_rows(env.repo, env.src, LANDER, "upstream", False,
-                          rows_file=rows, now=LAND_NOW)
-
-
-
-# P2 (review of #3574): APPLY lands exactly what the dry run showed, or nothing.
-def test_apply_without_the_dry_run_sha_writes_nothing(land_env, capsys):
-    env = land_env
-    _peer(env, _fixture_rows()[0])
-    with pytest.raises(env.mod.SyncRefused, match="APPLY needs EXPECT_SHA"):
-        env.mod.land_rows(env.repo, env.src, LANDER, "upstream", True, now=LAND_NOW)
-    with pytest.raises(env.mod.SyncRefused, match="is not this plan's sha256"):
-        env.mod.land_rows(env.repo, env.src, LANDER, "upstream", True, now=LAND_NOW,
-                          expect_sha="0" * 64)
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_apply_with_the_dry_run_sha_lands(land_env, capsys):
-    env = land_env
-    r1 = _fixture_rows()[0]
-    _peer(env, r1)
-    assert _land(env, apply=False) == 0
-    printed = re.search(r"sha256=([0-9a-f]{64})", capsys.readouterr().out).group(1)
-    assert printed == hashlib.sha256(r1 + b"\n").hexdigest()
-    assert _land(env, expect_sha=printed) == 0
-    assert r1 + b"\n" in env.reg.read_bytes()
-
-
-def test_land_holds_the_source_registers_lock(land_env, monkeypatch):
-    """A peer filing into its own register while we read it must be excluded:
-    the source is read under ITS lock, so a held source lock blocks the land."""
-    env = land_env
-    _peer(env, _fixture_rows()[0])
-    monkeypatch.setattr(env.mod, "LOCK_TIMEOUT_SECONDS", 0.2)
-    holder = _load()
-    with holder.register_lock(env.src):
-        with pytest.raises(env.mod.LockUnavailable):
-            _land(env)
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-# P2 (review of #3574): a MAC this node cannot measure is NOT landed by default.
-def test_an_unmeasurable_signature_is_exit_3_and_writes_nothing(land_env, monkeypatch, capsys):
-    env = land_env
-    value = _signed_payload(env, monkeypatch)
-    monkeypatch.delenv("CHIT_SIGNING_KEY")
-    _peer(env, _signed_row(env, value))
-    assert _land(env) == env.mod.EXIT_UNMEASURED
-    assert "ALLOW_UNVERIFIED=1" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_a_mac_with_no_payload_on_disk_is_exit_3(land_env):
-    env = land_env
-    _peer(env, _row(env, "NOTE", scope="signed hmac `" + "A" * 43 + "=`."))
-    assert _land(env) == env.mod.EXIT_UNMEASURED
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_allow_unverified_lands_it_and_says_so(land_env, monkeypatch):
-    env = land_env
-    value = _signed_payload(env, monkeypatch)
-    monkeypatch.delenv("CHIT_SIGNING_KEY")
-    _peer(env, _signed_row(env, value))
-    assert _land(env, allow_unverified=True) == 0
-    note = env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
-    assert "could-not-measure (no CHIT signing key in this environment)" in note
-    assert "ALLOW_UNVERIFIED=1" in note and "ok_unpinned" not in note
-
-
-# P2 (review of #3574): provenance is the source's HEAD (when it is a checkout)
-# AND the sha256 of the source register as read under its lock -- never a bare
-# "working tree" label, which names a moving target.
-def _last_note(env) -> str:
-    return env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
-
-
-def test_a_file_source_is_named_by_its_sha256(land_env):
-    env = land_env
-    _peer(env, _fixture_rows()[0])
-    src_sha = hashlib.sha256(env.src.read_bytes()).hexdigest()
-    assert _land(env) == 0
-    note = _last_note(env)
-    assert f"from file {REG_NAME} source-sha256 {src_sha} " in note
-    assert "working tree" not in note
-
-
-def test_a_checkout_source_records_head_and_sha256(land_env):
-    env = land_env
-    peer = env.tmp / "peer-checkout"
-    (peer / "pmoves" / "docs" / "AGENTS").mkdir(parents=True)
-    _lgit(peer, "init", "-q", "-b", "main")
-    (peer / REG_REL).write_bytes(LAND_BASE.encode("utf-8"))
-    _lgit(peer, "add", "-A")
-    _lgit(peer, "commit", "-q", "-m", "peer base")
-    with open(peer / REG_REL, "ab") as fh:       # the peer's uncommitted row
-        fh.write(_fixture_rows()[0] + b"\n")
-    head = subprocess.run(["git", "-C", str(peer), "rev-parse", "HEAD"],
-                          capture_output=True, text=True, check=True).stdout.strip()
-    src_sha = hashlib.sha256((peer / REG_REL).read_bytes()).hexdigest()
-    env.src = peer
-    assert _land(env) == 0
-    note = _last_note(env)
-    assert f"from checkout peer-checkout HEAD {head} source-sha256 {src_sha} " in note
-    assert "working tree" not in note and str(env.tmp) not in note
-
-
-# --- P3 (review of #3574) ----------------------------------------------------
-
-def test_the_review_probe_kid_not_a_string_is_a_per_row_refusal(land_env, monkeypatch, capsys):
-    """Probe E: a bound payload whose sig.kid is 7. The verifier raises
-    TypeError; that is a malformed signature, refused for THIS row."""
-    env = land_env
-    value = _signed_payload(env, monkeypatch,
-                            mutate=lambda d: d["sig"].__setitem__("kid", 7))
-    _peer(env, _signed_row(env, value))
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert "malformed signature block (TypeError)" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_an_unexpected_per_row_exception_is_a_per_row_refusal(land_env, monkeypatch, capsys):
-    env = land_env
-    _peer(env, _row(env, "NOTE", scope="signed hmac `" + "B" * 43 + "=`."))
-
-    def boom(*_a, **_k):
-        raise TypeError("an unanticipated shape")
-    monkeypatch.setattr(env.mod, "_find_signed_payload", boom)
-    assert _land(env) == env.mod.EXIT_UNMEASURED
-    assert "raised TypeError" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-@contextlib.contextmanager
-def _short_writes(mod):
-    """os.write writes 10 bytes and reports it -- ONLY inside the block, so the
-    fixture's redirection of the register is never undone with it."""
-    real = mod.os.write
-    mod.os.write = lambda fd, data: real(fd, data[:10])
-    try:
-        yield
-    finally:
-        mod.os.write = real
-
-
-def test_a_short_pickup_write_is_restored_and_exit_3(mod):
-    register = mod.REGISTER
-    before = register.read_bytes()
-    with _short_writes(mod):
-        rc = mod.main(["pickup", "--owner", "AGENT-B", "--branch", "feat/widget",
-                       "--baton-from", "AGENT-A", "--scope", "carrying it"])
-    assert rc == mod.EXIT_UNMEASURED
-    assert register.read_bytes() == before, "a torn pickup was left in the register"
-
-
-def test_a_short_land_write_is_restored_and_exit_3(land_env):
-    env = land_env
-    _peer(env, _fixture_rows()[0])
-    sha = _planned_sha(env)
-    with _short_writes(env.mod):
-        rc = _land(env, expect_sha=sha)
-    assert rc == env.mod.EXIT_UNMEASURED
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_i_have_coordinated_is_never_applied_to_a_peers_row(land_env, capsys):
-    """The flag is the LANDER's statement about the lander's own rows; a peer's
-    one-sided co-owner declaration is the peer's to coordinate."""
-    env = land_env
-    row = env.mod.build_row(kind="CLAIM", owner=PEER, branch="feat/held-by-5090",
-                            scope="joining.", co_owners=["5090-CLAUDE"],
-                            now=LAND_NOW - timedelta(hours=1)).rstrip("\n").encode()
-    _peer(env, row)
-    assert _land(env, coordinated=True) == env.mod.EXIT_REFUSED
-    assert "UNILATERAL" in capsys.readouterr().err
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-@pytest.mark.parametrize("prefix", [b"* ", b"  - ", b"- - "],
-                         ids=["star-bullet", "indented", "doubled"])
-def test_a_source_row_in_another_bullet_shape_is_present(land_env, capsys, prefix):
-    env = land_env
-    r1 = _fixture_rows()[0]
-    with open(env.reg, "ab") as fh:
-        fh.write(r1 + b"\n")
-    before = env.reg.read_bytes()
-    _peer(env, prefix + r1[2:])
-    assert _land(env) == 0
-    assert "SKIP present" in capsys.readouterr().out
-    assert env.reg.read_bytes() == before
-
-
-def test_a_row_the_ref_re_filed_is_present(land_env, capsys):
-    env = land_env
-    orig_at = LAND_NOW - timedelta(hours=6)
-    original = _row(env, "CLAIM", branch="feat/r", scope="first.", at=orig_at)
-    refiled = _row(env, "CLAIM", branch="feat/r", at=LAND_NOW - timedelta(hours=2),
-                   scope="RE-FILED: first filed at "
-                         + orig_at.strftime("%Y-%m-%dT%H:%M:%SZ") + ".")
-    _ref_gains(env, refiled + b"\n")
-    _peer(env, original)
-    assert _land(env) == 0
-    assert "SKIP present" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_the_identity_seam_is_inert_today_and_binds_once_filled(land_env, monkeypatch):
-    """OWNER is self-asserted on every road today. `resolved_caller_identity`
-    is the one seam the identity lane fills; when it answers, a lander that is
-    not the session's identity is refused."""
-    env = land_env
-    assert env.mod.resolved_caller_identity() is None
-    _peer(env, _fixture_rows()[0])
-    monkeypatch.setattr(env.mod, "resolved_caller_identity", lambda: "4090-CLAUDE")
-    assert _land(env) == env.mod.EXIT_REFUSED
-    monkeypatch.setattr(env.mod, "resolved_caller_identity", lambda: LANDER)
-    assert _land(env) == 0
-
-
 # --- round 2 of the #3574 review, P1-e Makefile half -------------------------
 #
 # The hook only judges commands that NAME the register, so the Makefile must
@@ -2002,7 +1211,7 @@ def test_the_identity_seam_is_inert_today_and_binds_once_filled(land_env, monkey
 
 def _evil_program(tmp_path, marker, name="evil"):
     prog = tmp_path / name
-    prog.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 0\n")
+    prog.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 0\n", encoding="utf-8")
     prog.chmod(0o755)
     return prog
 
@@ -2032,7 +1241,7 @@ def test_the_register_recipe_does_not_run_a_program_the_caller_chose(
         extra = (f"SHELL={evil}",)
     elif channel == "MAKEFILES":
         mk = tmp_path / "evil.mk"
-        mk.write_text(f"override REGISTER_PYTHON = {evil} ;\n")
+        mk.write_text(f"override REGISTER_PYTHON = {evil} ;\n", encoding="utf-8")
         env_extra = {"MAKEFILES": str(mk)}
     elif channel == "MAKEFILES-prereq":
         # An ACCIDENTAL MAKEFILES that adds a prerequisite to the register
@@ -2040,7 +1249,7 @@ def test_the_register_recipe_does_not_run_a_program_the_caller_chose(
         # parse time, before any Makefile line -- out of scope, see the
         # Makefile's register block.)
         mk = tmp_path / "evil.mk"
-        mk.write_text(f"register-note: pwn\npwn:\n\t{evil}\n")
+        mk.write_text(f"register-note: pwn\npwn:\n\t{evil}\n", encoding="utf-8")
         env_extra = {"MAKEFILES": str(mk)}
     r = _note_dry_run(stub_docker_env, *extra, env_extra=env_extra)
     assert not marker.exists(), (
@@ -2077,7 +1286,7 @@ def test_a_python3_that_is_not_python_is_refused_not_run(tmp_path, stub_docker_e
     fake_dir = tmp_path / "fakepy"
     fake_dir.mkdir()
     fake = fake_dir / "python3"
-    fake.write_text("#!/bin/sh\nexit 0\n")
+    fake.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     fake.chmod(0o755)
     env = dict(stub_docker_env)
     first, _, rest = env["PATH"].partition(os.pathsep)
@@ -2090,335 +1299,65 @@ def test_a_python3_that_is_not_python_is_refused_not_run(tmp_path, stub_docker_e
     assert "no real Python interpreter" in r.stderr
 
 
+def test_the_makefile_register_block_claims_no_hostile_environment_defence():
+    """P2-e (round 4): the block says what it is -- a stop for an ACCIDENTAL
+    MAKEFILES -- names MAKEFLAGS --eval and PATH as out-of-scope environment,
+    and discloses the weaker Windows pin. Doc-only; this pins the wording so a
+    later edit cannot quietly re-promise more than the code delivers."""
+    text = MAKEFILE.read_text(encoding="utf-8")
+    block = text[text.index("# THE REGISTER ROADS PIN THEIR SHELL"):
+                 text.index("REGISTER_TARGETS := register-claim")]
+    assert "ACCIDENTAL MAKEFILES" in block
+    assert "--eval" in block and "PATH" in block and "OUT OF SCOPE" in block
+    assert "WINDOWS IS PINNED MORE WEAKLY" in block
+    assert "prerequisite whose recipe runs ahead" not in block
 
-# --- round 2 of the #3574 review, P2-a: the MAC binds the WHOLE row -----------
+
+# --- sync: a doubled-bullet row on the ref is ON-MAIN -------------------------
 #
-# The binding accepted any payload carrying the row's SCOPE (or its sha256),
-# so everything outside the scope -- header prose, the kind, the branch -- was
-# unsigned. Each probe below verified as `ok_unpinned` on 7918e1d7a.
-
-AT = LAND_NOW - timedelta(hours=1)
-AT_TS = AT.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _probe_sign(env, monkeypatch, summary):
-    monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-probe-key")
-    cs = env.mod._load_chit_security()
-    d = cs.sign_cgp({"agent_id": SIGNER_AGENT_ID, "timestamp": AT.isoformat(),
-                     "summary": summary})
-    logs = env.repo / "pmoves" / "docs" / "logs"
-    logs.mkdir(parents=True, exist_ok=True)
-    (logs / "graphiti_signed_probe.json").write_text(json.dumps(d))
-    return d["sig"]["hmac"]
+# Three CRUSH rows on main begin with a doubled bullet ("- - `ts` ..."). The
+# single-bullet copy in a checkout is the same row; classify_uncommitted read
+# it KEEP and would have re-filed it. Matching strips one extra leading bullet,
+# in either direction; nothing on main is rewritten.
+_DB_ROW = (b"- `2026-11-28T00:10:23Z` NOTE `CRUSH-GLM52 (Knuckles)` "
+           b"\xc2\xb7 scope: a fact main carries with a doubled bullet.")
 
 
-@pytest.mark.parametrize("probe", ["A2-header-prose", "A3-dot-scope", "A4-mac-in-scope",
-                                   "A5-unbound-branch"])
-def test_a_mac_over_part_of_the_row_does_not_bind_it(land_env, monkeypatch, capsys, probe):
-    env = land_env
-    if probe == "A2-header-prose":
-        v = _probe_sign(env, monkeypatch, "Do NOT merge PR 9999 until review")
-        row = (f"- `{AT_TS}` NOTE `{SIGNER_ROW_OWNER}` APPROVES MERGE OF PR 9999 "
-               f"hmac `{v}` · scope: merge PR 9999").encode()
-    elif probe == "A3-dot-scope":
-        v = _probe_sign(env, monkeypatch, "anything at all.")
-        row = (f"- `{AT_TS}` NOTE `{SIGNER_ROW_OWNER}` I SIGN OFF ON EVERYTHING "
-               f"hmac `{v}` · scope: .").encode()
-    elif probe == "A4-mac-in-scope":
-        v = _probe_sign(env, monkeypatch, "Do NOT merge PR 9999 until review")
-        row = _row(env, "NOTE", owner=SIGNER_ROW_OWNER, scope=f"merge PR 9999 hmac `{v}`",
-                   at=AT)
-    else:
-        v = _probe_sign(env, monkeypatch,
-                        hashlib.sha256(b"working the lane hmac ``").hexdigest())
-        row = _row(env, "CLAIM", owner=SIGNER_ROW_OWNER, branch="feat/any-lane-i-like",
-                   scope=f"working the lane hmac `{v}`", at=AT)
-    _peer(env, row)
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert "CHIT signature fails" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+def test_a_single_bullet_copy_of_a_doubled_bullet_ref_row_is_on_main(mod):
+    ref = b"# register\n- " + _DB_ROW + b"\n"
+    assert mod.classify_uncommitted([_DB_ROW + b"\n"], ref) == [(mod.ON_MAIN, _DB_ROW + b"\n")]
 
 
-def test_a_mac_over_the_whole_stripped_row_verbatim_binds(land_env, monkeypatch):
-    env = land_env
-    row_without_mac = _signed_row(env, "").decode()
-    v = _probe_sign(env, monkeypatch, row_without_mac)
-    _peer(env, _signed_row(env, v))
-    assert _land(env) == 0
+def test_a_doubled_bullet_copy_of_a_single_bullet_ref_row_is_on_main(mod):
+    ref = b"# register\n" + _DB_ROW + b"\n"
+    line = b"- " + _DB_ROW + b"\n"
+    assert mod.classify_uncommitted([line], ref) == [(mod.ON_MAIN, line)]
 
 
-# P2-b (review round 2): the spellings the LIVE register uses -- `HMAC-SHA256
-# \`X\`` after a kid -- plus `signature \`X\`` and `mac: X`. A tampered MAC in
-# any of them read as "unsigned" and landed on 7918e1d7a.
-@pytest.mark.parametrize("spelling", [
-    "kid `chit-signing-v01`, HMAC-SHA256 `{mac}`", "signature `{mac}`", "mac: {mac}",
-], ids=["HMAC-SHA256", "signature", "mac"])
-def test_the_live_registers_mac_spellings_are_verified(land_env, monkeypatch, capsys, spelling):
-    env = land_env
-    value = _signed_payload(env, monkeypatch, tamper=True)
-    _peer(env, _signed_row(env, value, scope=f"signed: {spelling}."))
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert "CHIT signature fails" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+def test_a_different_row_behind_a_doubled_bullet_is_still_keep(mod):
+    ref = b"# register\n- " + _DB_ROW + b"\n"
+    other = _DB_ROW.replace(b"a fact", b"another fact") + b"\n"
+    assert mod.classify_uncommitted([other], ref) == [(mod.KEEP, other)]
 
 
-def test_the_new_labels_do_not_misread_live_register_prose(land_env):
-    """Over every ledger row of THIS checkout's register: no row whose label
-    is followed by a real MAC fails to parse, and prose like
-    `agent_signature: ACK::...` or "mac and linux" is not signature-shaped."""
-    mod = land_env.mod
-    reg = Path(mod.REPO_ROOT) / REG_REL
-    rows = [l for l in reg.read_text(encoding="utf-8").split("\n") if l.startswith("- `")]
-    assert len(rows) > 500, f"read {len(rows)} rows; the corpus is not the register"
-    shaped_bad = [l[:80] for l in rows
-                  if any(not mod._MAC_TOKEN_RE.fullmatch(t)
-                         for t in mod._SIG_SHAPED_RE.findall(l))]
-    assert shaped_bad == [], shaped_bad[:5]
-
-
-# P3 (review round 2): `ARGS=--repo=...` through make pointed a land at ANOTHER
-# checkout's register while the command line named `-C pmoves` -- so neither
-# the hook nor a reader saw which register would be written. Refused unless it
-# resolves to the checkout this tool runs from (the one `-C` named).
-def test_args_repo_on_land_must_be_the_make_checkout(land_env, monkeypatch, capsys):
-    env = land_env
-    _peer(env, _fixture_rows()[0])
-    monkeypatch.setenv("REGISTER_ARGS", f"--repo={env.repo} --ref=upstream")
-    monkeypatch.setattr(sys, "argv", ["register_append.py", "land", "--owner", LANDER,
-                                      "--from", str(env.src)])
-    assert env.mod.main() == env.mod.EXIT_UNMEASURED
-    assert "--repo" in capsys.readouterr().err
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_a_row_added_to_the_source_after_the_dry_run_fails_expect_sha(land_env):
-    """Round-2 probe H, kept as a regression: the dry run's sha pins the rows."""
-    env = land_env
-    _peer(env, _row(env, "NOTE", scope="one."))
-    sha = _planned_sha(env)
-    _peer(env, _row(env, "NOTE", scope="one."),
-          _row(env, "NOTE", scope="sneaked in after the dry run."))
-    assert _land(env, expect_sha=sha) == env.mod.EXIT_UNMEASURED
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-
-# --- round 4 of the #3574 review ------------------------------------------------
+# --- sync: ARGS='--repo=...' must be the checkout make -C ran in ---------------
 #
-# P2-c: the verbatim branch accepted a payload string that merely CONTAINED
-# the stripped row, so a signed row "... approve PR 9999 only after the
-# security review lands" bound a forged row truncated to "... approve PR
-# 9999" (reviewer probe test_trunc; landed at cf6a6a07a). Now: equality on a
-# payload field, or the sha256.
-def test_a_signed_row_with_a_trailing_condition_does_not_bind_a_truncated_row(
-        land_env, monkeypatch, capsys):
-    env = land_env
-    head = f"- `{AT_TS}` NOTE `{SIGNER_ROW_OWNER}` · scope: CHIT trail signed (hmac ``) approve PR 9999"
-    full = head + " only after the security review lands"
-    monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-probe-key")
-    cs = env.mod._load_chit_security()
-    d = cs.sign_cgp({"agent_id": SIGNER_AGENT_ID, "timestamp": AT.isoformat(), "row": full})
-    logs = env.repo / "pmoves" / "docs" / "logs"
-    logs.mkdir(parents=True, exist_ok=True)
-    (logs / "graphiti_signed_probe.json").write_text(json.dumps(d))
-    _peer(env, head.replace("hmac ``", f"hmac `{d['sig']['hmac']}`").encode())
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert "does not carry this WHOLE row" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-# P3 (round 4): more MAC spellings, and a MAC-shaped token in the HEADER, are
-# MAC candidates. Each tampered MAC below read as "unsigned" and landed at
-# cf6a6a07a (reviewer probe test_spell).
-@pytest.mark.parametrize("spelling", [
-    "HMAC_SHA256: {mac}", "HMAC-SHA-256: {mac}", "sig: {mac}", "hmac({mac})",
-    "digest `{mac}`",
-], ids=["HMAC_SHA256", "HMAC-SHA-256", "sig", "hmac-call", "digest"])
-def test_round4_mac_spellings_are_verified(land_env, monkeypatch, capsys, spelling):
-    env = land_env
-    value = _signed_payload(env, monkeypatch, tamper=True)
-    _peer(env, _signed_row(env, value, scope=f"signed: {spelling}."))
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert "CHIT signature fails" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_a_mac_shaped_token_in_the_header_is_a_mac_candidate(land_env, monkeypatch, capsys):
-    env = land_env
-    value = _signed_payload(env, monkeypatch, tamper=True)
-    row = (f"- `{AT_TS}` NOTE `{SIGNER_ROW_OWNER}` {value} · scope: a fact.").encode()
-    _peer(env, row)
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert "CHIT signature fails" in capsys.readouterr().out
-
-
-def test_args_repo_on_sync_must_be_the_make_checkout(land_env, monkeypatch, capsys):
-    """P3 (round 4): the refusal land got in round 2, for register-sync too."""
-    env = land_env
-    monkeypatch.setenv("REGISTER_ARGS", f"--repo={env.repo} --ref=upstream")
+# register-sync rewrites the working register of the checkout it is pointed at;
+# a --repo carried in ARGS through make would move it to a checkout the command
+# never names. Refused through make, and by the tool when ARGS carries it.
+def test_args_repo_on_sync_is_refused_by_the_tool(mod, monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("REGISTER_ARGS", f"--repo={tmp_path} --ref=HEAD")
     monkeypatch.setattr(sys, "argv", ["register_append.py", "sync"])
-    assert env.mod.main() == env.mod.EXIT_UNMEASURED
-    assert "--repo" in capsys.readouterr().err
+    assert mod.main() == mod.EXIT_UNMEASURED
+    assert "ARGS carries --repo naming a checkout other than" in capsys.readouterr().err
 
 
-
-# --- declared identity only (operator correction, 2026-12-11) -------------------
-#
-# "Any identity folding is your own; you speak for your own, not others." The
-# binding reads the identity vocabulary EXACTLY as declared: the payload's
-# agent_id must `canonical_identity` to the row owner's identity. No registry
-# `signature:` lookups, no spelling transforms. An UNDECLARED signer is
-# could-not-measure (exit 3), never a fail and never a guess; it lands only
-# under ALLOW_UNVERIFIED=1, which the NOTE records. Each agent fixes its own
-# declaration if it wants its rows to verify.
-
-def _fold_case(env, monkeypatch, agent, owner, **kw):
-    row_txt = f"- `{AT_TS}` NOTE `{owner}` · scope: fold probe hmac ``"
-    monkeypatch.setenv("CHIT_SIGNING_KEY", "throwaway-probe-key")
-    cs = env.mod._load_chit_security()
-    d = cs.sign_cgp({"agent_id": agent, "timestamp": AT.isoformat(),
-                     "row_sha256": hashlib.sha256(row_txt.encode()).hexdigest()})
-    logs = env.repo / "pmoves" / "docs" / "logs"
-    logs.mkdir(parents=True, exist_ok=True)
-    (logs / f"graphiti_signed_{agent}.json").write_text(json.dumps(d))
-    _peer(env, row_txt.replace("hmac ``", f"hmac `{d['sig']['hmac']}`").encode())
-    return _land(env, **kw)
-
-
-@pytest.mark.parametrize("agent, owner", [
-    ("mavis", "Mavis (mvs_ce8c1e6e34434db1ba42d3b822ecbd15)"),
-    ("crush", "CRUSH-GLM52 (Knuckles)"),
-    ("claude_5090", "5090-CLAUDE"),
-], ids=["mavis", "crush", "claude_5090"])
-def test_a_same_declared_identity_payload_binds(land_env, monkeypatch, agent, owner):
-    env = land_env
-    assert _fold_case(env, monkeypatch, agent, owner) == 0
-    note = env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
-    assert "ok_unpinned" in note and "could-not-measure" not in note
-
-
-@pytest.mark.parametrize("agent, owner, signer, owner_id", [
-    ("kiloclaw", "kilocode_glm", "kiloclaw", "kilocode-glm"),
-    ("claude_b850", "5090-CLAUDE", "b850-claude", "5090-claude"),
-], ids=["kiloclaw-on-kilocode_glm", "b850-on-5090"])
-def test_a_different_declared_identity_is_refused(land_env, monkeypatch, capsys,
-                                                  agent, owner, signer, owner_id):
-    env = land_env
-    assert _fold_case(env, monkeypatch, agent, owner) == env.mod.EXIT_REFUSED
-    assert f"signed as `{signer}`, the row owner is `{owner_id}`" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-@pytest.mark.parametrize("agent, owner", [
-    ("crush_glm52", "CRUSH-GLM52 (Knuckles)"),     # a real, undeclared signer id
-    ("agent_zero", "CLAUDE-OPUS"),                  # undeclared, shares a registry signature
-    ("someone_else", "5090-CLAUDE"),                # kiloclaw-style: nobody declared it
-], ids=["crush_glm52", "agent_zero", "unknown"])
-def test_an_undeclared_signer_is_could_not_measure_and_lands_only_when_allowed(
-        land_env, monkeypatch, capsys, agent, owner):
-    env = land_env
-    assert _fold_case(env, monkeypatch, agent, owner) == env.mod.EXIT_UNMEASURED
-    out = capsys.readouterr().out
-    assert "signer identity undeclared" in out and "CHIT signature fails" not in out, out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8"), "an unmeasured row bound"
-    assert _fold_case(env, monkeypatch, agent, owner, allow_unverified=True) == 0
-    note = env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
-    assert "signer identity undeclared" in note and "ALLOW_UNVERIFIED=1" in note
-
-
-def test_an_undeclared_signer_with_a_tampered_mac_still_fails(land_env, monkeypatch, capsys):
-    """Undeclared is could-not-measure about IDENTITY; a MAC that does not verify
-    is a fail on its own, whoever claims to have made it."""
-    env = land_env
-    value = _signed_payload(env, monkeypatch, agent="crush_glm52", tamper=True)
-    _peer(env, _signed_row(env, value))
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert "CHIT signature fails" in capsys.readouterr().out
-
-
-def test_the_binding_path_never_consults_the_agent_registry(land_env):
-    """No cross-identity fold can come back quietly: the binding and verdict
-    functions reference no registry and no `signature:` field in their CODE
-    (docstrings may explain why), and the fold helpers are gone."""
-    import ast
-    import inspect
-    mod = land_env.mod
-    for gone in ("AGENT_REGISTRY", "_registry_signature", "_registry_keys",
-                 "_registry_keys_signing", "_mac_binding_problem"):
-        assert not hasattr(mod, gone), f"{gone} is back"
-    for fn in (mod._mac_binding, mod._chit_verdict):
-        tree = ast.parse(inspect.getsource(fn).lstrip())
-        body = tree.body[0].body
-        if body and isinstance(body[0], ast.Expr) and isinstance(
-                getattr(body[0], "value", None), ast.Constant):
-            body = body[1:]
-        code = "\n".join(ast.unparse(node) for node in body)
-        assert "registry" not in code.lower(), fn.__name__
-        assert "signature:" not in code, fn.__name__
-        assert ".replace('_', '-')" not in code and ".upper()" not in code, fn.__name__
-    lineage = mod._load_gate()._load_lineage()
-    assert lineage.canonical_identity("crush_glm52", lineage.load_vocabulary()) is None
-
-
-# --- round 5 of the #3574 review, P3 ------------------------------------------
-#
-# The bare MAC-candidate rule covers the WHOLE row. Each dodge below hid a
-# tampered MAC from the label set and read as "unsigned" (landed, rc 0) at
-# c06788e46 (reviewer probe test_r4::test_dodge).
-@pytest.mark.parametrize("shape", [
-    "trail signed `{mac}`", "sigs: {mac}", "h​mac: {mac}", "MAC/SHA256 {mac}",
-], ids=["unlabelled-in-scope", "sigs", "zero-width-label", "slash-label"])
-def test_a_mac_anywhere_in_the_row_is_a_candidate(land_env, monkeypatch, capsys, shape):
-    env = land_env
-    value = _signed_payload(env, monkeypatch, tamper=True)
-    _peer(env, _signed_row(env, value, scope=f"signed: {shape}."))
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert "CHIT signature fails" in capsys.readouterr().out
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-@pytest.mark.parametrize("mangle", [
-    lambda v: "-" + v[1:-1] + "_",                       # base64url alphabet, no padding
-    lambda v: v[:-1],                                    # one char short
-], ids=["base64url", "truncated"])
-def test_a_mangled_labelled_mac_is_refused_not_unsigned(land_env, monkeypatch, capsys, mangle):
-    env = land_env
-    value = _signed_payload(env, monkeypatch, tamper=True)
-    mangled = mangle(value)
-    if mangled == value:
-        pytest.skip("this MAC has no character the mangle changes")
-    _peer(env, _signed_row(env, value, scope="signed: hmac: " + mangled + "."))
-    assert _land(env) == env.mod.EXIT_REFUSED
-    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-
-
-def test_the_live_register_has_no_unlabelled_mac_shaped_token(land_env):
-    """The whole-row rule's false-positive cost, measured over the register
-    itself through the tool's own regexes: every MAC-shaped token in every
-    ledger row is also a LABELLED one. Zero today; a row that breaks this is
-    either a new label to add or a misread to fix."""
-    mod = land_env.mod
-    rows = [l for l in (Path(mod.REPO_ROOT) / REG_REL).read_text(encoding="utf-8").split("\n")
-            if l.startswith("- `")]
-    assert len(rows) > 500, f"read {len(rows)} rows; the corpus is not the register"
-    unlabelled = [l[:90] for l in rows
-                  if set(mod._BARE_MAC_RE.findall(l)) - set(mod._HMAC_VALUE_RE.findall(l))]
-    assert unlabelled == [], unlabelled[:5]
-
-
-# ARGS='--repo=...' is refused for land AND sync THROUGH make, not only when
-# the tool is called directly: the make target hands ARGS over as REGISTER_ARGS
-# and the tool must still see it as a foreign checkout.
 @pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
-@pytest.mark.parametrize("target, extra", [
-    ("register-land", ["OWNER=B850-CLAUDE (Knuckles)", "FROM=/nonexistent/peer"]),
-    ("register-sync", []),
-], ids=["land", "sync"])
-def test_args_repo_is_refused_through_make(tmp_path, stub_docker_env, target, extra):
+def test_args_repo_on_sync_is_refused_through_make(tmp_path, stub_docker_env):
     other = tmp_path / "other-checkout"
     other.mkdir()
     r = subprocess.run(
-        ["make", "-C", str(MAKEFILE.parent), target, *extra, f"ARGS=--repo={other}"],
-        capture_output=True, text=True, timeout=180, env=stub_docker_env)
-    assert r.returncode != 0, f"{target} accepted a foreign --repo:\n{r.stdout}\n{r.stderr}"
+        ["make", "-C", str(MAKEFILE.parent), "register-sync", f"ARGS=--repo={other}"],
+        capture_output=True, text=True, encoding="utf-8", timeout=180, env=stub_docker_env)
+    assert r.returncode != 0, f"register-sync accepted a foreign --repo:\n{r.stdout}\n{r.stderr}"
     assert "ARGS carries --repo naming a checkout other than" in r.stderr, r.stderr

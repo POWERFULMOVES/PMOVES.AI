@@ -1315,14 +1315,8 @@ _SANCTIONED_MAKE_DIR_REAL = os.path.realpath(str(REPO_ROOT_GUESS / "pmoves"))
 # hook refuses `git checkout`, interpreters and compound commands on the
 # register, and every other register-* target only appends. The same `-C` /
 # `-f` directory checks below apply to it unchanged.
-# `land` and `pickup` ADDED 2026-12-10 (feat/register-peer-land-2026-12-10).
-# `land` appends a PEER's rows byte-exact under the lander's companion NOTE and
-# reads FROM= (a peer register path, which names the register); `pickup` writes
-# a baton RELEASE plus the picker's CLAIM under one lock. Both append only, run
-# every row through this gate's own evaluate_claims, and take the same `-C` /
-# `-f` directory checks below unchanged.
 _SANCTIONED_MAKE_TARGET_RE = re.compile(
-    r"^register-(claim|release|note|docs|amend|status|sync|land|pickup)$")
+    r"^register-(claim|release|note|docs|amend|status|sync)$")
 # `-c`/`-e`/`-m`/`--command` anywhere alongside the tool means an interpreter
 # was asked to run something OTHER than the file named, so the file named stops
 # being evidence of what runs.
@@ -1479,8 +1473,7 @@ def _make_verdict(rest, cwd, prefix=()):
 # and the quiet flags, and nothing else. Fail-closed: anything unlisted refuses.
 _MAKE_FIELD_VARS = frozenset({
     "OWNER", "REGISTER_OWNER", "BRANCH", "SCOPE", "TTL", "CO_OWNER", "ANCHOR",
-    "TEXT_FILE", "BATON_FROM", "FROM", "ROWS", "APPLY", "HOLD", "REAPPLY", "REF",
-    "ARGS", "EXPECT_SHA", "ALLOW_UNVERIFIED",
+    "TEXT_FILE", "BATON_FROM", "APPLY", "HOLD", "REAPPLY", "REF", "ARGS",
 })
 _MAKE_QUIET_FLAGS = frozenset({"-s", "--silent", "--quiet", "--no-print-directory"})
 _SHELL_SYNTAX_RE = re.compile(r"[;&|<>`$()\n\\]")

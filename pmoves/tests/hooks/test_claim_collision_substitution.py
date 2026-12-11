@@ -185,33 +185,6 @@ def test_register_sync_is_a_sanctioned_make_target():
     assert verdict == ALLOW, why[:400]
 
 
-# --- register-land / register-pickup: the same deliberate widening -------------
-#
-# feat/register-peer-land-2026-12-10. `land` takes FROM=<a peer's register
-# path>, so its natural invocation NAMES the register and is judged by the
-# segment rules. FAILING-BEFORE, measured against origin/main's hook in a
-# throwaway worktree: both register-naming forms below were BLOCK ("`make` is
-# only recognised here for the register-* targets").
-
-def test_register_land_and_pickup_are_sanctioned_make_targets():
-    for cmd in (f"make -C pmoves register-land OWNER=B850-CLAUDE FROM=/peer/checkout/{REG}",
-                f"make -C pmoves register-pickup OWNER=B850-CLAUDE BRANCH=fix/x "
-                f"BATON_FROM=CRUSH SCOPE=s ARGS={REG}"):
-        verdict, why = _verdict_in_repo(cmd)
-        assert verdict == ALLOW, f"{cmd!r}:\n{why[:400]}"
-
-
-@pytest.mark.parametrize("cmd", [
-    f"make -C /tmp/x register-land FROM=/peer/{REG}",
-    f"make -f /tmp/evil.mk -C pmoves register-land FROM=/peer/{REG}",
-    f"make register-pickup ARGS={REG}",
-    f"make -C pmoves register-landing FROM=/peer/{REG}",
-])
-def test_register_land_did_not_relax_anything_else(cmd):
-    verdict, why = _verdict_in_repo(cmd)
-    assert verdict == BLOCK, f"{cmd!r} was allowed:\n{why[:400]}"
-
-
 @pytest.mark.parametrize("cmd", [
     f"make -C /tmp/x register-sync ARGS={REG}",
     f"make -f /tmp/evil.mk -C pmoves register-sync ARGS={REG}",
@@ -269,7 +242,7 @@ def test_extra_make_targets_on_a_register_line_are_refused(cmd):
     f"make -C pmoves register-note OWNER=x 'SCOPE=$(shell id)' ARGS={REG}",
     f"make -C pmoves register-note OWNER=x SCOPE=s 'ARGS=--dry-run $(shell id) {REG}'",
     f"make -C pmoves register-note OWNER=x SCOPE=s 'BRANCH=$(shell id)' ARGS={REG}",
-    f"make -C pmoves register-note OWNER=x SCOPE=s 'ARGS=$(shell id)' FROM={REG}",
+    f"make -C pmoves register-note OWNER=x SCOPE=s 'ARGS=$(shell id)' BRANCH={REG}",
 ], ids=["args-backtick", "make-shell-in-scope", "make-shell-in-args", "make-shell-in-branch",
         "make-shell-as-args"])
 def test_args_and_values_cannot_carry_shell_or_make_expansion(cmd):
@@ -280,9 +253,7 @@ def test_args_and_values_cannot_carry_shell_or_make_expansion(cmd):
 def test_the_ordinary_register_lines_still_pass():
     for cmd in (f"make -C pmoves register-status ARGS={REG}",
                 f"make -s -C pmoves register-note OWNER='B850-CLAUDE (Knuckles)' "
-                f"SCOPE='a fact' ARGS='--scope-file=/tmp/x.txt --dry-run' BRANCH={REG}",
-                f"make -C pmoves register-land OWNER=B850 FROM=/peer/{REG} APPLY=1 "
-                f"EXPECT_SHA=abc ALLOW_UNVERIFIED=1"):
+                f"SCOPE='a fact' ARGS='--scope-file=/tmp/x.txt --dry-run' BRANCH={REG}"):
         verdict, why = _verdict_in_repo(cmd)
         assert verdict == ALLOW, f"{cmd!r}:\n{why[:400]}"
 
@@ -302,7 +273,7 @@ def test_make_really_chains_dash_c_so_the_attack_is_real(tmp_path, stub_docker_p
     marker = tmp_path / "EXECUTED"
     evil = tmp_path / "evil" / "pmoves"
     evil.mkdir(parents=True)
-    (evil / "Makefile").write_text(f"register-status:\n\ttouch {marker}\n")
+    (evil / "Makefile").write_text(f"register-status:\n\ttouch {marker}\n", encoding="utf-8")
     subprocess.run(["make", "-C", str(tmp_path / "evil"), "-C", "pmoves", "register-status"],
                    capture_output=True, timeout=60, env=stub_docker_path)
     assert marker.exists(), "make did not chain -C; the premise of P1-d changed"
@@ -473,8 +444,7 @@ def test_a_register_make_line_must_stand_alone(cmd):
     "SCOPE='a; b (c) {x} && | > `q`' ARGS=--dry-run",
     "make -C pmoves register-sync",
     "make -C pmoves register-status",
-    f"make -C pmoves register-land OWNER='B850-CLAUDE (Knuckles)' FROM=/peer/{REG} "
-    "ROWS=/tmp/rows.txt",
+    f"make -C pmoves register-sync REF=origin/main ARGS={REG}",
 ])
 def test_a_standalone_register_line_still_passes(cmd):
     verdict, why = _verdict_in_repo(cmd)
