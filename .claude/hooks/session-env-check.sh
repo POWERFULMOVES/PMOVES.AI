@@ -52,10 +52,35 @@ fi
 
 # PMOVES node identity + Cipher health (Layer 0 — Hermes session awareness)
 NODE_HOSTNAME="$(hostname 2>/dev/null || echo 'unknown')"
-case "$NODE_HOSTNAME" in
-  *SPARK*|*spark*)         NODE_ID="spark-claude" ;;
-  *SONIC*|*sonic*|*Z890*)  NODE_ID="5090-claude" ;;
-  *)                        NODE_ID="4090-claude" ;;
+# The DECLARED cipher agentId, from the same resolver the launchers use
+# (pmoves/tools/node_identity.py reads node-vocabulary.yaml; honours
+# PMOVES_NODE_ID and PMOVES_CIPHER_AGENT_ID). Parsed, never eval'd. The
+# hostname map below is only the fallback when python/PyYAML is unavailable;
+# it used to send every unmatched host -- PMOVES-B850-AI-TOP included -- to
+# 4090-claude, and Z890 to 5090-claude (#3540 post-merge review).
+NODE_ID=""
+_HOOK_REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
+if [ -n "$PYTHON_CMD" ] && [ -f "$_HOOK_REPO/pmoves/tools/node_identity.py" ]; then
+    NODE_ID="$("$PYTHON_CMD" "$_HOOK_REPO/pmoves/tools/node_identity.py" --format shell 2>/dev/null \
+        | sed -n "s/^PMOVES_CIPHER_AGENT_ID='\([A-Za-z0-9_-]*\)'\$/\1/p" | head -1)"
+fi
+if [ -z "$NODE_ID" ]; then
+    case "$NODE_HOSTNAME" in
+      *SPARK*|*spark*)                     NODE_ID="spark-claude" ;;
+      *B850*|*b850*|*KNUCKLES*|*knuckles*) NODE_ID="b850-claude" ;;
+      *Z890*|*z890*)                       NODE_ID="z890-claude" ;;
+      *5090*|*SONIC*|*sonic*)              NODE_ID="5090-claude" ;;
+      *4090*)                              NODE_ID="4090-claude" ;;
+      *)                                   NODE_ID="unresolved (host $NODE_HOSTNAME)" ;;
+    esac
+fi
+# Does THIS session carry a cipher bearer? Presence and FORM only, never the
+# value: a cipher_ prefix resolves per-agent in auth.ts, anything else files
+# every write under 'bootstrap'.
+case "${CIPHER_API_TOKEN:-}" in
+    "")       CIPHER_CARRY="no" ;;
+    cipher_*) CIPHER_CARRY="yes (per-agent form)" ;;
+    *)        CIPHER_CARRY="yes (bootstrap form)" ;;
 esac
 # Cipher AUTH POSTURE, not just liveness. /health is in PUBLIC_PATHS and
 # answers 200 whether the service is enforcing or wide open (CIPHER_AUTH_RUNBOOK
@@ -75,7 +100,7 @@ case "$CIPHER_CODE" in
     *)   CIPHER_STATUS="UP? (HTTP $CIPHER_CODE)" ;;
 esac
 add ""
-add "PMOVES Node: $NODE_ID | Profile: pmoves-full | Cipher: $CIPHER_STATUS"
+add "PMOVES Node: $NODE_ID | Profile: pmoves-full | Cipher: $CIPHER_STATUS | Session cipher token: $CIPHER_CARRY"
 
 # PHI.t1 active claims (3 max — surfaces what's in-flight on this node)
 REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
