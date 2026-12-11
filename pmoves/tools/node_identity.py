@@ -25,11 +25,16 @@ CLI:
     python pmoves/tools/node_identity.py --format shell   # eval-able exports
     python pmoves/tools/node_identity.py --format cmd     # bare KEY=VALUE for
                                                           # Windows `for /f`
+    python pmoves/tools/node_identity.py --format json [--role delivery-agent]
+                                                          # one JSON object for
+                                                          # hooks and helpers
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
 import socket
 import sys
 from dataclasses import dataclass, field
@@ -277,6 +282,7 @@ def resolve_cipher_agent_id(
     vocab: dict[str, Node] | None = None,
     env: dict[str, str] | None = None,
     identity: str | None = None,
+    identity_required: bool = False,
 ) -> tuple[str | None, str]:
     """Resolve (cipher agentId, explanation) for `harness` on `node`.
 
@@ -307,13 +313,25 @@ def resolve_cipher_agent_id(
     node's own agent. The answer is then the cipher_agent_id declared beside
     `identity` on the node(s) whose default it IS -- still declared, never
     derived. No such node, or two that disagree, yields None with the reason.
-    `identity=None` keeps the node-default lookup unchanged.
+    `identity=None` keeps the node-default lookup unchanged -- UNLESS
+    `identity_required` is set, which ONLY identity_record (the JSON record the
+    Claude Code hooks consume) does. The human/shell/cmd output that every
+    harness launcher reads keeps origin/main's behaviour (#3577 ruling 2f). There, None means the identity did NOT resolve (a typo'd
+    PMOVES_NODE_IDENTITY, an unregistered key), and handing back the node
+    default's card would give an unresolved session someone else's agentId:
+    the exact guess this module refuses (review of #3577, P2-a).
     """
     env = os.environ if env is None else env
 
     override = (env.get("PMOVES_CIPHER_AGENT_ID") or "").strip()
     if override:
         return override, f"cipher agentId {override!r} set by PMOVES_CIPHER_AGENT_ID"
+
+    if identity_required and not identity:
+        return None, (
+            "no cipher agentId: the session's identity is unresolved, and the "
+            "node default's card would name a different agent"
+        )
 
     if not node:
         return None, "no cipher agentId: the node itself is unidentified"
@@ -543,6 +561,93 @@ def resolve_host_roots(
     return roots, f"host roots from {registry_identity} scope (host_access: node)"
 
 
+JSON_SCHEMA = "pmoves.node_identity.v1"
+
+# A role is an agent TYPE name as Claude Code reports it in hook input
+# (`delivery-agent`, `Explore`, `general-purpose`, `my-plugin:reviewer`). It is
+# carried into prose and owner strings, so anything outside this shape is
+# REFUSED with a reason rather than echoed: an unknown-shaped role never
+# reaches `acting_as`.
+_ROLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
+
+
+def identity_record(harness: str = "claude-code", role: str | None = None) -> dict[str, Any]:
+    """The stable machine form of everything `main` resolves, as one dict.
+
+    One resolver, many callers: the SessionStart / SubagentStart hooks, the
+    cipher headersHelper, and the former hostname re-derivers read THIS
+    instead of re-deriving identity from the hostname. Keys are always present;
+    an unresolved value is null with its reason under `why`, never a guess.
+
+    `identity` is the registry key (claude_b850), the same namespace as
+    resolve_identity. `identity_name` is the name the session IS (B850-CLAUDE)
+    and `register_form` the owner string it signs with.
+
+    `role` is the agent type a subagent runs as. A subagent acts FOR the
+    identity that spawned it (TAC_HARNESS_OVERLAY_MAP.md § Subagent identity
+    model): it keeps the parent's identity, card and token, and `acting_as`
+    appends the role tag -- `B850-CLAUDE (Knuckles) / delivery-agent`. The role
+    never changes `cipher_agent_id`; cipher refuses any spelling that is not a
+    signing card.
+    """
+    node, identity, why = resolve_identity(harness)
+    cipher_id, cipher_why = resolve_cipher_agent_id(harness, node, identity=identity, identity_required=True)
+    # Where the card came from. "override" is the operator's explicit
+    # PMOVES_CIPHER_AGENT_ID: an operator declaration, not a guess, so the
+    # record AND every consumer honour it even when the identity is
+    # unresolved (review r2 P3-a). "declared" is node-vocabulary.yaml, which is
+    # only ever returned beside a resolved identity.
+    override = (os.environ.get("PMOVES_CIPHER_AGENT_ID") or "").strip()
+    if cipher_id and override and cipher_id == override:
+        cipher_source = "override"
+        if not identity:
+            cipher_why = (
+                f"cipher agentId {override!r} set by PMOVES_CIPHER_AGENT_ID: an explicit "
+                f"operator override, honoured although the identity is unresolved"
+            )
+    elif cipher_id:
+        cipher_source = "declared"
+    else:
+        cipher_source = None
+    if identity:
+        reg_name, reg_form, reg_why = resolve_register_name(identity, node)
+    else:
+        reg_name, reg_form, reg_why = None, None, "no register name: identity unresolved"
+    host_roots, host_why = resolve_host_roots(identity)
+    role = (role or "").strip() or None
+    role_why = "no role: the session acts as itself"
+    if role is not None:
+        if _ROLE_RE.match(role):
+            role_why = f"role {role!r} tags acting_as; identity and card are the spawning identity's"
+        else:
+            role_why = "role refused: not an agent type name (letters, digits, _ . : - only, at most 64)"
+            role = None
+    acting_as = None
+    if reg_form:
+        acting_as = f"{reg_form} / {role}" if role else reg_form
+    return {
+        "schema": JSON_SCHEMA,
+        "ok": bool(identity),
+        "harness": harness,
+        "node": node,
+        "identity": identity,
+        "identity_name": reg_name,
+        "register_form": reg_form,
+        "cipher_agent_id": cipher_id,
+        "cipher_agent_id_source": cipher_source,
+        "role": role,
+        "acting_as": acting_as,
+        "host_roots": host_roots,
+        "why": {
+            "identity": why,
+            "cipher_agent_id": cipher_why,
+            "register_form": reg_why,
+            "host_roots": host_why,
+            "role": role_why,
+        },
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -554,17 +659,31 @@ def main(argv: list[str] | None = None) -> int:
         help="emit eval-able POSIX exports instead of a human line",
     )
     parser.add_argument(
-        "--format", choices=("human", "shell", "cmd"), default=None,
+        "--format", choices=("human", "shell", "cmd", "json"), default=None,
         help=(
             "output form. `cmd` emits UNQUOTED KEY=VALUE for Windows `for /f` "
             "-- cmd.exe has no eval and would take POSIX quotes literally, so "
-            "the .bat launcher cannot consume --shell"
+            "the .bat launcher cannot consume --shell. `json` emits one "
+            f"{JSON_SCHEMA} object (always exit 0; read `ok`)"
         ),
+    )
+    parser.add_argument(
+        "--role", default=None,
+        help="json only: the agent type a subagent runs as (role tag, never an identity)",
     )
     args = parser.parse_args(argv)
 
     fmt = args.format or ("shell" if args.shell else "human")
+    if fmt == "json":
+        print(json.dumps(identity_record(args.harness, args.role), sort_keys=True))
+        return 0
     node, identity, why = resolve_identity(args.harness)
+    # NO identity_required here, deliberately (lane C, #3577 ruling 2f). The
+    # human/shell/cmd modes feed pm-node-identity.sh, which every harness
+    # launcher (crush, kimi, codex, hermes, ...) reads; their behaviour stays
+    # exactly origin/main's. Only the JSON record that the Claude Code hooks
+    # consume (identity_record) withholds the node default's card from an
+    # unresolved identity. B850-CLAUDE's lane speaks only for its own bodies.
     cipher_id, cipher_why = resolve_cipher_agent_id(args.harness, node, identity=identity)
     # Only looked up for a BOUND identity: naming a session whose registry
     # identity did not resolve would put a name on an unbound session.

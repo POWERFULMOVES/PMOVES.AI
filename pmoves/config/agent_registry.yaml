@@ -551,6 +551,42 @@ agents:
       instructions: ["CLAUDE.md", ".claude/CLAUDE.md"]
       skills_dir: ".claude/skills"
       launcher: "deploy/provision/claude-pmoves.sh"
+      # native_seams: the four allowed layers mapped onto Claude Code's OWN
+      # surfaces (lane C, read 2026-12-10). Prose, launcher steps replaced and
+      # open questions: TAC_HARNESS_OVERLAY_MAP.md § Claude Code native seams.
+      # status: proposed = mapped, not built; built = on the lane C branch;
+      # held = waiting on an operator decision; unchanged = stays in the launcher.
+      native_seams:
+        read_date: "2026-12-10"
+        identity:
+          surface: ["SessionStart hookSpecificOutput.additionalContext", "SubagentStart additionalContext (input: agent_id, agent_type)"]
+          source: "https://code.claude.com/docs/en/hooks"
+          resolver: "pmoves/tools/node_identity.py"
+          replaces: ["pmoves/scripts/claude-pmoves.sh:145", "pmoves/scripts/claude-pmoves.sh:179-216"]
+          status: built
+        env:
+          surface: "$CLAUDE_ENV_FILE (SessionStart/Setup/CwdChanged/FileChanged hooks; reaches Bash tool commands only, not hooks, MCP servers or headersHelper)"
+          source: "https://code.claude.com/docs/en/hooks"
+          exports: [PMOVES_HARNESS]  # only values no resolver or launcher reads as input
+          never_exports: [PMOVES_AGENT_ID, AGENT_ID, PMOVES_REGISTER_IDENTITY, PM_IDENT_CIPHER_ID]  # opt-ins / identity inputs read by other launchers; identity goes via additionalContext
+          status: built
+        mcp_roster:
+          surface: "project-root .mcp.json (${VAR} / ${VAR:-default} expansion)"
+          source: "https://code.claude.com/docs/en/mcp"
+          generator: "pmoves/tools/mcp_config_generator.py <- pmoves/config/mcp_inventory.json"
+          replaces: ["deploy/provision/claude-pmoves.sh:487-628 (partly)"]
+          status: built
+          decided: "Q1 (a): per node, gitignored; make -C pmoves mcp-root-roster merges and keeps MCP_DOCKER"
+        cipher_auth:
+          surface: "headersHelper on pmoves-cipher-local only (project .mcp.json helpers get no TOKEN/SECRET/PASSWORD/KEY/AUTH env; read the per-identity key from a file)"
+          source: "https://code.claude.com/docs/en/mcp"
+          replaces: ["pmoves/scripts/claude-pmoves.sh:218-233", "deploy/provision/claude-pmoves.sh:231-237", "deploy/provision/claude-pmoves.sh:460-469"]
+          status: held
+        routing:
+          status: unchanged
+        subagent_identity: "acts FOR the spawning identity with a role tag, e.g. 'B850-CLAUDE (Knuckles) / delivery-agent'; parent's card and token"
+        acp_settings_sources:
+          verified: "0.117.0 dist/v1/acp-agent.js:8476, dist/v2/agent.js:1102 (source); 0.79.0 dist/acp-agent.js:6043 (source) + project SessionStart hook fired via PMOVES-registry protocol_matrix.py session/new (behaviour, 2026-12-10)"
     nats:
       publishes: []
       subscribes: []
