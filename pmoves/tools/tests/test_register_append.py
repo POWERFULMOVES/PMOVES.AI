@@ -1295,7 +1295,8 @@ def _land(env, apply=True, rows=None, **kw) -> int:
 def _planned_sha(env, rows=None) -> str:
     ref_blob = subprocess.run(["git", "-C", str(env.repo), "show", f"upstream:{REG_REL}"],
                               capture_output=True, check=True).stdout
-    src = env.src.read_bytes() if env.src.is_file() else b""
+    src_path = env.src / REG_REL if env.src.is_dir() else env.src
+    src = src_path.read_bytes() if src_path.is_file() else b""
     todo = env.mod._land_plan(src, env.reg.read_bytes(), ref_blob, rows)[0]
     return hashlib.sha256(b"".join(r + b"\n" for r in todo)).hexdigest()
 
@@ -1836,3 +1837,40 @@ def test_allow_unverified_lands_it_and_says_so(land_env, monkeypatch):
     note = env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
     assert "could-not-measure (no CHIT signing key in this environment)" in note
     assert "ALLOW_UNVERIFIED=1" in note and "ok_unpinned" not in note
+
+
+# P2 (review of #3574): provenance is the source's HEAD (when it is a checkout)
+# AND the sha256 of the source register as read under its lock -- never a bare
+# "working tree" label, which names a moving target.
+def _last_note(env) -> str:
+    return env.reg.read_text(encoding="utf-8").rstrip("\n").split("\n")[-1]
+
+
+def test_a_file_source_is_named_by_its_sha256(land_env):
+    env = land_env
+    _peer(env, _fixture_rows()[0])
+    src_sha = hashlib.sha256(env.src.read_bytes()).hexdigest()
+    assert _land(env) == 0
+    note = _last_note(env)
+    assert f"from file {REG_NAME} source-sha256 {src_sha} " in note
+    assert "working tree" not in note
+
+
+def test_a_checkout_source_records_head_and_sha256(land_env):
+    env = land_env
+    peer = env.tmp / "peer-checkout"
+    (peer / "pmoves" / "docs" / "AGENTS").mkdir(parents=True)
+    _lgit(peer, "init", "-q", "-b", "main")
+    (peer / REG_REL).write_bytes(LAND_BASE.encode("utf-8"))
+    _lgit(peer, "add", "-A")
+    _lgit(peer, "commit", "-q", "-m", "peer base")
+    with open(peer / REG_REL, "ab") as fh:       # the peer's uncommitted row
+        fh.write(_fixture_rows()[0] + b"\n")
+    head = subprocess.run(["git", "-C", str(peer), "rev-parse", "HEAD"],
+                          capture_output=True, text=True, check=True).stdout.strip()
+    src_sha = hashlib.sha256((peer / REG_REL).read_bytes()).hexdigest()
+    env.src = peer
+    assert _land(env) == 0
+    note = _last_note(env)
+    assert f"from checkout peer-checkout HEAD {head} source-sha256 {src_sha} " in note
+    assert "working tree" not in note and str(env.tmp) not in note

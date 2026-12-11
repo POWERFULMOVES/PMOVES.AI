@@ -1757,18 +1757,23 @@ def _land_source_register(source) -> Path:
     return reg
 
 
-def _source_label(reg: Path) -> str:
-    """How the companion NOTE names the source -- NEVER an absolute path.
+def _source_label(reg: Path, data: bytes) -> str:
+    """How the companion NOTE names the source: PROVENANCE, never a path.
 
-    An absolute path carries the build host's username and layout into a public
-    register. The checkout's directory name and HEAD sha locate it for anyone
-    on the node; a file outside any checkout is named by its basename.
+    `checkout <dir> HEAD <sha> source-sha256 <hex>` when the source sits in a
+    git checkout, `file <name> source-sha256 <hex>` otherwise. The sha256 is of
+    the source register's bytes AS READ UNDER ITS LOCK, so anyone holding that
+    file can prove which state the rows came from; HEAD alone names a commit
+    the landed rows are usually NOT in (they are uncommitted). Review of #3574
+    (P2): the label was "<dir> working tree @ <sha12>", a moving target. An
+    absolute path is never written: it carries the host's username and layout.
     """
+    digest = hashlib.sha256(data).hexdigest()
     top = _git_toplevel(reg.parent)
     if top is None:
-        return reg.name
+        return f"file {reg.name} source-sha256 {digest}"
     try:
-        head = subprocess.run(["git", "-C", str(top), "rev-parse", "--short=12", "HEAD"],
+        head = subprocess.run(["git", "-C", str(top), "rev-parse", "HEAD"],
                               capture_output=True, text=True).stdout.strip()
     except OSError:
         head = ""
@@ -1776,8 +1781,8 @@ def _source_label(reg: Path) -> str:
         rel = reg.resolve().relative_to(top.resolve()).as_posix()
     except ValueError:
         rel = reg.name
-    label = f"{top.name} working tree @ {head or 'no-HEAD'}"
-    return label if rel == REGISTER_REL else f"{label} ({rel})"
+    where = f"checkout {top.name}" + ("" if rel == REGISTER_REL else f" ({rel})")
+    return f"{where} HEAD {head or 'none'} source-sha256 {digest}"
 
 
 def _land_plan(src: bytes, target: bytes, ref_blob: bytes, rows_filter):
@@ -2163,7 +2168,6 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
     if not lineage.canonical_identity(lander, vocab):
         raise SyncLaneHeld(f"the lander `{lander}` is not a registered identity; "
                            "the companion NOTE must name who carried the rows")
-    label = _source_label(src_reg)
     roots = [r for r in (_git_toplevel(src_reg.parent), repo) if r is not None]
     first = src_reg.read_bytes()
 
@@ -2186,6 +2190,7 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
                               "and the locked one, so what was planned is not what "
                               "it says now. Nothing was written. Re-run the land")
         todo, skipped, absent, n_src = plan
+        label = _source_label(src_reg, second)
         print(f"register-land: source   {label}: {n_src} ledger row(s)")
         n_target = current.count(b"\n")
         print(f"register-land: target   {register.name} in {repo.name}: "
