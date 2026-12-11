@@ -1,0 +1,159 @@
+"""Lane C Q1 (a): the per-node root .mcp.json road.
+
+`make -C pmoves mcp-root-roster` merges the PMOVES roster into the root
+`.mcp.json` that Claude Code reads natively; `mcp-toolkit-connect` writes the
+MCP_DOCKER entry into the same file. These tests run both against a TEMP
+project root (PMOVES_MCP_PROJECT_ROOT) with a stub `docker`, so nothing here
+reads or writes a real .mcp.json.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from pmoves.tools.bash_resolver import find_bash, resolve_bash
+
+from pmoves.tools import mcp_config_generator as gen
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+ROSTER = REPO_ROOT / "pmoves" / "scripts" / "mcp-root-roster.sh"
+CONNECT = REPO_ROOT / "pmoves" / "scripts" / "mcp-toolkit-connect.sh"
+INVENTORY = REPO_ROOT / "pmoves" / "config" / "mcp_inventory.json"
+SENTINEL = "sentinel-value-must-never-reach-disk"
+
+MCP_DOCKER = {"command": "docker", "args": ["mcp", "gateway", "run", "--profile", "testprof"]}
+
+STUB_DOCKER = r'''#!/usr/bin/env bash
+# Stand-in for `docker mcp` (Docker's own client writes .mcp.json in cwd).
+case "$*" in
+  "mcp version") exit 0 ;;
+  "mcp profile ls") printf 'ID\n--\ntestprof\n'; exit 0 ;;
+  "mcp client ls") echo "claude-code: connected"; exit 0 ;;
+  "mcp client connect claude-code --profile testprof")
+    python3 - "$STUB_DOCKER_MODE" <<'EOF'
+import json, os, sys
+entry = {"command": "docker", "args": ["mcp", "gateway", "run", "--profile", "testprof"]}
+doc = {}
+if sys.argv[1] == "merge" and os.path.exists(".mcp.json"):
+    doc = json.load(open(".mcp.json"))
+doc.setdefault("mcpServers", {})["MCP_DOCKER"] = entry
+json.dump(doc, open(".mcp.json", "w"), indent=2)
+EOF
+    exit 0 ;;
+esac
+echo "stub docker: unexpected $*" >&2; exit 9
+'''
+
+
+@pytest.fixture
+def project(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    docker = bindir / "docker"
+    docker.write_text(STUB_DOCKER, encoding="utf-8")
+    docker.chmod(docker.stat().st_mode | stat.S_IXUSR)
+    env = dict(os.environ)
+    env.update(
+        PMOVES_MCP_PROJECT_ROOT=str(root),
+        PMOVES_ROSTER_INVENTORY=str(INVENTORY),
+        PROFILE="testprof",
+        PATH=f"{bindir}{os.pathsep}{env['PATH']}",
+        CIPHER_API_TOKEN=SENTINEL,
+        AGENT_ZERO_MCP_TOKEN=SENTINEL,
+        STUB_DOCKER_MODE="clobber",
+    )
+    return root, env
+
+
+def _run(script: Path, env: dict) -> subprocess.CompletedProcess:
+    proc = subprocess.run([resolve_bash(), str(script)], capture_output=True, text=True, env=env,
+                          timeout=120, cwd=str(REPO_ROOT / "pmoves"))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    return proc
+
+
+def _servers(root: Path) -> dict:
+    return json.loads((root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+
+
+def _expected() -> dict:
+    inventory = gen.load_inventory(INVENTORY)
+    return gen.generate_for_client("claude", inventory=inventory, endpoint="fleet",
+                                   allow_os_environ=False)["mcpServers"]
+
+
+def test_roster_merges_and_keeps_mcp_docker(project):
+    root, env = project
+    (root / ".mcp.json").write_text(json.dumps({"mcpServers": {"MCP_DOCKER": MCP_DOCKER}}),
+                                    encoding="utf-8")
+    _run(ROSTER, env)
+    servers = _servers(root)
+    assert servers["MCP_DOCKER"] == MCP_DOCKER
+    expected = _expected()
+    assert set(expected) <= set(servers)
+    for key, entry in expected.items():
+        for field in ("type", "url", "command", "args", "headers"):
+            assert servers[key].get(field) == entry.get(field), (key, field)
+    assert (root / ".mcp.json.pre-mcp-bootstrap.bak").exists()
+    assert stat.S_IMODE((root / ".mcp.json").stat().st_mode) == 0o600
+
+
+def test_roster_never_writes_an_expanded_secret(project):
+    root, env = project
+    _run(ROSTER, env)
+    text = (root / ".mcp.json").read_text(encoding="utf-8")
+    assert SENTINEL not in text
+    assert "${CIPHER_API_TOKEN}" in text  # Claude Code expands it natively
+
+
+def test_roster_is_idempotent(project):
+    root, env = project
+    _run(ROSTER, env)
+    first = (root / ".mcp.json").read_bytes()
+    _run(ROSTER, env)
+    assert (root / ".mcp.json").read_bytes() == first
+
+
+@pytest.mark.parametrize("docker_mode", ["clobber", "merge"])
+def test_connect_and_roster_compose_in_either_order(project, tmp_path, docker_mode):
+    root, env = project
+    env["STUB_DOCKER_MODE"] = docker_mode
+    # Order A: roster, then connect.
+    _run(ROSTER, env)
+    _run(CONNECT, env)
+    order_a = _servers(root)
+    # Order B, fresh tree: connect, then roster.
+    (root / ".mcp.json").unlink()
+    for bak in root.glob("*.bak"):
+        bak.unlink()
+    _run(CONNECT, env)
+    _run(ROSTER, env)
+    order_b = _servers(root)
+    assert order_a == order_b
+    assert order_a["MCP_DOCKER"] == MCP_DOCKER
+    assert set(_expected()) <= set(order_a)
+
+
+def test_connect_keeps_the_pre_toolkit_connect_backup(project):
+    root, env = project
+    original = {"mcpServers": {"hand-added": {"type": "http", "url": "http://127.0.0.1:1/mcp"}}}
+    (root / ".mcp.json").write_text(json.dumps(original), encoding="utf-8")
+    _run(CONNECT, env)
+    backup = root / ".mcp.json.pre-toolkit-connect.bak"
+    assert json.loads(backup.read_text(encoding="utf-8")) == original
+    # Re-running connect never overwrites the first backup.
+    _run(CONNECT, env)
+    assert json.loads(backup.read_text(encoding="utf-8")) == original
+
+
+def test_root_roster_is_gitignored():
+    proc = subprocess.run(["git", "check-ignore", "-q", ".mcp.json"], cwd=str(REPO_ROOT))
+    assert proc.returncode == 0, "root .mcp.json must stay gitignored (per node)"

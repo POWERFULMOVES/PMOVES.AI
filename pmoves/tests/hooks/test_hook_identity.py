@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from pmoves.tools.bash_resolver import find_bash, resolve_bash
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 HOOKS = REPO_ROOT / ".claude" / "hooks"
 HELPER = HOOKS / "identity" / "hook_identity.py"
@@ -183,7 +185,7 @@ def _run_hook(root: Path, hook: str, env: dict, stdin: str) -> subprocess.Comple
     # copied helper with this interpreter (no network, no dependency install).
     path = os.pathsep.join([str(Path(sys.executable).parent), "/usr/bin", "/bin"])
     env = dict(env, PATH=path, PMOVES_PYTHON_CMD=sys.executable)
-    return subprocess.run(["bash", str(root / ".claude" / "hooks" / hook)], input=stdin,
+    return subprocess.run([resolve_bash(), str(root / ".claude" / "hooks" / hook)], input=stdin,
                           capture_output=True, text=True, env=env, timeout=60)
 
 
@@ -195,7 +197,7 @@ print(json.dumps({"ok": True}))
 '''
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash required")
+@pytest.mark.skipif(find_bash() is None, reason="bash required")
 @pytest.mark.parametrize("explicit,stdin_extra,expect_agent,expect_role", [
     (None, {}, "test-claude", None),
     ("operator-choice", {}, "operator-choice", None),
@@ -219,7 +221,7 @@ def test_sign_trail_signs_as_resolved_card_not_placeholder(fake, tmp_path, expli
     assert (f"(role: {expect_role})" in summary) if expect_role else ("role:" not in summary)
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash required")
+@pytest.mark.skipif(find_bash() is None, reason="bash required")
 def test_sign_trail_unresolved_is_stated_not_guessed(fake, tmp_path):
     root = _hook_tree(tmp_path, "post-tool-sign-trail.sh")
     stub = root / "pmoves" / "tools" / "sign_trail.py"
@@ -239,7 +241,7 @@ open(os.environ["PERSONA_ARGV_OUT"], "w").write(json.dumps(sys.argv[1:]))
 '''
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash required")
+@pytest.mark.skipif(find_bash() is None, reason="bash required")
 @pytest.mark.parametrize("explicit,fake_rc,expect", [
     (None, "0", "test-claude"),
     ("explicit-agent", "0", "explicit-agent"),

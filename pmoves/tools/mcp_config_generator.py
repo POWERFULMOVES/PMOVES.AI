@@ -850,6 +850,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         ),
     )
     parser.add_argument(
+        "--keep-placeholders",
+        action="store_true",
+        help=(
+            "Never expand ${VAR} from the environment, whatever the output path. "
+            "For per-node files the client expands itself (the root .mcp.json: "
+            "Claude Code expands ${VAR} natively), so no secret is written to disk."
+        ),
+    )
+    parser.add_argument(
         "--no-profile-filter",
         action="store_true",
         help=(
@@ -917,7 +926,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             else:
                 output = DEFAULT_OUTPUTS[client]
 
-        is_tracked = client in tracked_clients and output.is_relative_to(PROJECT_ROOT)
+        is_tracked = args.keep_placeholders or (
+            client in tracked_clients and output.is_relative_to(PROJECT_ROOT)
+        )
         rendered = generate_for_client(
             client, inventory=inventory, endpoint=args.endpoint, context=context,
             allow_os_environ=not is_tracked,
