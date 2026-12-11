@@ -1492,7 +1492,9 @@ _TIMEOUT_DURATION_RE = re.compile(r"[0-9]+(?:\.[0-9]+)?[smhd]?")
 # `&`, `|`, `(`, `)`, `{`, `}`, `<`, `>`, backtick, `$`, glob character or
 # newline -- so no second segment, no grouping, no redirection, no
 # substitution, no ANSI-C quoting -- no assignment prefix, and no heredoc.
-# Quoted values parse as before, so SCOPE='a; b (c) {x}' still passes.
+# Quoted values parse as before, so SCOPE='a; b (c) {x}' still passes -- but
+# a backtick or `$` INSIDE DOUBLE QUOTES is refused too, because bash runs
+# and expands those there (final review of #3574). Single quotes are literal.
 #
 # This applies whether or not the command names the register FILE: `git fetch
 # origin && make -C pmoves register-sync` is now two commands. Directory
@@ -1503,7 +1505,11 @@ _UNQUOTED_FORBIDDEN = set(";&|(){}<>`$\n*?[]")
 
 
 def _unquoted_shell_syntax(text: str) -> str:
-    """The first shell metacharacter outside quotes, or "" when there is none."""
+    """The first character the shell acts on, or "" when there is none.
+
+    Outside quotes: every metacharacter in _UNQUOTED_FORBIDDEN. Inside double
+    quotes: a backtick or `$`. Inside single quotes: nothing.
+    """
     quote = None
     i = 0
     while i < len(text):
@@ -1512,10 +1518,15 @@ def _unquoted_shell_syntax(text: str) -> str:
             if c == "'":
                 quote = None
         elif quote == '"':
+            # DOUBLE QUOTES ARE NOT LITERAL (final review of #3574): bash runs
+            # a backtick substitution and expands `$` inside them, before make
+            # starts. Same refusal as unquoted; single quotes stay literal.
             if c == "\\":
                 i += 1
             elif c == '"':
                 quote = None
+            elif c in "`$":
+                return c + " inside double quotes"
         elif c == "\\":
             i += 1                       # an escaped character is literal
         elif c in "'\"":
@@ -1590,9 +1601,10 @@ def _standalone_register_line_problem(skeleton: str, has_heredoc: bool,
     text = skeleton.strip()
     bad = _unquoted_shell_syntax(text)
     if bad:
-        return lead + ("This one has `" + bad + "` outside a quoted value, so it "
-                       "is more than one simple command (or expands before make "
-                       "runs).")
+        return lead + ("This one has `" + bad + "` where the shell acts on it "
+                       "(outside single quotes), so it is more than one simple "
+                       "command, or expands before make runs. Prose carrying `$` "
+                       "or backticks goes via ARGS='--scope-file=path'.")
     tokens = _tokens(text)
     i = 0
     if (len(tokens) >= 2 and tokens[0] == "timeout"

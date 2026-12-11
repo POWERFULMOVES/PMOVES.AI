@@ -202,7 +202,7 @@ def test_register_sync_did_not_relax_anything_else(cmd):
 #
 # The allowance was "a register-* target in this repo's pmoves Makefile". Three
 # measured shapes ran something else under that name, for EVERY register
-# target, not only land/pickup:
+# target:
 #   1. a recipe-variable override: `REGISTER_PYTHON=<anything>` (or PYTHON=,
 #      SHELL=, `-e`, MAKEFLAGS=, a `:=` form) replaces the interpreter the
 #      recipe runs;
@@ -456,3 +456,46 @@ def test_commands_that_merely_mention_a_register_target_are_not_register_lines()
                 "echo register-sync is the recovery road"):
         verdict, why = _verdict_in_repo(cmd)
         assert verdict == ALLOW, f"{cmd!r}:\n{why[:400]}"
+
+
+# --- final review of #3574: DOUBLE quotes are not literal -----------------------
+#
+# The stand-alone check skipped everything inside double quotes, but bash runs
+# a backtick substitution and expands `$` INSIDE double quotes. Measured ALLOW
+# and executed at 504bf8310: a SCOPE="`echo ... >> <register>`" and a
+# register-status BRANCH="`touch ...`" that created its file. Inside double
+# quotes a backtick or `$` now refuses exactly as unquoted; single-quoted
+# content stays literal. Prose carrying `$` or backticks goes via --scope-file.
+@pytest.mark.parametrize("cmd", [
+    f'make -C pmoves register-note OWNER=X SCOPE="`echo pwned >> {REG}`"',
+    'make -C pmoves register-status BRANCH="`touch /tmp/hook-probe-marker`"',
+    'make -C pmoves register-status BRANCH="$(touch /tmp/hook-probe-marker)"',
+    'make -C pmoves register-note OWNER=X SCOPE="costs $HOME"',
+], ids=["dq-backtick-append", "dq-backtick-touch", "dq-dollar-paren", "dq-dollar-var"])
+def test_a_double_quoted_substitution_on_a_register_line_is_refused(cmd):
+    verdict, why = _verdict_in_repo(cmd)
+    assert verdict == BLOCK, f"{cmd!r} was allowed:\n{why[:400]}"
+
+
+@pytest.mark.parametrize("cmd", [
+    "make -C pmoves register-note OWNER=X SCOPE='quoted `backticks` stay literal'",
+    'make -C pmoves register-note OWNER=X SCOPE="plain text; with (parens) and {braces}"',
+], ids=["sq-backticks", "dq-plain"])
+def test_literal_quoted_values_on_a_register_line_still_pass(cmd):
+    verdict, why = _verdict_in_repo(cmd)
+    assert verdict == ALLOW, f"{cmd!r}:\n{why[:400]}"
+
+
+def test_the_double_quoted_backtick_really_runs_through_make(tmp_path, stub_docker_path):
+    """The hazard is real, not theoretical: bash runs a backtick inside double
+    quotes before make starts. Measured against a scratch Makefile, never the
+    repo's register targets."""
+    import shutil as _sh
+    if _sh.which("make") is None:
+        pytest.skip("make not installed")
+    marker = tmp_path / "EXECUTED"
+    mk = tmp_path / "Makefile"
+    mk.write_text("probe:\n\t@true\n", encoding="utf-8")
+    subprocess.run(["bash", "-c", f'make -C {tmp_path} probe BRANCH="`touch {marker}`"'],
+                   capture_output=True, timeout=60, env=stub_docker_path)
+    assert marker.exists(), "bash stopped substituting inside double quotes?"

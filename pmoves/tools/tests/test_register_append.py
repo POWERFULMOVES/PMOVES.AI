@@ -1361,3 +1361,47 @@ def test_args_repo_on_sync_is_refused_through_make(tmp_path, stub_docker_env):
         capture_output=True, text=True, encoding="utf-8", timeout=180, env=stub_docker_env)
     assert r.returncode != 0, f"register-sync accepted a foreign --repo:\n{r.stdout}\n{r.stderr}"
     assert "ARGS carries --repo naming a checkout other than" in r.stderr, r.stderr
+
+
+# --- register-release: exactly one baton event, read on the NEW row -----------
+#
+# _check_release_reading used `events[-1]`, the last baton event anywhere in
+# the ledger. It now takes the events whose line IS the new row and requires
+# exactly one, problem-free. Driven through a gate double whose baton reading
+# is fixed, so each case is the shape and nothing else; the real gate is the
+# positive control.
+class _BatonEvent:
+    def __init__(self, lineno, problem=""):
+        self.lineno, self.problem = lineno, problem
+        self.closed, self.holder, self.warning = {"feat/widget"}, "AGENT-A", ""
+
+
+class _FixedBatonGate:
+    def __init__(self, real, events):
+        self._real, self._events = real, events
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+    def baton_events_in(self, _text):
+        return self._events
+
+
+def test_a_release_baton_must_read_as_exactly_one_event_on_its_own_row(mod, capsys):
+    gate = mod._load_gate()
+    existing = mod.REGISTER.read_text(encoding="utf-8")
+    row = mod.build_row("RELEASE", "AGENT-B", "feat/widget", "carrying it",
+                        baton_from="AGENT-A")
+    new_line = (existing + row).count("\n")
+    args = SimpleNamespace(owner="AGENT-B", branch="feat/widget", baton_from="AGENT-A")
+    cases = [
+        ([_BatonEvent(new_line), _BatonEvent(new_line)], "2 baton events on the row"),
+        # An earlier line's clean event is NOT this row's -- `events[-1]` took it.
+        ([_BatonEvent(new_line - 1)], "0 baton events on the row"),
+        ([_BatonEvent(new_line, problem="names no holder")], "names no holder"),
+    ]
+    for events, needle in cases:
+        rc = mod._check_release_reading(row, existing, args, _FixedBatonGate(gate, events))
+        err = capsys.readouterr().err
+        assert rc == mod.EXIT_UNMEASURED and needle in err, (needle, err)
+    assert mod._check_release_reading(row, existing, args, gate) is None

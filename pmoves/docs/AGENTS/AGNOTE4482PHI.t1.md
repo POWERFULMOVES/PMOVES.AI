@@ -582,7 +582,13 @@ ONLY that line:
   `{`, `}`, `<`, `>`, backtick, `$`, glob character or newline. That rules out a
   second segment, grouping, redirection, substitution and ANSI-C quoting.
 - No assignment prefix and no heredoc.
-- Quoted values still parse as before, so `SCOPE='a; b (c) {x}'` passes.
+- Single-quoted values are literal, so `SCOPE='a; b (c) {x}'` passes, and so
+  do backticks inside single quotes.
+- Double-quoted values are NOT literal: bash runs a backtick substitution and
+  expands `$` inside them before make starts. A backtick or `$` inside double
+  quotes is refused exactly as if unquoted; other characters there (`;`,
+  parentheses, braces) pass. Prose carrying `$` or backticks goes via
+  `ARGS='--scope-file=path'`.
 
 This holds whether or not the command names the register file. Shapes that
 used to be one command are now two:

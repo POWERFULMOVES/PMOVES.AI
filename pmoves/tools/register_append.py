@@ -1471,7 +1471,7 @@ def _parse_rendered(text: str):
     return out
 
 
-def _assert_round_trips(line: bytes, kinds: tuple = REAPPLY_KINDS) -> dict:
+def _assert_round_trips(line: bytes) -> dict:
     """The row must be exactly what the claim/release/note roads would render.
 
     Parsed, re-rendered with `build_row` at the row's own timestamp, and compared
@@ -1487,9 +1487,9 @@ def _assert_round_trips(line: bytes, kinds: tuple = REAPPLY_KINDS) -> dict:
     parsed = _parse_rendered(text)
     if parsed is None:
         raise SyncRefused(f"not a row the append roads render: {text[:120]!r}")
-    if parsed["kind"] not in kinds:
+    if parsed["kind"] not in REAPPLY_KINDS:
         raise SyncRefused(f"kind `{parsed['kind']}` is not reapplied (only "
-                          f"{', '.join(kinds)}): {text[:120]!r}")
+                          f"{', '.join(REAPPLY_KINDS)}): {text[:120]!r}")
     try:
         assert_prose_clean(parsed["scope"])
         rendered = build_row(
