@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = ["pyyaml"]
+# ///
+#
+# PyYAML is declared because the resolver (pmoves/tools/node_identity.py) reads
+# the node vocabulary and registry YAML; the hook commands are bare `uv run`.
+"""One identity helper for every Claude Code hook (lane C, native seams).
+
+Claude Code's native seams, read 2026-12-10 (TAC_HARNESS_OVERLAY_MAP.md
+§ Claude Code native seams):
+
+  * SessionStart / SubagentStart may return `additionalContext`;
+  * only SessionStart (and Setup/CwdChanged/FileChanged) may append exports to
+    $CLAUDE_ENV_FILE, and those reach the model's Bash commands ONLY -- not
+    other hooks, MCP servers or headersHelper.
+
+So identity has one source, `node_identity.py --format json`, and two kinds of
+caller: the session/subagent hooks below, and the other hooks, which ask this
+helper directly (`field <key>`) instead of expecting an env var no launcher
+exports or re-deriving it from the hostname.
+
+Modes:
+    hook_identity.py session-start      # stdin: SessionStart hook JSON
+    hook_identity.py subagent-start     # stdin: SubagentStart hook JSON
+    hook_identity.py field <key> [--role R]   # one value, empty if unresolved
+
+Rules:
+  * Never guess. An unresolved identity is disclosed with the resolver's own
+    reason; nothing is exported for it.
+  * Explicit env wins. A key the session already carries is not re-exported.
+  * Never fail the session. Every path exits 0.
+  * A subagent acts FOR the identity that spawned it, with a role tag. It keeps
+    the parent's card; the role never becomes an agentId.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+RESOLVER = REPO_ROOT / "pmoves" / "tools" / "node_identity.py"
+# Test seam: point at a fake resolver. Same contract (prints one
+# pmoves.node_identity.v1 object for `--format json`).
+RESOLVER_ENV = "PMOVES_HOOK_IDENTITY_RESOLVER"
+HARNESS = "claude-code"
+TIMEOUT_S = 8
+
+# Values written to $CLAUDE_ENV_FILE are kept to the character set Claude Code
+# copies into PowerShell commands as-is (unquoted letters, digits, _@%+=:,./-).
+# Anything else is withheld rather than quoted, so one odd value can never
+# make every variable disappear from PowerShell (hooks doc, CLAUDE_ENV_FILE).
+_PLAIN = re.compile(r"^[A-Za-z0-9_@%+=:,./-]+$")
+
+
+def _unresolved(reason: str, role: Optional[str] = None) -> Dict[str, Any]:
+    return {
+        "schema": "pmoves.node_identity.v1", "ok": False, "harness": HARNESS,
+        "node": None, "identity": None, "identity_name": None,
+        "register_form": None, "cipher_agent_id": None,
+        "role": role or None, "acting_as": None, "host_roots": [],
+        "why": {"identity": reason, "cipher_agent_id": reason,
+                "register_form": reason, "host_roots": reason},
+    }
+
+
+def resolve(role: Optional[str] = None) -> Dict[str, Any]:
+    """Run the ONE resolver. Any failure becomes an unresolved record."""
+    resolver = os.environ.get(RESOLVER_ENV) or str(RESOLVER)
+    cmd = [sys.executable, resolver, "--harness", HARNESS, "--format", "json"]
+    if role:
+        cmd += ["--role", role]
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=str(REPO_ROOT),
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return _unresolved(f"identity resolver did not run ({type(exc).__name__})", role)
+    if proc.returncode != 0:
+        return _unresolved(f"identity resolver exited {proc.returncode}", role)
+    try:
+        rec = json.loads(proc.stdout)
+    except ValueError:
+        return _unresolved("identity resolver printed no JSON", role)
+    if not isinstance(rec, dict) or rec.get("schema") != "pmoves.node_identity.v1":
+        return _unresolved("identity resolver printed an unknown schema", role)
+    return rec
+
+
+def _read_hook_input() -> Dict[str, Any]:
+    try:
+        raw = sys.stdin.read()
+    except (OSError, ValueError):
+        return {}
+    try:
+        data = json.loads(raw) if raw.strip() else {}
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _why(rec: Dict[str, Any], key: str) -> str:
+    why = rec.get("why") if isinstance(rec.get("why"), dict) else {}
+    return str(why.get(key) or "no reason given")
+
+
+def session_context(rec: Dict[str, Any]) -> str:
+    if not rec.get("ok"):
+        return (
+            "PMOVES identity is UNRESOLVED this session (pmoves/tools/node_identity.py: "
+            f"{_why(rec, 'identity')}). Say so at session start. Do not claim or sign "
+            "under a guessed name: ask the operator which owner string to use."
+        )
+    parts = [
+        f"PMOVES identity (resolved at session start by pmoves/tools/node_identity.py): "
+        f"you are {rec.get('identity_name') or rec.get('identity')}, registry key "
+        f"{rec.get('identity')}, on node '{rec.get('node')}'.",
+    ]
+    if rec.get("register_form"):
+        parts.append(f"Sign the claim register as '{rec['register_form']}'.")
+    else:
+        parts.append(f"No register owner string resolved: {_why(rec, 'register_form')}.")
+    if rec.get("role"):
+        parts.append(
+            f"This session runs as the '{rec['role']}' agent: you act FOR "
+            f"{rec.get('register_form')}, and sign as '{rec.get('acting_as')}'."
+        )
+    if rec.get("cipher_agent_id"):
+        parts.append(
+            f"When calling the Cipher MCP tools, pass agentId '{rec['cipher_agent_id']}' "
+            "on every call (the signing-card spelling, not the registry key)."
+        )
+    else:
+        parts.append(
+            "You have NO declared Cipher agentId: declare one per call and say so. "
+            f"Reason: {_why(rec, 'cipher_agent_id')}."
+        )
+    parts.append(
+        f"When you call pmoves_cipher_session_save, pass harness '{HARNESS}' and "
+        "your own exact model id."
+    )
+    return " ".join(parts)
+
+
+def subagent_context(rec: Dict[str, Any], agent_type: str) -> str:
+    role = agent_type or "unnamed"
+    if not rec.get("ok"):
+        return (
+            f"You are a '{role}' subagent, and the identity you act for is UNRESOLVED "
+            f"(pmoves/tools/node_identity.py: {_why(rec, 'identity')}). Do not claim or "
+            "sign under a guessed name; report it to the agent that spawned you."
+        )
+    parts = [
+        f"You are a '{role}' subagent acting FOR {rec.get('register_form') or rec.get('identity')}. "
+        "You have no identity of your own.",
+    ]
+    if rec.get("acting_as"):
+        parts.append(f"Where you sign, sign as '{rec['acting_as']}'.")
+    if rec.get("cipher_agent_id"):
+        parts.append(
+            f"When calling the Cipher MCP tools, pass agentId '{rec['cipher_agent_id']}' "
+            f"(the spawning identity's card) and tag stored content 'role:{role}'."
+        )
+    else:
+        parts.append(f"No Cipher agentId is declared: {_why(rec, 'cipher_agent_id')}.")
+    return " ".join(parts)
+
+
+def env_exports(rec: Dict[str, Any], environ: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """The exports for $CLAUDE_ENV_FILE. Empty when unresolved (never guess)."""
+    environ = os.environ if environ is None else environ
+    if not rec.get("ok"):
+        return {}
+    wanted = {
+        "PMOVES_AGENT_ID": rec.get("cipher_agent_id"),
+        "AGENT_ID": rec.get("cipher_agent_id"),
+        "PM_IDENT_CIPHER_ID": rec.get("cipher_agent_id"),
+        "PMOVES_REGISTER_IDENTITY": rec.get("identity_name"),
+        "PMOVES_HARNESS": HARNESS,
+    }
+    out: Dict[str, str] = {}
+    for key, value in wanted.items():
+        if not value or environ.get(key):
+            continue  # unresolved field, or explicit env wins
+        if not _PLAIN.match(str(value)):
+            continue
+        out[key] = str(value)
+    return out
+
+
+def write_env_file(exports: Dict[str, str], path: Optional[str]) -> Optional[str]:
+    """Append exports. Returns a reason string when nothing could be written."""
+    if not exports:
+        return None
+    if not path:
+        return "CLAUDE_ENV_FILE not provided"
+    try:
+        with open(path, "a", encoding="utf-8") as handle:
+            for key, value in exports.items():
+                handle.write(f"export {key}={value}\n")
+    except OSError as exc:
+        return f"CLAUDE_ENV_FILE not writable ({type(exc).__name__})"
+    return None
+
+
+def _emit(event: str, context: str) -> None:
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}))
+
+
+def main(argv: list[str]) -> int:
+    mode = argv[1] if len(argv) > 1 else ""
+    try:
+        if mode == "session-start":
+            data = _read_hook_input()
+            role = data.get("agent_type") if isinstance(data.get("agent_type"), str) else None
+            rec = resolve(role)
+            context = session_context(rec)
+            failed = write_env_file(env_exports(rec), os.environ.get("CLAUDE_ENV_FILE"))
+            if failed:
+                print(f"[hook-identity] env exports not written: {failed}", file=sys.stderr)
+            _emit("SessionStart", context)
+            return 0
+        if mode == "subagent-start":
+            data = _read_hook_input()
+            agent_type = data.get("agent_type") if isinstance(data.get("agent_type"), str) else ""
+            rec = resolve(agent_type or None)
+            _emit("SubagentStart", subagent_context(rec, agent_type))
+            return 0
+        if mode == "field" and len(argv) > 2:
+            role = None
+            if len(argv) > 4 and argv[3] == "--role":
+                role = argv[4]
+            value = resolve(role).get(argv[2])
+            print(value if isinstance(value, str) else "")
+            return 0
+        print(f"[hook-identity] unknown mode {mode!r}", file=sys.stderr)
+        return 0
+    except Exception as exc:  # never fail the session; say why
+        print(f"[hook-identity] {mode}: {type(exc).__name__}: identity not provided", file=sys.stderr)
+        if mode == "session-start":
+            _emit("SessionStart", session_context(_unresolved(f"hook error {type(exc).__name__}")))
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

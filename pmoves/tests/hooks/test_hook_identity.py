@@ -1,0 +1,280 @@
+"""Lane C: the shared hook identity helper and the hooks that read it.
+
+Every test runs against a FAKE resolver (PMOVES_HOOK_IDENTITY_RESOLVER) and a
+temp CLAUDE_ENV_FILE, so nothing here reads the node's real identity, env
+files or tokens. The bash-hook tests copy the hook into a temp tree whose
+pmoves/tools stand-ins record their argv instead of signing or publishing.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+HOOKS = REPO_ROOT / ".claude" / "hooks"
+HELPER = HOOKS / "identity" / "hook_identity.py"
+
+RESOLVED = {
+    "schema": "pmoves.node_identity.v1", "ok": True, "harness": "claude-code",
+    "node": "testnode", "identity": "claude_testnode", "identity_name": "TEST-CLAUDE",
+    "register_form": "TEST-CLAUDE (Testnode)", "cipher_agent_id": "test-claude",
+    "role": None, "acting_as": "TEST-CLAUDE (Testnode)", "host_roots": [],
+    "why": {"identity": "fake", "cipher_agent_id": "fake", "register_form": "fake", "host_roots": "fake"},
+}
+UNRESOLVED = dict(RESOLVED, ok=False, node=None, identity=None, identity_name=None,
+                  register_form=None, cipher_agent_id=None, acting_as=None,
+                  why={k: "fake: node unidentified" for k in RESOLVED["why"]})
+
+FAKE_RESOLVER = r'''
+import json, os, sys
+rc = int(os.environ.get("FAKE_RC", "0"))
+if rc:
+    sys.exit(rc)
+if os.environ.get("FAKE_GARBAGE"):
+    print("not json"); sys.exit(0)
+rec = json.loads(os.environ["FAKE_IDENTITY_JSON"])
+args = sys.argv[1:]
+if "--role" in args:
+    role = args[args.index("--role") + 1].strip() or None
+    rec["role"] = role
+    if role and rec.get("register_form"):
+        rec["acting_as"] = rec["register_form"] + " / " + role
+print(json.dumps(rec))
+'''
+
+IDENTITY_ENV = ("PMOVES_AGENT_ID", "AGENT_ID", "PM_IDENT_CIPHER_ID", "PMOVES_REGISTER_IDENTITY",
+                "PMOVES_HARNESS", "CLAUDE_ENV_FILE", "PMOVES_NODE_ID", "PMOVES_NODE_IDENTITY",
+                "PMOVES_CIPHER_AGENT_ID")
+
+
+@pytest.fixture
+def fake(tmp_path):
+    resolver = tmp_path / "fake_resolver.py"
+    resolver.write_text(FAKE_RESOLVER, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in IDENTITY_ENV}
+    env["PMOVES_HOOK_IDENTITY_RESOLVER"] = str(resolver)
+    env["FAKE_IDENTITY_JSON"] = json.dumps(RESOLVED)
+    return env
+
+
+def _helper(env, *args, stdin=""):
+    proc = subprocess.run([sys.executable, str(HELPER), *args], input=stdin,
+                          capture_output=True, text=True, env=env, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    return proc
+
+
+def _context(proc, event):
+    out = json.loads(proc.stdout)["hookSpecificOutput"]
+    assert out["hookEventName"] == event
+    return out["additionalContext"]
+
+
+def _exports(path: Path) -> dict:
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    return dict(line[len("export "):].split("=", 1) for line in lines if line.startswith("export "))
+
+
+# ---------------------------------------------------------------- SessionStart
+def test_session_start_discloses_identity_and_exports_env(fake, tmp_path):
+    envf = tmp_path / "env"
+    envf.touch()
+    fake["CLAUDE_ENV_FILE"] = str(envf)
+    ctx = _context(_helper(fake, "session-start", stdin='{"source":"startup"}'), "SessionStart")
+    assert "TEST-CLAUDE (Testnode)" in ctx and "'test-claude'" in ctx
+    assert _exports(envf) == {
+        "PMOVES_AGENT_ID": "test-claude", "AGENT_ID": "test-claude",
+        "PM_IDENT_CIPHER_ID": "test-claude", "PMOVES_REGISTER_IDENTITY": "TEST-CLAUDE",
+        "PMOVES_HARNESS": "claude-code",
+    }
+
+
+def test_session_start_appends_and_explicit_env_wins(fake, tmp_path):
+    envf = tmp_path / "env"
+    envf.write_text("export OTHER_HOOK=1\n", encoding="utf-8")
+    fake["CLAUDE_ENV_FILE"] = str(envf)
+    fake["AGENT_ID"] = "operator-choice"
+    _helper(fake, "session-start", stdin="{}")
+    exported = _exports(envf)
+    assert exported["OTHER_HOOK"] == "1"          # appended, not truncated
+    assert "AGENT_ID" not in exported              # explicit env not overridden
+    assert exported["PMOVES_AGENT_ID"] == "test-claude"
+
+
+@pytest.mark.parametrize("breakage", [
+    {"FAKE_IDENTITY_JSON": json.dumps(UNRESOLVED)},
+    {"FAKE_RC": "3"},
+    {"FAKE_GARBAGE": "1"},
+    {"PMOVES_HOOK_IDENTITY_RESOLVER": "/nonexistent/resolver.py"},
+])
+def test_session_start_unresolved_discloses_and_never_guesses(fake, tmp_path, breakage):
+    envf = tmp_path / "env"
+    envf.touch()
+    fake["CLAUDE_ENV_FILE"] = str(envf)
+    fake.update(breakage)
+    ctx = _context(_helper(fake, "session-start", stdin="{}"), "SessionStart")
+    assert "UNRESOLVED" in ctx
+    assert "test-claude" not in ctx
+    assert envf.read_text(encoding="utf-8") == ""   # nothing exported for a guess
+
+
+def test_session_start_withholds_values_powershell_would_reject(fake, tmp_path):
+    envf = tmp_path / "env"
+    envf.touch()
+    fake["CLAUDE_ENV_FILE"] = str(envf)
+    fake["FAKE_IDENTITY_JSON"] = json.dumps(dict(RESOLVED, identity_name="Bad Name'$(x)"))
+    _helper(fake, "session-start", stdin="{}")
+    exported = _exports(envf)
+    assert "PMOVES_REGISTER_IDENTITY" not in exported
+    assert exported["PMOVES_AGENT_ID"] == "test-claude"
+
+
+def test_session_start_survives_bad_stdin(fake):
+    ctx = _context(_helper(fake, "session-start", stdin="{{not json"), "SessionStart")
+    assert "TEST-CLAUDE" in ctx
+
+
+# ---------------------------------------------------------------- SubagentStart
+def test_subagent_acts_for_parent_with_role_tag(fake, tmp_path):
+    envf = tmp_path / "env"
+    envf.touch()
+    fake["CLAUDE_ENV_FILE"] = str(envf)   # must be ignored: SubagentStart has no env file
+    stdin = json.dumps({"hook_event_name": "SubagentStart", "agent_id": "a1", "agent_type": "delivery-agent"})
+    ctx = _context(_helper(fake, "subagent-start", stdin=stdin), "SubagentStart")
+    assert "'delivery-agent' subagent acting FOR TEST-CLAUDE (Testnode)" in ctx
+    assert "'TEST-CLAUDE (Testnode) / delivery-agent'" in ctx
+    assert "agentId 'test-claude'" in ctx and "role:delivery-agent" in ctx
+    assert "agentId 'delivery-agent'" not in ctx
+    assert envf.read_text(encoding="utf-8") == ""
+
+
+def test_subagent_unresolved_says_so(fake):
+    fake["FAKE_RC"] = "1"
+    ctx = _context(_helper(fake, "subagent-start", stdin='{"agent_type":"researcher"}'), "SubagentStart")
+    assert "UNRESOLVED" in ctx and "test-claude" not in ctx
+
+
+# ---------------------------------------------------------------- field mode
+def test_field_mode_prints_one_value_or_empty(fake):
+    assert _helper(fake, "field", "cipher_agent_id").stdout.strip() == "test-claude"
+    fake["FAKE_RC"] = "1"
+    assert _helper(fake, "field", "cipher_agent_id").stdout.strip() == ""
+
+
+# ---------------------------------------------------------------- bash hooks
+def _hook_tree(tmp_path: Path, hook: str) -> Path:
+    root = tmp_path / "tree"
+    (root / ".claude" / "hooks" / "identity").mkdir(parents=True)
+    for name in (hook, "resolve-python.sh"):
+        shutil.copy2(HOOKS / name, root / ".claude" / "hooks" / name)
+    shutil.copy2(HELPER, root / ".claude" / "hooks" / "identity" / "hook_identity.py")
+    (root / "pmoves" / "tools").mkdir(parents=True)
+    return root
+
+
+def _run_hook(root: Path, hook: str, env: dict, stdin: str) -> subprocess.CompletedProcess:
+    # PATH without uv, so the hook takes its python fallback and runs the
+    # copied helper with this interpreter (no network, no dependency install).
+    path = os.pathsep.join([str(Path(sys.executable).parent), "/usr/bin", "/bin"])
+    env = dict(env, PATH=path, PMOVES_PYTHON_CMD=sys.executable)
+    return subprocess.run(["bash", str(root / ".claude" / "hooks" / hook)], input=stdin,
+                          capture_output=True, text=True, env=env, timeout=60)
+
+
+SIGN_STUB = r'''
+import json, sys
+out = sys.argv[1:]
+open(__file__ + ".argv", "w").write(json.dumps(out))
+print(json.dumps({"ok": True}))
+'''
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash required")
+@pytest.mark.parametrize("explicit,stdin_extra,expect_agent,expect_role", [
+    (None, {}, "test-claude", None),
+    ("operator-choice", {}, "operator-choice", None),
+    (None, {"agent_type": "delivery-agent"}, "test-claude", "delivery-agent"),
+])
+def test_sign_trail_signs_as_resolved_card_not_placeholder(fake, tmp_path, explicit, stdin_extra,
+                                                          expect_agent, expect_role):
+    root = _hook_tree(tmp_path, "post-tool-sign-trail.sh")
+    stub = root / "pmoves" / "tools" / "sign_trail.py"
+    stub.write_text(SIGN_STUB, encoding="utf-8")
+    if explicit:
+        fake["AGENT_ID"] = explicit
+    stdin = json.dumps(dict({"tool_input": {"file_path": "/x/AGENT_TRAIL.md"}}, **stdin_extra))
+    proc = _run_hook(root, "post-tool-sign-trail.sh", fake, stdin)
+    assert proc.returncode == 0, proc.stderr
+    argv = json.loads(Path(str(stub) + ".argv").read_text(encoding="utf-8"))
+    agent = argv[argv.index("--agent-id") + 1]
+    assert agent == expect_agent
+    assert agent != "claude-opus"
+    summary = argv[argv.index("--summary") + 1]
+    assert (f"(role: {expect_role})" in summary) if expect_role else ("role:" not in summary)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash required")
+def test_sign_trail_unresolved_is_stated_not_guessed(fake, tmp_path):
+    root = _hook_tree(tmp_path, "post-tool-sign-trail.sh")
+    stub = root / "pmoves" / "tools" / "sign_trail.py"
+    stub.write_text(SIGN_STUB, encoding="utf-8")
+    fake["FAKE_RC"] = "1"
+    proc = _run_hook(root, "post-tool-sign-trail.sh", fake,
+                     json.dumps({"tool_input": {"file_path": "/x/AGENT_TRAIL.md"}}))
+    assert proc.returncode == 0
+    argv = json.loads(Path(str(stub) + ".argv").read_text(encoding="utf-8"))
+    assert argv[argv.index("--agent-id") + 1] == "unresolved"
+    assert "identity unresolved" in proc.stderr
+
+
+PERSONA_STUB = r'''
+import json, os, sys
+open(os.environ["PERSONA_ARGV_OUT"], "w").write(json.dumps(sys.argv[1:]))
+'''
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash required")
+@pytest.mark.parametrize("explicit,fake_rc,expect", [
+    (None, "0", "test-claude"),
+    ("explicit-agent", "0", "explicit-agent"),
+    (None, "1", None),
+])
+def test_persona_hook_uses_resolver_when_env_unset(fake, tmp_path, explicit, fake_rc, expect):
+    root = _hook_tree(tmp_path, "persona-session-hook.sh")
+    pkg = root / "pmoves" / "tools"
+    (root / "pmoves" / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "persona_consumption.py").write_text(PERSONA_STUB, encoding="utf-8")
+    out = tmp_path / "persona.argv"
+    fake.update(PERSONA_ARGV_OUT=str(out), FAKE_RC=fake_rc, NATS_URL="nats://127.0.0.1:1")
+    if explicit:
+        fake["PMOVES_AGENT_ID"] = explicit
+    proc = _run_hook(root, "persona-session-hook.sh", fake, '{"session_id":"s1"}')
+    assert proc.returncode == 0, proc.stderr
+    if expect is None:
+        assert not out.exists()
+        assert "identity unresolved" in proc.stderr
+    else:
+        argv = json.loads(out.read_text(encoding="utf-8"))
+        assert argv[argv.index("--agent") + 1] == expect
+
+
+# ---------------------------------------------------------------- registration
+def test_settings_register_both_hooks_through_the_helper():
+    settings = json.loads((REPO_ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    hooks = settings["hooks"]
+
+    def commands(event):
+        return [h["command"] for m in hooks.get(event, []) for h in m.get("hooks", [])]
+
+    assert any("hook_identity.py\" session-start" in c for c in commands("SessionStart"))
+    assert any("hook_identity.py\" subagent-start" in c for c in commands("SubagentStart"))
+    compact = [m for m in hooks["SessionStart"]
+               if any("session-start" in h["command"] for h in m["hooks"])]
+    assert "compact" in compact[0]["matcher"]  # identity is re-injected after compaction

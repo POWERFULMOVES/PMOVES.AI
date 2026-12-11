@@ -60,11 +60,42 @@ fi
 BASENAME="$(basename "$FILE_PATH" 2>/dev/null)" || BASENAME="trail-entry"
 SUMMARY="Auto-signed trail write: $BASENAME"
 
+# WHO SIGNS. Explicit AGENT_ID wins; otherwise the ONE resolver, through the
+# shared hook helper. This used to default to the literal `claude-opus` while
+# no launcher exported AGENT_ID, so every node signed as the same placeholder.
+# $CLAUDE_ENV_FILE cannot fix that: it reaches the model's Bash commands, not
+# hooks (TAC_HARNESS_OVERLAY_MAP.md § Claude Code native seams). Unresolved is
+# signed as `unresolved` -- stated, never a guessed name.
+SIGN_AGENT="${AGENT_ID:-}"
+if [ -z "$SIGN_AGENT" ] && [ -f "$SCRIPT_DIR/identity/hook_identity.py" ]; then
+    if command -v uv >/dev/null 2>&1; then
+        SIGN_AGENT="$(uv run --quiet "$SCRIPT_DIR/identity/hook_identity.py" field cipher_agent_id 2>/dev/null)" || SIGN_AGENT=""
+    else
+        SIGN_AGENT="$($PYTHON_CMD "$SCRIPT_DIR/identity/hook_identity.py" field cipher_agent_id 2>/dev/null)" || SIGN_AGENT=""
+    fi
+fi
+if [ -z "$SIGN_AGENT" ]; then
+    echo "[sign-trail] identity unresolved (AGENT_ID unset, resolver gave no card); signing as 'unresolved'" >&2
+    SIGN_AGENT="unresolved"
+fi
+# A subagent acts FOR the identity that spawned it: same card, role in the summary.
+ROLE="$(echo "$INPUT" | $PYTHON_CMD -c "
+import sys, json
+try:
+    v = json.load(sys.stdin).get('agent_type', '')
+    print(v if isinstance(v, str) else '')
+except Exception:
+    print('')
+" 2>/dev/null)" || ROLE=""
+if [ -n "$ROLE" ]; then
+    SUMMARY="$SUMMARY (role: $ROLE)"
+fi
+
 # Sign the trail entry (best-effort, 8s timeout)
 TIMEOUT_CMD="$(command -v timeout 2>/dev/null || echo "")"
 if [ -n "$TIMEOUT_CMD" ]; then
     SIGNED_JSON="$($TIMEOUT_CMD 8 $PYTHON_CMD "$SIGN_TOOL" \
-        --agent-id "${AGENT_ID:-claude-opus}" \
+        --agent-id "$SIGN_AGENT" \
         --summary "$SUMMARY" \
         --phase "${PHASE:-Phase H}" \
         2>/dev/null)" || {
@@ -72,7 +103,7 @@ if [ -n "$TIMEOUT_CMD" ]; then
     }
 else
     SIGNED_JSON="$($PYTHON_CMD "$SIGN_TOOL" \
-        --agent-id "${AGENT_ID:-claude-opus}" \
+        --agent-id "$SIGN_AGENT" \
         --summary "$SUMMARY" \
         --phase "${PHASE:-Phase H}" \
         2>/dev/null)" || {

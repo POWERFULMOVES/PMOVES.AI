@@ -243,6 +243,27 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR/.claude/hooks/identity/hook_identity.py\" session-start",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR/.claude/hooks/identity/hook_identity.py\" subagent-start",
+            "timeout": 20
+          }
+        ]
       }
     ],
     "SubagentStop": [
