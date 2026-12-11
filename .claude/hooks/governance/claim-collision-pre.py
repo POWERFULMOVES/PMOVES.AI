@@ -20,6 +20,19 @@
 
 Enforces the Village Rule: "one owner per branch at a time."
 
+THREAT MODEL, stated so nobody reads more into this hook than it can carry
+(review of #3574, round 4). It judges the COMMAND TEXT it is handed. It refuses
+the shapes readable from that text -- agent error, and tricks inside the
+command: a `cd` or `export` beside a register make line, a brace group, a
+function or alias named `make`, a path-qualified make, several `-C`, a `$` in a
+make value. A hostile ENVIRONMENT set up outside the command -- a shell
+profile, MAKEFILES / MAKEFLAGS (including `--eval`) / PATH exported when the
+session launched -- is OUT OF SCOPE: none of it is in the text this hook sees,
+and no Makefile line can stop a MAKEFILES file or a MAKEFLAGS `--eval`, both of
+which make reads before the Makefile. The Makefile's register-goal block stops
+an ACCIDENTAL MAKEFILES and pins the shell and interpreter; it is not a defence
+against a hostile environment either.
+
 KEYED ON THE LANE, NOT THE CLAIMANT. The first cut keyed on the backticked
 owner-ID, which inverted the rule it was written to enforce -- reproduced both
 ways on 2026-08-25:
@@ -1393,7 +1406,7 @@ def _runs_sanctioned_tool(tail, cwd) -> bool:
     return False
 
 
-def _make_verdict(rest, cwd):
+def _make_verdict(rest, cwd, prefix=()):
     """`make` is allowed only when it runs THIS repository's register targets.
 
     The target name alone was the test, which had the same defect the tool
@@ -1413,11 +1426,25 @@ def _make_verdict(rest, cwd):
             "register-* target name stops being evidence of what runs."
         )
     directory = None
+    n_dirs = 0
     for j, tok in enumerate(rest):
         if tok in _MAKE_DIR_FLAGS and j + 1 < len(rest):
             directory = rest[j + 1]
+            n_dirs += 1
         elif tok.startswith("--directory="):
             directory = tok.split("=", 1)[1]
+            n_dirs += 1
+    if n_dirs > 1:
+        # GNU make applies each -C RELATIVE TO THE PREVIOUS ONE: `make -C
+        # /tmp/evil -C pmoves register-...` runs /tmp/evil/pmoves/Makefile,
+        # and resolving only the last -C read it as this repo's (review of
+        # #3574 round 2, P1-d, measured with a scratch Makefile). Refused
+        # rather than re-implemented: one -C names one directory.
+        return False, (
+            "a register make line names its directory ONCE. make chains each "
+            "`-C` relative to the one before it, so several are not readable "
+            "as this repository's `pmoves` directory."
+        )
     if directory is None:
         return False, (
             "`make` here must name the directory explicitly, as "
@@ -1432,6 +1459,228 @@ def _make_verdict(rest, cwd):
             "`make -C " + directory + "` is not this repository's `pmoves` "
             "directory, so the `register-*` target it runs is not the "
             "validated one."
+        )
+    return _make_line_verdict(rest, prefix)
+
+
+# THE WHOLE LINE, NOT THE TARGET NAME (review of #3574, P1-c). Three measured
+# shapes ran something other than the register road under a sanctioned name:
+# a recipe-variable override (`REGISTER_PYTHON=`, `PYTHON=`, `SHELL=`, `-e`,
+# `MAKEFLAGS=`, `X:=`), extra targets beside the register one, and `$(...)` or
+# shell syntax in a value -- make expands `$` in command-line values, and ARGS
+# used to be spliced into the recipe raw. So a register line may carry exactly
+# one register-* target, the field variables the register targets read, `-C`
+# and the quiet flags, and nothing else. Fail-closed: anything unlisted refuses.
+_MAKE_FIELD_VARS = frozenset({
+    "OWNER", "REGISTER_OWNER", "BRANCH", "SCOPE", "TTL", "CO_OWNER", "ANCHOR",
+    "TEXT_FILE", "BATON_FROM", "APPLY", "HOLD", "REAPPLY", "REF", "ARGS",
+})
+_MAKE_QUIET_FLAGS = frozenset({"-s", "--silent", "--quiet", "--no-print-directory"})
+_SHELL_SYNTAX_RE = re.compile(r"[;&|<>`$()\n\\]")
+
+
+_TIMEOUT_DURATION_RE = re.compile(r"[0-9]+(?:\.[0-9]+)?[smhd]?")
+
+# THE REGISTER MAKE LINE STANDS ALONE (review of #3574, round 5).
+#
+# Rounds 2 and 4 denylisted shell grammar around a register make line -- cd,
+# export, brace groups, `make()` -- and every round the reviewer found a shape
+# the list did not name (`case x in x) cd ..;; esac`, `X=1 cd ..`, `OLDPWD=..
+# cd -`, `$'cd' ..`). A denylist over a language loses. So the class is ended:
+# a command that CONTAINS a register make line must be ONLY that line. The one
+# wrapper allowed is `timeout <N>`. Outside quoted values there may be no `;`,
+# `&`, `|`, `(`, `)`, `{`, `}`, `<`, `>`, backtick, `$`, glob character or
+# newline -- so no second segment, no grouping, no redirection, no
+# substitution, no ANSI-C quoting -- no assignment prefix, and no heredoc.
+# Quoted values parse as before, so SCOPE='a; b (c) {x}' still passes -- but
+# a backtick or `$` INSIDE DOUBLE QUOTES is refused too, because bash runs
+# and expands those there (final review of #3574). Single quotes are literal.
+#
+# This applies whether or not the command names the register FILE: `git fetch
+# origin && make -C pmoves register-sync` is now two commands. Directory
+# resolution (`-C` must be this repository's pmoves) still applies only to
+# commands that name the register, as before, so a stand-alone register line
+# run from another worktree keeps working.
+_UNQUOTED_FORBIDDEN = set(";&|(){}<>`$\n*?[]")
+
+
+def _unquoted_shell_syntax(text: str) -> str:
+    """The first character the shell acts on, or "" when there is none.
+
+    Outside quotes: every metacharacter in _UNQUOTED_FORBIDDEN. Inside double
+    quotes: a backtick or `$`. Inside single quotes: nothing.
+    """
+    quote = None
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if quote == "'":
+            if c == "'":
+                quote = None
+        elif quote == '"':
+            # DOUBLE QUOTES ARE NOT LITERAL (final review of #3574): bash runs
+            # a backtick substitution and expands `$` inside them, before make
+            # starts. Same refusal as unquoted; single quotes stay literal.
+            if c == "\\":
+                i += 1
+            elif c == '"':
+                quote = None
+            elif c in "`$":
+                return c + " inside double quotes"
+        elif c == "\\":
+            i += 1                       # an escaped character is literal
+        elif c in "'\"":
+            quote = c
+        elif c in _UNQUOTED_FORBIDDEN:
+            return "newline" if c == "\n" else c
+        i += 1
+    return "an unbalanced quote" if quote else ""
+
+
+# Leading shell grammar, stripped only to DETECT a register make line inside a
+# compound command; such a command is then refused as not standing alone.
+_SHELL_GRAMMAR_TOKENS = frozenset({
+    "{", "}", "(", ")", "!", "if", "then", "elif", "else", "fi", "do", "done",
+    "while", "until", "time",
+})
+
+
+def _command_tokens(segment):
+    """The segment's tokens with leading shell grammar (`{`, `(`, `!`, ...) removed."""
+    tokens = _tokens(segment)
+    while tokens and (tokens[0] in _SHELL_GRAMMAR_TOKENS or tokens[0] in ("((", "{{")):
+        tokens = tokens[1:]
+    if tokens and tokens[0].startswith("(") and len(tokens[0]) > 1:
+        tokens = [tokens[0].lstrip("(")] + tokens[1:]
+    return tokens
+
+
+def _is_register_make_segment(segment) -> bool:
+    tokens = _command_tokens(segment)
+    i = _strip_prefixes(tokens)
+    return (i < len(tokens) and os.path.basename(tokens[i]) == "make"
+            and any(_SANCTIONED_MAKE_TARGET_RE.match(t) for t in tokens[i + 1:]))
+
+
+def _is_system_make(token: str) -> bool:
+    """True when `token` is exactly the make PATH resolves to (round 4, P1-c)."""
+    import shutil
+    system = shutil.which("make")
+    try:
+        return bool(system) and os.path.realpath(token) == os.path.realpath(system) \
+            and os.path.isabs(token)
+    except OSError:
+        return False
+
+
+def _make_structure_verdict(rest):
+    """The line's own shape: no -f, one -C at most, then the field rules."""
+    if any(t in _MAKE_FILE_FLAGS or t.startswith("--file=")
+           or t.startswith("--makefile=") for t in rest):
+        return False, (
+            "`make -f` chooses which makefile defines the target, so the "
+            "register-* target name stops being evidence of what runs."
+        )
+    n_dirs = sum(1 for t in rest if t in _MAKE_DIR_FLAGS or t.startswith("--directory="))
+    if n_dirs > 1:
+        return False, (
+            "a register make line names its directory ONCE. make chains each "
+            "`-C` relative to the one before it."
+        )
+    return _make_line_verdict(rest)
+
+
+def _standalone_register_line_problem(skeleton: str, has_heredoc: bool,
+                                      names_register: bool, cwd) -> str:
+    """Why this command is not ONE stand-alone register make line, or ""."""
+    lead = ("a command holding a register make line must be ONLY that line "
+            "(optionally behind `timeout <N>`); run anything else as its own "
+            "command. ")
+    if has_heredoc:
+        return lead + "This one carries a heredoc."
+    text = skeleton.strip()
+    bad = _unquoted_shell_syntax(text)
+    if bad:
+        return lead + ("This one has `" + bad + "` where the shell acts on it "
+                       "(outside single quotes), so it is more than one simple "
+                       "command, or expands before make runs. Prose carrying `$` "
+                       "or backticks goes via ARGS='--scope-file=path'.")
+    tokens = _tokens(text)
+    i = 0
+    if (len(tokens) >= 2 and tokens[0] == "timeout"
+            and _TIMEOUT_DURATION_RE.fullmatch(tokens[1])):
+        i = 2
+    if i >= len(tokens) or os.path.basename(tokens[i]) != "make":
+        return lead + "It must START with `make` -- no assignment prefix, no wrapper."
+    if tokens[i] != "make" and not _is_system_make(tokens[i]):
+        return ("`" + tokens[i] + "` is a path-qualified make: whatever program "
+                "sits at that path runs, not make. A register line invokes bare "
+                "`make` (resolved on PATH) or the system make at its own path.")
+    rest = tokens[i + 1:]
+    ok, why = (_make_verdict(rest, cwd) if names_register
+               else _make_structure_verdict(rest))
+    return "" if ok else why
+
+
+def _make_line_verdict(rest, prefix=()):
+    # `timeout <N>` is the one wrapper allowed in front of a register line: it
+    # bounds the run and changes nothing make reads (a round-1 regression,
+    # review of #3574 round 2, P3). Any flag on it, or any other prefix, is
+    # still refused below.
+    prefix = list(prefix)
+    if (len(prefix) == 2 and prefix[0] == "timeout"
+            and _TIMEOUT_DURATION_RE.fullmatch(prefix[1])):
+        prefix = []
+    if prefix:
+        return False, (
+            "an environment assignment or wrapper before `make` ("
+            + " ".join(prefix)[:80] + ") reaches the recipe as a make variable "
+            "-- `REGISTER_PYTHON=...`, `MAKEFLAGS=...` -- so the register-* "
+            "target name stops being evidence of what runs. Pass fields as "
+            "`make` arguments after the target."
+        )
+    targets = []
+    j = 0
+    while j < len(rest):
+        tok = rest[j]
+        if tok in _MAKE_DIR_FLAGS:
+            j += 2
+            continue
+        if tok.startswith("--directory=") or tok in _MAKE_QUIET_FLAGS:
+            j += 1
+            continue
+        if tok.startswith("-"):
+            return False, (
+                "`make " + tok + "` changes how make reads its variables or "
+                "rules, so the register-* recipe that runs is not the one in "
+                "the Makefile. Only `-C` and the quiet flags are recognised."
+            )
+        m = ASSIGNMENT_RE.match(tok)
+        if m:
+            name, value = m.group(1), m.group(2)
+            if name not in _MAKE_FIELD_VARS:
+                return False, (
+                    "`" + name + "=` overrides a make variable the register "
+                    "recipe does not take as a field -- an interpreter, a "
+                    "shell, a flag set -- so the target name no longer says "
+                    "what runs. Fields: " + ", ".join(sorted(_MAKE_FIELD_VARS)) + "."
+                )
+            if "$" in value or (name == "ARGS" and _SHELL_SYNTAX_RE.search(value)):
+                return False, (
+                    "`" + name + "=` carries `$` or shell syntax. make expands "
+                    "`$(...)` in a command-line value before any tool sees it, "
+                    "and ARGS carries flags only. Put prose in a file and pass "
+                    "ARGS='--scope-file=path'."
+                )
+            j += 1
+            continue
+        targets.append(tok)
+        j += 1
+    if len(targets) != 1 or not _SANCTIONED_MAKE_TARGET_RE.match(targets[0]):
+        return False, (
+            "a register line runs exactly one register-* target; this one names "
+            + ", ".join("`" + t + "`" for t in targets) + ". Run any other "
+            "target as its own command."
         )
     return True, ""
 
@@ -1987,8 +2236,16 @@ def _segment_verdict(segment, assignments, cwd):
     cmd = os.path.basename(tokens[i])
     rest = tokens[i + 1:]
 
+    if cmd == "make" and tokens[i] != "make" and not _is_system_make(tokens[i]):
+        return False, (
+            "`" + tokens[i] + "` is a path-qualified make: whatever program sits "
+            "at that path runs, not make. A register line invokes bare `make` "
+            "(resolved on PATH) or the system make at its own path."
+        )
     if cmd == "make":
-        return _make_verdict(rest, cwd)
+        # The PREFIX too: `REGISTER_PYTHON=x make ...` and `env X=y make ...`
+        # reach the recipe as make variables, and `_strip_prefixes` drops them.
+        return _make_verdict(rest, cwd, prefix=tokens[:i])
     if cmd == "git":
         return _git_verdict(rest)
     if cmd in _ALWAYS_DESTRUCTIVE:
@@ -2054,6 +2311,7 @@ class ShellWrite:
       "append"    -- appends, and `text` is what will be appended
       "truncate"  -- rewrites the file wholesale
       "opaque"    -- may write it, and the content is NOT in the command string
+      "register_line" -- holds a register make line that does not stand alone
     """
 
     def __init__(self, kind, text="", why=""):
@@ -2137,6 +2395,15 @@ def classify_shell_write(command: str, cwd=None) -> ShellWrite:
     executable = "\n".join(
         [skeleton] + [h["body"] for h in bodies if h["code"]]
     )
+    # THE REGISTER MAKE LINE STANDS ALONE -- judged before the name gate below,
+    # because `git fetch origin && make -C pmoves register-sync` names no file.
+    if any(_is_register_make_segment(seg) for seg in _segments(skeleton)):
+        why = _standalone_register_line_problem(
+            skeleton, bool(bodies), REGISTER_NAME in executable, cwd)
+        if why:
+            return ShellWrite("register_line", why=why)
+        return ShellWrite("none")
+
     if REGISTER_NAME not in executable:
         return ShellWrite("none")
 
@@ -2667,6 +2934,14 @@ def _gate_shell_write(payload: dict) -> None:
     verdict = classify_shell_write(command, payload.get("cwd"))
     if verdict.kind == "none":
         return
+    if verdict.kind == "register_line":
+        # A register make line that does not stand alone. Not a write this hook
+        # measured -- a command shape it refuses outright, with its reason.
+        sys.stderr.write(
+            "claim-collision-pre: refusing - " + verdict.why + "\n"
+            f"Sanctioned path: {SANCTIONED_PATH}\n"
+        )
+        sys.exit(2)
 
     register = _locate_register(payload, command)
     if register is None:

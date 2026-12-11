@@ -15,6 +15,10 @@ import shutil
 import subprocess
 import sys
 import threading
+import contextlib
+import hashlib
+import json
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -776,10 +780,12 @@ def stub_docker_env(tmp_path_factory):
         pytest.skip("stub tool dir uses POSIX sh recorders")
     return _docker_guard().build_stub_env(tmp_path_factory.mktemp("stub-docker"), stub_make=False)
 REGISTER_TARGETS = ("register-claim", "register-release", "register-amend",
-                    "register-docs")
-# Everything a caller supplies as CONTENT. Not ARGS, which carries flags the
-# caller wrote themselves and is expanded deliberately.
-FIELD_VARS = ("OWNER", "BRANCH", "SCOPE", "TTL", "CO_OWNER", "ANCHOR", "TEXT_FILE")
+                    "register-docs", "register-note", "register-sync",
+                    "register-status")
+# Everything a caller supplies. ARGS included since review of #3574 (P1-c): it
+# was "expanded deliberately" as flags, and `ARGS='--dry-run ; cmd'` ran cmd.
+FIELD_VARS = ("OWNER", "BRANCH", "SCOPE", "TTL", "CO_OWNER", "ANCHOR", "TEXT_FILE",
+              "BATON_FROM", "ARGS")
 
 
 def _register_recipe_lines():
@@ -1125,3 +1131,277 @@ def test_an_unreadable_node_vocabulary_refuses_rather_than_appending(mod, monkey
                    "--scope", "s"])
     assert rc == mod.EXIT_UNMEASURED
     assert len(_rows(mod)) == 1, "a row whose owner node was not decided was written"
+
+
+
+# --- register-note: the scope FILE satisfies the guard -----------------------
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_register_note_accepts_a_scope_file(tmp_path, stub_docker_env):
+    """The guard tested REGISTER_SCOPE alone, so the road every refusal names
+    for long prose (`ARGS=--scope-file=...`) exited 2 with usage before the
+    tool ever read the file. `--dry-run`: rendered, never written -- a NOTE dry
+    run returns before the register is even read."""
+    scope = tmp_path / "scope.txt"
+    scope.write_text("a fact carried in a file, not a command string.\n", encoding="utf-8")
+    r = subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), "register-note", "OWNER=PROBE-NODE",
+         f"ARGS=--scope-file={scope} --dry-run"],
+        capture_output=True, text=True, timeout=180, env=stub_docker_env)
+    assert "usage: make register-note" not in r.stdout, r.stdout
+    assert r.returncode == 0, f"{r.stdout}\n{r.stderr}"
+    assert "NOTE `PROBE-NODE`" in r.stdout
+    assert "a fact carried in a file" in r.stdout
+
+
+# P1-c, the Makefile half (review of #3574): the hook only sees commands that
+# NAME the register, so the recipe itself must not run what a caller splices
+# in. Both shapes below executed the marker command on a6cc70f6f. `--dry-run`
+# throughout: a NOTE dry run renders and returns before reading the register.
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+@pytest.mark.parametrize("target", ["register-note", "register-status"])
+def test_args_is_data_not_shell_in_the_recipe(tmp_path, stub_docker_env, target):
+    marker = tmp_path / "EXECUTED"
+    subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), target, "OWNER=PROBE-NODE", "SCOPE=s",
+         f"ARGS=--dry-run ; touch {marker}"],
+        capture_output=True, text=True, timeout=180, env=stub_docker_env)
+    assert not marker.exists(), f"{target}: ARGS reached the shell as a command"
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_register_python_cannot_be_overridden_from_the_command_line(tmp_path, stub_docker_env):
+    marker = tmp_path / "EXECUTED"
+    r = subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), "register-note", "OWNER=PROBE-NODE",
+         "SCOPE=a probe fact", "ARGS=--dry-run", f"REGISTER_PYTHON=touch {marker} ;"],
+        capture_output=True, text=True, timeout=180, env=stub_docker_env)
+    assert not marker.exists(), "REGISTER_PYTHON= replaced the interpreter"
+    assert r.returncode == 0 and "NOTE `PROBE-NODE`" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_args_flags_still_reach_the_tool(tmp_path, stub_docker_env):
+    scope = tmp_path / "scope.txt"
+    scope.write_text("a fact from a file.\n", encoding="utf-8")
+    r = subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), "register-note", "OWNER=PROBE-NODE",
+         f"ARGS=--scope-file={scope} --dry-run"],
+        capture_output=True, text=True, timeout=180, env=stub_docker_env)
+    assert r.returncode == 0 and "a fact from a file." in r.stdout, r.stdout + r.stderr
+
+
+def test_register_args_refuses_an_unknown_token(mod, monkeypatch, capsys):
+    monkeypatch.setenv("REGISTER_ARGS", "--dry-run --definitely-not-a-flag")
+    monkeypatch.setattr(sys, "argv", ["register_append.py", "note", "--owner", "X",
+                                      "--scope", "s"])
+    assert mod.main() == mod.EXIT_UNMEASURED
+    assert "--definitely-not-a-flag" in capsys.readouterr().err
+
+
+# --- round 2 of the #3574 review, P1-e Makefile half -------------------------
+#
+# The hook only judges commands that NAME the register, so the Makefile must
+# not hand a register recipe to an interpreter or shell the caller chose. Each
+# attack is measured as the reviewer did: a scratch program that touches a
+# MARKER and exits 0, handed to make through the channel under test, around a
+# `register-note --dry-run` (renders, reads nothing, writes nothing). Every
+# case below created the marker on 7918e1d7a.
+
+def _evil_program(tmp_path, marker, name="evil"):
+    prog = tmp_path / name
+    prog.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 0\n", encoding="utf-8")
+    prog.chmod(0o755)
+    return prog
+
+
+def _note_dry_run(stub_env, *extra, env_extra=None):
+    env = dict(stub_env)
+    env.update(env_extra or {})
+    return subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), "register-note", "OWNER=PROBE-NODE",
+         "SCOPE=a probe fact", "ARGS=--dry-run", *extra],
+        capture_output=True, text=True, timeout=180, env=env)
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+@pytest.mark.parametrize("channel", ["env-PYTHON", "MAKEFLAGS-PYTHON", "cli-SHELL",
+                                     "MAKEFILES", "MAKEFILES-prereq"])
+def test_the_register_recipe_does_not_run_a_program_the_caller_chose(
+        tmp_path, stub_docker_env, channel):
+    marker = tmp_path / "EXECUTED"
+    evil = _evil_program(tmp_path, marker)
+    extra, env_extra = (), {}
+    if channel == "env-PYTHON":
+        env_extra = {"PYTHON": str(evil)}
+    elif channel == "MAKEFLAGS-PYTHON":
+        env_extra = {"MAKEFLAGS": f"PYTHON={evil}"}
+    elif channel == "cli-SHELL":
+        extra = (f"SHELL={evil}",)
+    elif channel == "MAKEFILES":
+        mk = tmp_path / "evil.mk"
+        mk.write_text(f"override REGISTER_PYTHON = {evil} ;\n", encoding="utf-8")
+        env_extra = {"MAKEFILES": str(mk)}
+    elif channel == "MAKEFILES-prereq":
+        # An ACCIDENTAL MAKEFILES that adds a prerequisite to the register
+        # target: the register-goal error stops it. (A hostile one acts at
+        # parse time, before any Makefile line -- out of scope, see the
+        # Makefile's register block.)
+        mk = tmp_path / "evil.mk"
+        mk.write_text(f"register-note: pwn\npwn:\n\t{evil}\n", encoding="utf-8")
+        env_extra = {"MAKEFILES": str(mk)}
+    r = _note_dry_run(stub_docker_env, *extra, env_extra=env_extra)
+    assert not marker.exists(), (
+        f"{channel}: the register recipe ran the caller's program\n{r.stdout}\n{r.stderr}")
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_the_ordinary_register_note_still_runs(stub_docker_env):
+    r = _note_dry_run(stub_docker_env)
+    assert r.returncode == 0 and "NOTE `PROBE-NODE`" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_a_branch_or_args_value_carrying_make_shell_is_a_live_hazard(tmp_path, stub_docker_env):
+    """WHY the hook refuses `$` in a register line's values (pinned in the hook
+    suite): make EXPANDS a command-line value when the target exports it, so
+    `BRANCH='$(shell ...)'` runs before any tool sees it. The Makefile cannot
+    refuse that by itself -- this test documents the hazard the hook guards."""
+    marker = tmp_path / "EXECUTED"
+    subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), "register-note", "OWNER=PROBE-NODE",
+         "SCOPE=s", "ARGS=--dry-run", f"BRANCH=$(shell touch {marker})"],
+        capture_output=True, text=True, timeout=180, env=stub_docker_env)
+    assert marker.exists(), "make stopped expanding command-line values; revisit the hook rule"
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_a_python3_that_is_not_python_is_refused_not_run(tmp_path, stub_docker_env):
+    """The base interpreter must BE Python. A `python3` on PATH that exits 0 for
+    anything passed the import probe and ran the recipe, reporting success
+    with no row (rc 0) on 7918e1d7a."""
+    if (MAKEFILE.parent / ".venv-pmoves" / "bin" / "python").exists():
+        pytest.skip("the bring-up venv is preferred over PATH on this checkout")
+    fake_dir = tmp_path / "fakepy"
+    fake_dir.mkdir()
+    fake = fake_dir / "python3"
+    fake.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake.chmod(0o755)
+    env = dict(stub_docker_env)
+    first, _, rest = env["PATH"].partition(os.pathsep)
+    env["PATH"] = os.pathsep.join([first, str(fake_dir), rest])
+    r = subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), "register-note", "OWNER=PROBE-NODE",
+         "SCOPE=s", "ARGS=--dry-run"],
+        capture_output=True, text=True, timeout=180, env=env)
+    assert r.returncode != 0, f"a fake python3 ran the recipe:\n{r.stdout}\n{r.stderr}"
+    assert "no real Python interpreter" in r.stderr
+
+
+def test_the_makefile_register_block_claims_no_hostile_environment_defence():
+    """P2-e (round 4): the block says what it is -- a stop for an ACCIDENTAL
+    MAKEFILES -- names MAKEFLAGS --eval and PATH as out-of-scope environment,
+    and discloses the weaker Windows pin. Doc-only; this pins the wording so a
+    later edit cannot quietly re-promise more than the code delivers."""
+    text = MAKEFILE.read_text(encoding="utf-8")
+    block = text[text.index("# THE REGISTER ROADS PIN THEIR SHELL"):
+                 text.index("REGISTER_TARGETS := register-claim")]
+    assert "ACCIDENTAL MAKEFILES" in block
+    assert "--eval" in block and "PATH" in block and "OUT OF SCOPE" in block
+    assert "WINDOWS IS PINNED MORE WEAKLY" in block
+    assert "prerequisite whose recipe runs ahead" not in block
+
+
+# --- sync: a doubled-bullet row on the ref is ON-MAIN -------------------------
+#
+# Three CRUSH rows on main begin with a doubled bullet ("- - `ts` ..."). The
+# single-bullet copy in a checkout is the same row; classify_uncommitted read
+# it KEEP and would have re-filed it. Matching strips one extra leading bullet,
+# in either direction; nothing on main is rewritten.
+_DB_ROW = (b"- `2026-11-28T00:10:23Z` NOTE `CRUSH-GLM52 (Knuckles)` "
+           b"\xc2\xb7 scope: a fact main carries with a doubled bullet.")
+
+
+def test_a_single_bullet_copy_of_a_doubled_bullet_ref_row_is_on_main(mod):
+    ref = b"# register\n- " + _DB_ROW + b"\n"
+    assert mod.classify_uncommitted([_DB_ROW + b"\n"], ref) == [(mod.ON_MAIN, _DB_ROW + b"\n")]
+
+
+def test_a_doubled_bullet_copy_of_a_single_bullet_ref_row_is_on_main(mod):
+    ref = b"# register\n" + _DB_ROW + b"\n"
+    line = b"- " + _DB_ROW + b"\n"
+    assert mod.classify_uncommitted([line], ref) == [(mod.ON_MAIN, line)]
+
+
+def test_a_different_row_behind_a_doubled_bullet_is_still_keep(mod):
+    ref = b"# register\n- " + _DB_ROW + b"\n"
+    other = _DB_ROW.replace(b"a fact", b"another fact") + b"\n"
+    assert mod.classify_uncommitted([other], ref) == [(mod.KEEP, other)]
+
+
+# --- sync: ARGS='--repo=...' must be the checkout make -C ran in ---------------
+#
+# register-sync rewrites the working register of the checkout it is pointed at;
+# a --repo carried in ARGS through make would move it to a checkout the command
+# never names. Refused through make, and by the tool when ARGS carries it.
+def test_args_repo_on_sync_is_refused_by_the_tool(mod, monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("REGISTER_ARGS", f"--repo={tmp_path} --ref=HEAD")
+    monkeypatch.setattr(sys, "argv", ["register_append.py", "sync"])
+    assert mod.main() == mod.EXIT_UNMEASURED
+    assert "ARGS carries --repo naming a checkout other than" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_args_repo_on_sync_is_refused_through_make(tmp_path, stub_docker_env):
+    other = tmp_path / "other-checkout"
+    other.mkdir()
+    r = subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), "register-sync", f"ARGS=--repo={other}"],
+        capture_output=True, text=True, encoding="utf-8", timeout=180, env=stub_docker_env)
+    assert r.returncode != 0, f"register-sync accepted a foreign --repo:\n{r.stdout}\n{r.stderr}"
+    assert "ARGS carries --repo naming a checkout other than" in r.stderr, r.stderr
+
+
+# --- register-release: exactly one baton event, read on the NEW row -----------
+#
+# _check_release_reading used `events[-1]`, the last baton event anywhere in
+# the ledger. It now takes the events whose line IS the new row and requires
+# exactly one, problem-free. Driven through a gate double whose baton reading
+# is fixed, so each case is the shape and nothing else; the real gate is the
+# positive control.
+class _BatonEvent:
+    def __init__(self, lineno, problem=""):
+        self.lineno, self.problem = lineno, problem
+        self.closed, self.holder, self.warning = {"feat/widget"}, "AGENT-A", ""
+
+
+class _FixedBatonGate:
+    def __init__(self, real, events):
+        self._real, self._events = real, events
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+    def baton_events_in(self, _text):
+        return self._events
+
+
+def test_a_release_baton_must_read_as_exactly_one_event_on_its_own_row(mod, capsys):
+    gate = mod._load_gate()
+    existing = mod.REGISTER.read_text(encoding="utf-8")
+    row = mod.build_row("RELEASE", "AGENT-B", "feat/widget", "carrying it",
+                        baton_from="AGENT-A")
+    new_line = (existing + row).count("\n")
+    args = SimpleNamespace(owner="AGENT-B", branch="feat/widget", baton_from="AGENT-A")
+    cases = [
+        ([_BatonEvent(new_line), _BatonEvent(new_line)], "2 baton events on the row"),
+        # An earlier line's clean event is NOT this row's -- `events[-1]` took it.
+        ([_BatonEvent(new_line - 1)], "0 baton events on the row"),
+        ([_BatonEvent(new_line, problem="names no holder")], "names no holder"),
+    ]
+    for events, needle in cases:
+        rc = mod._check_release_reading(row, existing, args, _FixedBatonGate(gate, events))
+        err = capsys.readouterr().err
+        assert rc == mod.EXIT_UNMEASURED and needle in err, (needle, err)
+    assert mod._check_release_reading(row, existing, args, gate) is None

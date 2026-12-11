@@ -22,6 +22,49 @@ unexport KEY
 # (KEY="${KEY:-...}"), is not a victim: line 46 resets KEY="" first, and no make
 # target invokes it. Sub-makes still get KEY via MAKEFLAGS, unexpanded.
 
+# THE REGISTER ROADS PIN THEIR SHELL AND INTERPRETER (review of #3574, rounds
+# 2 and 4). Placed HERE, above every include and every parse-time $(shell),
+# because a command-line SHELL= is the shell those run under. Applies only when
+# a register-* target is the goal, so every other target keeps the bash it
+# relies on.
+#   * SHELL / .SHELLFLAGS pinned with `override`: a command-line SHELL=<prog>
+#     ran <prog> as the recipe shell (measured with a marker).
+#   * MAKEFILES in the environment is an error for register goals. This STOPS
+#     AN ACCIDENTAL MAKEFILES -- one left exported by some other tool. It is
+#     NOT a control against a hostile environment: make reads a MAKEFILES file
+#     before this line, so anything that file does at parse time has already
+#     happened by the time this check runs.
+# OUT OF SCOPE, stated rather than half-defended: an environment set up
+# OUTSIDE the command -- MAKEFILES, MAKEFLAGS (including `--eval`, which make
+# also reads before any Makefile), PATH (which decides what `make`, `python3`
+# and `/bin/sh` resolve to), a shell profile. No Makefile line can win that
+# fight. The collision hook refuses the in-command shapes (`export
+# MAKEFILES=...; make ...` and friends); see its THREAT MODEL paragraph.
+# WINDOWS IS PINNED MORE WEAKLY, disclosed rather than hidden: the Git bash
+# path is an 8.3 short name (C:/PROGRA~1/...) and falls back to a
+# PATH-resolved `bash`; .SHELLFLAGS stays `-lc`, so a login profile runs; and
+# REGISTER_PY_BASE is a PATH-resolved `python` with no cpython check.
+REGISTER_TARGETS := register-claim register-release register-note register-amend \
+	register-docs register-sync register-status
+ifneq ($(filter $(REGISTER_TARGETS),$(MAKECMDGOALS)),)
+  ifneq ($(strip $(MAKEFILES)),)
+    $(error register targets refuse to run with MAKEFILES set in the environment (it is read before this Makefile and can change what the register recipe runs). Unset MAKEFILES and re-run)
+  endif
+  ifeq ($(OS),Windows_NT)
+    ifneq ("$(wildcard C:/PROGRA~1/Git/bin/bash.exe)","")
+      override SHELL := C:/PROGRA~1/Git/bin/bash.exe
+    else ifneq ("$(wildcard C:/PROGRA~1/Git/usr/bin/bash.exe)","")
+      override SHELL := C:/PROGRA~1/Git/usr/bin/bash.exe
+    else
+      override SHELL := bash
+    endif
+    override .SHELLFLAGS := -lc
+  else
+    override SHELL := /bin/sh
+    override .SHELLFLAGS := -c
+  endif
+endif
+
 # Many targets rely on bashisms (heredocs, arrays, $'...' quoting).
 # On Windows, force Git Bash to avoid cmd.exe fallback for bash-style recipes.
 ifeq ($(OS),Windows_NT)
@@ -382,8 +425,9 @@ docs-quickstart: ## Open the quick start guide
 #
 # A correct row is not the whole test. The command ran. OWNER, BRANCH, TTL,
 # ANCHOR and TEXT_FILE were interpolated outright, with no environment door at
-# all. ARGS is deliberately still expanded: it carries FLAGS (--dry-run), not
-# content, and it is the caller's own text.
+# all. ARGS WAS deliberately still expanded ("it carries FLAGS") until review
+# of #3574 measured `ARGS='--dry-run ; <cmd>'` running <cmd>: it now travels as
+# REGISTER_ARGS too (see below), and the tools accept only their own flags.
 #
 # `:=` and a separate name for the owner, because `register-claim: export
 # REGISTER_OWNER = $(or $(OWNER),$(REGISTER_OWNER))` is a target-specific
@@ -416,10 +460,30 @@ docs-quickstart: ## Open the quick start guide
 # `register_append.py` needs both: PyYAML for the identity vocabulary above,
 # pydantic for the RegisterProse model that is the DECLARED prose contract.
 # A probe that checks one of two dependencies reports on the half it looked at.
-REGISTER_PYTHON = $(shell if $(PYTHON) -c 'import yaml, pydantic' >/dev/null 2>&1; then \
-	echo '$(PYTHON)'; \
+# REGISTER_PY_BASE: THE REGISTER INTERPRETER IS NOT DERIVED FROM $(PYTHON) (review round 2, P1-e). PYTHON honours the
+# environment and MAKEFLAGS by design, so `PYTHON=<prog> make register-note`
+# ran <prog> -- in the very probe that picks the interpreter, before the
+# recipe even started (measured with a marker). The register roads resolve
+# their OWN base: the repo's bring-up venv when present, else python3/python
+# from PATH. And it must be a real Python: a base that is not one makes the
+# recipe print why and exit 3 instead of running whatever the path holds.
+ifeq ($(OS),Windows_NT)
+override REGISTER_PY_BASE := python
+else
+override REGISTER_PY_BASE = $(shell c='$(CURDIR)/.venv-pmoves/bin/python'; \
+	[ -x "$$c" ] || c=$$(command -v python3 || command -v python); \
+	[ -n "$$c" ] && [ "$$("$$c" -c 'import sys; print(sys.implementation.name)' 2>/dev/null)" = cpython ] \
+	&& echo "$$c")
+endif
+
+# OVERRIDE, so a command-line `REGISTER_PYTHON=...` cannot replace the
+# interpreter a register recipe runs (review of #3574, P1-c: measured, the
+# override ran an arbitrary command under the register-note target name).
+#
+override REGISTER_PYTHON = $(if $(REGISTER_PY_BASE),$(shell if '$(REGISTER_PY_BASE)' -c 'import yaml, pydantic' >/dev/null 2>&1; then \
+	echo '$(REGISTER_PY_BASE)'; \
 	elif command -v uv >/dev/null 2>&1; then echo 'uv run --script'; \
-	else echo '$(PYTHON)'; fi)
+	else echo '$(REGISTER_PY_BASE)'; fi),echo 'register: no real Python interpreter for the register tools (the venv python, python3 and python each failed the cpython check); refusing.' >&2; exit 3;)
 
 # THE PATTERN, stated once so it can be reused instead of re-derived.
 #
@@ -443,12 +507,26 @@ PYTHON_YAML = $(shell if $(PYTHON) -c 'import yaml' >/dev/null 2>&1; then \
 
 REGISTER_OWNER_VALUE := $(if $(OWNER),$(OWNER),$(REGISTER_OWNER))
 
+# ARGS IS DATA, NOT SHELL (review of #3574, P1-c). It used to be spliced into
+# every register recipe as `tools/register_append.py claim $(ARGS)`, so
+# `ARGS='--dry-run ; <anything>'` ran <anything> under a sanctioned target
+# name. It now travels by ENVIRONMENT, like every field, as `$(value ARGS)`,
+# and the tools shlex-split it and accept only their own flags. That closes
+# the RECIPE splice and nothing more. A command-line variable is EXPORTED by
+# default and make EXPANDS it while building each child environment (see the
+# `unexport KEY` note at the top), so `ARGS='$(shell ...)'` or
+# `BRANCH='$(shell ...)'` still runs at make time, before any tool sees it.
+# The guard for that is the collision hook, which refuses `$` in any value on
+# a register line; tests/hooks/test_claim_collision_substitution.py pins it and
+# test_register_append.py measures the hazard it guards.
+$(REGISTER_TARGETS): export REGISTER_ARGS = $(value ARGS)
+
 .PHONY: register-claim
 register-claim: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
 register-claim: export REGISTER_BRANCH = $(BRANCH)
 register-claim: export REGISTER_TTL = $(if $(TTL),$(TTL),72h)
 register-claim: export REGISTER_SCOPE = $(SCOPE)
-register-claim: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(ARGS))
+register-claim: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(value ARGS))
 register-claim: export REGISTER_CO_OWNERS = $(CO_OWNER)
 register-claim: ## Open a lane in the claim register (OWNER= BRANCH= SCOPE= [TTL=72h] [CO_OWNER=])
 	@if [ -z "$$REGISTER_BRANCH" ] || { [ -z "$$REGISTER_SCOPE" ] && [ -z "$$REGISTER_SCOPE_VIA_FILE" ]; }; then \
@@ -458,13 +536,13 @@ register-claim: ## Open a lane in the claim register (OWNER= BRANCH= SCOPE= [TTL
 		echo "  long prose: write it to a file and pass ARGS='--scope-file=path' so it never joins a command string."; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py claim $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py claim
 
 .PHONY: register-release
 register-release: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
 register-release: export REGISTER_BRANCH = $(BRANCH)
 register-release: export REGISTER_SCOPE = $(SCOPE)
-register-release: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(ARGS))
+register-release: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(value ARGS))
 register-release: export REGISTER_CO_OWNERS = $(CO_OWNER)
 # THE BATON. Lanes are shared, not locked (AGNOTE4482.md:1709-1713): a RELEASE
 # closes the named lane for every PARTICIPANT -- the signer's own rows, rows
@@ -490,7 +568,7 @@ register-release: ## Close a lane in the claim register (OWNER= BRANCH= SCOPE= [
 		echo "       BRANCH= is required. To close EVERY lane you hold, say so: ARGS=--all-lanes"; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py release $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py release
 
 .PHONY: register-note
 # THE FACT ROAD. Without it the only non-CLAIM kind this tool accepted was
@@ -501,13 +579,19 @@ register-release: ## Close a lane in the claim register (OWNER= BRANCH= SCOPE= [
 register-note: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
 register-note: export REGISTER_BRANCH = $(BRANCH)
 register-note: export REGISTER_SCOPE = $(SCOPE)
+# THE SCOPE FILE COUNTS, as it does on register-claim and register-release.
+# This guard tested REGISTER_SCOPE alone, so `ARGS='--scope-file=x'` -- the
+# road every refusal recommends for long prose -- printed usage and exited 2
+# before the tool that reads the file ever ran.
+register-note: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(value ARGS))
 register-note: export REGISTER_CO_OWNERS = $(CO_OWNER)
-register-note: ## Record a fact in the register WITHOUT opening or closing a lane (OWNER= SCOPE= [BRANCH=])
-	@if [ -z "$$REGISTER_SCOPE" ]; then \
+register-note: ## Record a fact in the register WITHOUT opening or closing a lane (OWNER= SCOPE= [BRANCH=]; ARGS=--scope-file=path for long prose)
+	@if [ -z "$$REGISTER_SCOPE" ] && [ -z "$$REGISTER_SCOPE_VIA_FILE" ]; then \
 		echo "usage: make register-note OWNER='B850-CLAUDE (Knuckles)' SCOPE='the fact being recorded'"; \
+		echo "  long prose: ARGS='--scope-file=path' so it never joins a command string."; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py note $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py note
 
 .PHONY: register-amend
 # THE AMEND ROAD. #2858's co-owner workflow needs the INCUMBENT to add
@@ -525,7 +609,7 @@ register-amend: ## Add co-owners to YOUR OWN open claim row (OWNER= BRANCH= CO_O
 		echo "usage: make register-amend OWNER='B850-CLAUDE (Knuckles)' BRANCH=fix/x CO_OWNER='4090-CLAUDE:filed the blocker'"; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py amend $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py amend
 
 .PHONY: register-docs
 register-docs: export REGISTER_ANCHOR = $(ANCHOR)
@@ -535,7 +619,7 @@ register-docs: ## Insert prose into the register without touching ledger rows (A
 		echo "usage: make register-docs ANCHOR='## Some unique heading' TEXT_FILE=section.md"; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py docs $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py docs
 
 .PHONY: register-sync
 # THE RECOVERY ROAD. A checkout whose register carries uncommitted appended rows
@@ -568,7 +652,7 @@ register-sync: export REGISTER_SYNC_REPO =
 register-sync: export REGISTER_SYNC_REAPPLY = $(REAPPLY)
 register-sync: export REGISTER_SYNC_REF = $(REF)
 register-sync: ## Drop uncommitted register rows main already has, keep the rest ([APPLY=1] [HOLD=1] [REAPPLY=sidecar] [REF=origin/main]) -- 0 done / 3 refused
-	@$(REGISTER_PYTHON) tools/register_append.py sync $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py sync
 
 .PHONY: register-status
 # THE SANCTIONED READ PATH. #2879 closed the shell write-hole correctly and left
@@ -586,7 +670,7 @@ register-sync: ## Drop uncommitted register rows main already has, keep the rest
 register-status: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
 register-status: export REGISTER_BRANCH = $(BRANCH)
 register-status: ## Read open lanes / whether a lane is free ([BRANCH=] [OWNER=]) -- 0 clean / 1 findings / 3 could not measure
-	@$(REGISTER_PYTHON) tools/register_status.py $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_status.py
 
 .PHONY: register-postdate-check
 register-postdate-check: ## Assert rows added on this branch are not postdated (0 clean / 1 findings / 3 could not measure)

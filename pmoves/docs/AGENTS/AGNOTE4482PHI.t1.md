@@ -526,6 +526,102 @@ with a recovery copy of the dropped lines. The tool refuses with exit 3 if the
 working register is not HEAD plus a pure append, or if the register changed
 between classification and the write.
 
+**Landing another body's rows is push-of-record, not a tool here.** Use the
+push-of-record road (#3556, #3563: exact-line set difference against
+`origin/main`, zero-loss prefix invariant, `register_postdate_check`,
+deconfliction); RFC #3509 is the root fix (merge queue, then register
+fragmentation). A `register-land` road was built in #3574 and dropped there as
+a duplicate of both.
+
+**Every register make line runs only the register road** (review of #3574).
+The collision hook allows exactly one `register-*` target, the
+field variables (`OWNER`, `BRANCH`, `SCOPE`, `TTL`, `CO_OWNER`, `ANCHOR`,
+`TEXT_FILE`, `BATON_FROM`, `APPLY`, `HOLD`, `REAPPLY`, `REF`, `ARGS`), `-C`
+and the quiet flags. It
+refuses any other `VAR=` (an interpreter, a shell), any env prefix or wrapper
+before `make`, other make flags, and `$` or shell syntax in a value. The
+Makefile no longer splices ARGS into a recipe: it travels as data
+(`REGISTER_ARGS`), and each tool accepts only its own flags from it.
+`REGISTER_PYTHON` cannot be overridden from the command line.
+
+**Authorship is self-asserted on every road.** `OWNER=` is whatever the caller
+types; a row proves only the identity it was filed under. Binding OWNER to the
+session's resolved identity (node_identity / `PMOVES_REGISTER_IDENTITY`) is a
+separate identity lane.
+
+**Round 2 of the review of #3574 (2026-12-11).**
+
+- **One `-C` per register make line.** make chains each `-C` relative to the
+  one before it.
+- **A command holding a register make line may not also change the make
+  context.** Any other segment that does `cd`, `pushd`, `popd`, `export`,
+  `unset`, `alias`, `source`, `.`, `eval` or `exec` is refused. So is an
+  assignment-only segment, and any segment that sets `MAKEFILES`, `MAKEFLAGS`,
+  `PYTHON*`, `SHELL`, `PATH` or `REGISTER_*`. `timeout <N> make ...` is
+  allowed.
+- **Register goals pin their shell and interpreter.**
+  - `SHELL`/`.SHELLFLAGS` are overridden to `/bin/sh -c`; on Windows they stay
+    on Git bash `-lc`.
+  - The register tools no longer take their interpreter from `$(PYTHON)`.
+    They use the repo's bring-up venv, else `python3`/`python` from PATH, and
+    it must report `cpython`. If it doesn't, the recipe exits 3.
+  - `MAKEFILES` in the environment is an error.
+- **`$` in a register-line value is refused by the hook, and that refusal is
+  the guard.** make exports command-line variables and expands them, so
+  `BRANCH='$(shell ...)'` runs at make time.
+- **`ARGS=--repo=...` on `register-sync` must name the checkout `-C` ran in.**
+
+**A register make line stands alone** (review of #3574, round 5). Earlier
+rounds kept a denylist of the shell grammar allowed around a register line
+(`cd`, `export`, brace groups, `make()`, ...). That list lost every round, so it
+is gone. A command that contains a `make -C pmoves register-*` line must now be
+ONLY that line:
+
+- The only allowed wrapper is `timeout <N>` in front of `make`.
+- Outside a quoted value there may be no `;`, `&&`, `||`, `|`, `&`, `(`, `)`,
+  `{`, `}`, `<`, `>`, backtick, `$`, glob character or newline. That rules out a
+  second segment, grouping, redirection, substitution and ANSI-C quoting.
+- No assignment prefix and no heredoc.
+- Single-quoted values are literal, so `SCOPE='a; b (c) {x}'` passes, and so
+  do backticks inside single quotes.
+- Double-quoted values are NOT literal: bash runs a backtick substitution and
+  expands `$` inside them before make starts. A backtick or `$` inside double
+  quotes is refused exactly as if unquoted; other characters there (`;`,
+  parentheses, braces) pass. Prose carrying `$` or backticks goes via
+  `ARGS='--scope-file=path'`.
+
+This holds whether or not the command names the register file. Shapes that
+used to be one command are now two:
+
+    git fetch origin
+    make -C pmoves register-sync
+
+not `git fetch origin && make -C pmoves register-sync`. The same goes for
+`git status && make ...` and `cat x | head; make ...`.
+
+The collision hook judges command text only. A hostile environment set outside
+the command is out of scope, and no Makefile line can stop it. That covers a
+shell profile, and MAKEFILES, MAKEFLAGS `--eval` or PATH exported when the
+session launched.
+
+**Picking up a peer's lane is two commands**: the baton RELEASE, then your own
+CLAIM.
+
+    make -C pmoves register-release OWNER='<you>' BRANCH=fix/x BATON_FROM='<holder>' SCOPE='why you are carrying it'
+    make -C pmoves register-claim   OWNER='<you>' BRANCH=fix/x TTL=72h SCOPE='what you are doing with it'
+
+**Joining a peer's open lane without closing it needs no new road.** The gate
+already has the semantics: a CLAIM on a held lane is a `SHARED LANE` when the
+holder's open row names you in `co-owners:`, and `one_sided` when only your row
+names the holder. So the holder reciprocates with
+`make -C pmoves register-amend OWNER='<holder>' BRANCH=fix/x CO_OWNER='<you>'`
+and you then `register-claim` the lane; or, if the holder is offline and you
+have coordinated, `register-claim CO_OWNER='<holder>' ARGS=--i-have-coordinated`
+files your side alone and says so. Neither closes the holder's row.
+
+`register-note` now accepts `ARGS='--scope-file=path'` like claim and release
+(its guard used to test `SCOPE=` alone and exit 2 before reading the file).
+
 **Known limitations, named rather than discovered.**
 
 - The gate cannot tell a prose edit from a row edit inside an opaque shell
