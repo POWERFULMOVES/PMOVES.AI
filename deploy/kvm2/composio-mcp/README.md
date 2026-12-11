@@ -18,8 +18,17 @@ project). Research, provenance and the reviewed compose blocks:
 - `docker-compose.yml` — the service (Block 1 of the handoff). **The only file the Hostinger project needs.**
 - `docker-compose.pmoves-mesh.yml` — SPARK-only overlay (joins `pmoves_app`). Not used on KVM2.
 
-Both are operator-apply in the PR that introduced this kit (compose files are a
-Known Road domain); if they are missing here, place them from the handoff.
+Both were operator-apply in the PR that introduced this kit (compose files are
+a Known Road domain), and they were still **missing here** until 2026-12-11 —
+the kit shipped as a README alone, and `make -C pmoves composio-mcp-preflight`
+failed with `MISSING kit file` for both of them. They are now materialized from
+the handoff's fenced blocks, and `pmoves/tests/test_composio_mcp_proxy.py`
+asserts the files on disk are byte-identical to those blocks, so the kit and the
+reviewed content cannot drift apart.
+
+Remaining preflight blocker (operator): the secrets file
+`COMPOSIO_MCP_ENV_FILE` (default `~/.config/pmoves/composio-mcp.env`, mode 600)
+does not exist on this host.
 
 ## Secrets contract — `/opt/composio-mcp/.env`
 
@@ -74,8 +83,8 @@ COMPOSIO_MCP_GATEWAY_KEY=…            # random: openssl rand -hex 32 (inside t
 | | Hosted Connect direct (`.claude/mcp.json` `composio`) | This proxy (`composio-local`, A0 `composio`) |
 |---|---|---|
 | Tools | 7 `COMPOSIO_*` meta-tools | the same 7 — it re-serves Connect |
-| Auth to Composio | in-band OAuth in the client (browser) | `ck_` consumer key held only by the proxy |
-| Headless clients (A0, Hermes, cron) | no — needs a browser OAuth dance | yes |
+| Auth to Composio | a transport bearer first (`x-consumer-api-key: ck_…` or `Authorization: Bearer <AuthKit JWT>`), then in-band app OAuth inside the session | `ck_` consumer key held only by the proxy |
+| Headless clients (A0, Hermes, cron) | no — the transport credential is per-client, and the OAuth flow needs a browser | yes |
 | Whose connected apps | the OAuth'd user | the Connect client the `ck_` key belongs to |
 | App connection (Gmail, Slack…) | OAuth link in-band | still in-band: `COMPOSIO_MANAGE_CONNECTIONS` returns a link; a human opens it |
 | Execution location | Composio cloud | Composio cloud (the proxy only relays) |

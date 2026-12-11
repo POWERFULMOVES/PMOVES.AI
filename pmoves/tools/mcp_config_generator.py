@@ -590,6 +590,143 @@ def _restore_minimax_runtime_managed(
     return result
 
 
+def _drop_empty_headers(roster: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
+    """Drop headers whose value is an empty string. Returns (roster, dropped).
+
+    WHY (2026-12-11, the Composio lane). An empty header value carries NO
+    credential: it makes a server entry look configured while sending the
+    server nothing it can authenticate. The measured case: the live MiniMax
+    roster's `composio` entry held `x-consumer-api-key: ""`, so Composio
+    Connect answered every request with 401 "No Authorization: Bearer header on
+    request" -- while the MiniMax runtime still reported the server as
+    `configured: true`.
+
+    THE MERGE IS WHAT KEPT IT ALIVE. `_deep_merge` unions header dicts, so a
+    header the inventory no longer declares SURVIVES every regeneration. That
+    union is right for an operator's real credential -- the `mcp` tool is the
+    sanctioned way to hand one to a client, and the generator must not fight
+    it -- but an EMPTY value is not a credential, it is the absence of one,
+    spelled so the file looks like it carries one.
+
+    THE RULE IS DELIBERATELY NARROW: only the empty value is dropped. A
+    non-empty header survives, including one the operator set through the
+    `mcp` tool, and including one the inventory no longer declares (dropping
+    those would silently undo an operator's hand-configuration -- a wider
+    change than this defect earns).
+
+    NOT applied in the ownership merge (`_merge_owned`): that path's contract
+    is "touch only the entries this generator wrote", and a hand-configured
+    entry there must stay byte-for-byte untouched.
+
+    Returns a NEW roster; the input is not mutated.
+    """
+    result = dict(roster)
+    servers = result.get("mcpServers")
+    if not isinstance(servers, dict):
+        return result, []
+    new_servers = dict(servers)
+    dropped: List[str] = []
+    for key, entry in servers.items():
+        if not isinstance(entry, dict):
+            continue
+        headers = entry.get("headers")
+        if not isinstance(headers, dict):
+            continue
+        empty = [h for h, v in headers.items() if isinstance(v, str) and v == ""]
+        if not empty:
+            continue
+        # COPY the entry before touching it -- `new_servers` holds the SAME
+        # dict objects as the caller's roster, so mutating one in place would
+        # mutate the caller's input, which this function promises not to do.
+        updated = dict(entry)
+        kept = {h: v for h, v in headers.items() if h not in empty}
+        if kept:
+            updated["headers"] = kept
+        else:
+            updated.pop("headers", None)
+        new_servers[key] = updated
+        dropped.extend(f"{key}.{h}" for h in empty)
+    result["mcpServers"] = new_servers
+    return result, dropped
+
+
+def _is_placeholder(value: Any) -> bool:
+    """True when the value is an UNRESOLVED `${...}` reference."""
+    return isinstance(value, str) and "${" in value
+
+
+def _is_concrete_credential(value: Any) -> bool:
+    """True when the value is a real, non-placeholder value."""
+    return isinstance(value, str) and value != "" and "${" not in value
+
+
+def _find_credential_downgrades(before: Dict[str, Any], after: Dict[str, Any]) -> List[str]:
+    """Fields where the write would replace a CONCRETE value with an unresolved placeholder.
+
+    `before` is the roster on disk; `after` is what the write WOULD LAND.
+    Returns a list of `server.field` names (e.g. `agent-zero.url`).
+
+    WHY (2026-12-11, the Composio lane). A LIVE per-node roster carries EXPANDED
+    credentials -- the agent-zero MCP token rides in the URL PATH, and the
+    cipher/flute/tailscale/nats credentials sit in headers and env. They were
+    expanded by the launcher's provisioned environment, not by the file.
+
+    The merge, measured on this node's real roster, would have replaced FOUR of
+    them with unresolved `${...}` placeholders -- because the shell running the
+    generator had none of those variables set. The write would have succeeded,
+    said "OK Wrote ...", and left four working servers unable to authenticate.
+
+    A placeholder in a LIVE render means exactly one thing: the writing
+    environment did not resolve it. So a live write may not put a placeholder
+    where the disk holds a concrete value. The write is REFUSED instead, and
+    the refusal names every field it would have stripped.
+
+    WHY `before` vs `after` AND NOT `before` vs `render` (review finding, PR
+    #3580, P2): the OWNERSHIP merge leaves hand-configured entries untouched.
+    Comparing the disk against the RENDER flagged entries the write would not
+    have touched at all -- a hand-configured bearer token beside an unresolved
+    inventory placeholder blocked the whole write even though the merge
+    preserves that token. Comparing BEFORE against AFTER asks the only
+    question that matters: does THIS write replace a concrete credential with
+    a placeholder?
+
+    Only credential-bearing fields are compared (`url`, `env`, `headers`).
+    `args` / `command` are not credentials -- the render legitimately rewrites
+    a repo-relative stdio path into an absolute one.
+
+    NOT applied to tracked-config writes (`allow_os_environ=False`): there a
+    placeholder IS the intended output, and replacing a literal with a
+    placeholder de-secretizes the file.
+    """
+    before_servers = before.get("mcpServers") if isinstance(before, dict) else None
+    after_servers = after.get("mcpServers") if isinstance(after, dict) else None
+    if not isinstance(before_servers, dict) or not isinstance(after_servers, dict):
+        return []
+
+    found: List[str] = []
+
+    def compare(field: str, on_disk: Any, landing: Any) -> None:
+        if _is_concrete_credential(on_disk) and _is_placeholder(landing):
+            found.append(f"{field}")
+
+    for key, on_disk in before_servers.items():
+        landing = after_servers.get(key)
+        if not isinstance(on_disk, dict) or not isinstance(landing, dict):
+            # GONE from the result: the generator owns that removal (ownership
+            # mode drops entries the inventory deleted), and a removal is not a
+            # placeholder substitution.
+            continue
+        compare(f"{key}.url", on_disk.get("url"), landing.get("url"))
+        for field in ("env", "headers"):
+            on_disk_map = on_disk.get(field)
+            landing_map = landing.get(field)
+            if not isinstance(on_disk_map, dict) or not isinstance(landing_map, dict):
+                continue
+            for name, on_disk_value in on_disk_map.items():
+                compare(f"{key}.{field}.{name}", on_disk_value, landing_map.get(name))
+    return found
+
+
 def _load_json_or_empty(path: Path) -> Dict[str, Any]:
     if not path.exists():
         return {}
@@ -706,6 +843,7 @@ def write_client_config(
     root: Optional[Path] = None,
     exclude_keys: Optional[set] = None,
     owned_manifest: Optional[Path] = None,
+    allow_credential_strip: bool = False,
 ) -> Path:
     """Generate and write config for a single client.
 
@@ -730,6 +868,12 @@ def write_client_config(
     `root` is the repo root that repo-relative stdio paths resolve against,
     for the clients that need it (ROOT_AWARE_RENDERERS). It defaults to the
     generator's own PROJECT_ROOT.
+
+    `allow_credential_strip` is the ESCAPE HATCH for the credential guard
+    (see `_find_credential_downgrades`): by default a live write that would
+    replace a concrete on-disk credential with an unresolved placeholder is
+    REFUSED, because that strips working servers of their auth. Set this only
+    when replacing those on-disk values with placeholders is the intent.
     """
     rendered = generate_for_client(client, inventory=inventory, endpoint=endpoint, context=context,
                                    allow_os_environ=allow_os_environ, profile_path=profile_path,
@@ -755,9 +899,10 @@ def write_client_config(
         return snippet_path
 
     new_manifest: Optional[Dict[str, str]] = None
-    if merge and owned_manifest is not None:
-        _backup_once(output_path)
+    existing: Dict[str, Any] = {}
+    if merge:
         existing = _load_json_or_empty(output_path)
+    if merge and owned_manifest is not None:
         final, new_manifest, kept = _merge_owned(
             existing, rendered, full_render, set(exclude_keys or ()), _load_manifest(owned_manifest)
         )
@@ -768,8 +913,6 @@ def write_client_config(
                 file=sys.stderr,
             )
     elif merge:
-        _backup_once(output_path)
-        existing = _load_json_or_empty(output_path)
         final = _deep_merge(existing, rendered)
         if exclude_keys and isinstance(final.get("mcpServers"), dict):
             for key in exclude_keys:
@@ -781,8 +924,54 @@ def write_client_config(
             # clobbers the runtime's own values. Restore them AFTER the
             # merge. See MINIMAX_RUNTIME_MANAGED_KEYS.
             final = _restore_minimax_runtime_managed(existing, final)
+        # An empty header value carries no credential -- it makes the entry
+        # look configured while sending the server nothing it can
+        # authenticate. Drop it on the way out and SAY SO. See
+        # _drop_empty_headers for why only the empty value is dropped.
+        final, dropped_headers = _drop_empty_headers(final)
+        if dropped_headers:
+            print(
+                f"DROPPED empty header(s) from {output_path.name} -- an empty header "
+                f"carries no credential: {', '.join(dropped_headers)}",
+                file=sys.stderr,
+            )
     else:
         final = rendered
+
+    # THE CREDENTIAL GUARD, evaluated on WHAT THE WRITE WOULD LAND.
+    #
+    # A LIVE render that still carries a `${...}` placeholder means the writing
+    # environment did not resolve it. If the value already on disk is concrete,
+    # the write replaces a working credential with a placeholder -- the
+    # credential stops authenticating and nothing says so. That write is
+    # REFUSED, and the refusal names every field it would have taken.
+    #
+    # WHY IT IS EVALUATED ON THE RESULT, NOT ON THE RENDER (review finding,
+    # PR #3580, P2): the OWNERSHIP merge leaves hand-configured entries
+    # untouched. Comparing the disk against the RENDER therefore flagged
+    # entries the write would not have touched at all -- a hand-configured
+    # bearer token next to an unresolved inventory placeholder blocked the
+    # whole write even though the merge preserves that token. A guard that
+    # blocks writes that strip nothing cries wolf on valid writes. So the
+    # comparison is between the file BEFORE and the file AFTER.
+    #
+    # NOT applied to tracked-config writes (`allow_os_environ=False`): there a
+    # placeholder IS the intended output, and replacing a literal with a
+    # placeholder de-secretizes the file.
+    if merge and allow_os_environ and not allow_credential_strip:
+        downgrades = _find_credential_downgrades(existing, final)
+        if downgrades:
+            raise MCPConfigError(
+                f"REFUSING to write {output_path}: the write would replace concrete "
+                f"credential(s) already on disk with UNRESOLVED ${{...}} placeholders: "
+                f"{', '.join(downgrades)}. The writing environment is not provisioned with "
+                f"the values those entries carry (the launcher resolves them into the "
+                f"process env). Set the missing variables and re-run, or pass "
+                f"--allow-credential-strip if replacing the on-disk credentials with "
+                f"placeholders is what you intend."
+            )
+    if merge:
+        _backup_once(output_path)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     # CREATE WITH THE MODE ALREADY SET. `write_text()` opens with the
@@ -990,6 +1179,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         ),
     )
     parser.add_argument(
+        "--allow-credential-strip",
+        action="store_true",
+        help=(
+            "Allow a LIVE write to replace concrete credentials already on disk with "
+            "unresolved ${...} placeholders. Off by default: the write is refused "
+            "instead, because an unprovisioned environment silently strips working "
+            "servers of their auth."
+        ),
+    )
+    parser.add_argument(
         "--no-profile-filter",
         action="store_true",
         help=(
@@ -1085,20 +1284,28 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(json.dumps(rendered, indent=2))
             continue
 
-        written = write_client_config(
-            client,
-            output,
-            merge=not args.no_merge,
-            inventory=inventory,
-            endpoint=args.endpoint,
-            context=context,
-            allow_os_environ=not is_tracked,
-            profile_path=args.client_profile,
-            use_profile=not args.no_profile_filter,
-            exclude_keys=set(excluded),
-            owned_manifest=(output.with_name(output.name + ".pmoves-generated.json")
-                            if args.env_free_only else None),
-        )
+        try:
+            written = write_client_config(
+                client,
+                output,
+                merge=not args.no_merge,
+                inventory=inventory,
+                endpoint=args.endpoint,
+                context=context,
+                allow_os_environ=not is_tracked,
+                profile_path=args.client_profile,
+                use_profile=not args.no_profile_filter,
+                exclude_keys=set(excluded),
+                owned_manifest=(output.with_name(output.name + ".pmoves-generated.json")
+                                if args.env_free_only else None),
+                allow_credential_strip=args.allow_credential_strip,
+            )
+        except MCPConfigError as exc:
+            # A refusal is a REFUSAL, not a crash: nothing was written, and the
+            # reason is on stderr in one line. Exit 1 (refused), per the house
+            # convention -- 0 written, 1 refused, 3 could not measure.
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
         print(f"OK Wrote {client} MCP config to {written}")
 
     return 0
