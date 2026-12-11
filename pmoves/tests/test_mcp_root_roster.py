@@ -299,6 +299,59 @@ def test_roster_takes_a_fresh_0600_backup_every_run(project):
         assert json.loads(bak.read_text(encoding="utf-8"))["mcpServers"]["hand"] == hand
 
 
+def test_a_failed_backup_aborts_the_write_and_leaves_the_file_untouched(project, tmp_path):
+    """Final review P3: the backup must not be an &&-list that set -e ignores."""
+    root, env = project
+    original = json.dumps({"mcpServers": {"hand": {"type": "http", "url": "http://127.0.0.1:4/mcp"}}})
+    (root / ".mcp.json").write_text(original, encoding="utf-8")
+    failbin = tmp_path / "failbin"
+    failbin.mkdir()
+    cp = failbin / "cp"
+    cp.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    cp.chmod(0o755)
+    env["PATH"] = f"{failbin}{os.pathsep}{env['PATH']}"
+    proc = subprocess.run([resolve_bash(), str(ROSTER)], capture_output=True, text=True, env=env,
+                          timeout=120, cwd=str(REPO_ROOT / "pmoves"))
+    assert proc.returncode == 4, proc.stdout + proc.stderr
+    assert (root / ".mcp.json").read_text(encoding="utf-8") == original
+    assert not (root / ".mcp.json.pmoves-generated.json").exists()
+    assert "nothing written" in proc.stderr
+
+
+def _inventory(tmp_path, name, servers):
+    inv = tmp_path / name
+    inv.write_text(json.dumps({"version": 1, "defaults": {}, "groups": {"g": {"servers": [
+        {"key": k, "description": k, "transport": "http", "url": u} for k, u in servers]}}}),
+        encoding="utf-8")
+    return inv
+
+
+@pytest.mark.parametrize("hand_edited", [False, True])
+def test_an_owned_entry_whose_server_leaves_the_inventory(project, tmp_path, hand_edited):
+    """Final review P3: an entry the generator owned and the inventory later
+    deletes entirely is REMOVED (its ownership lives in the old sidecar), not
+    reclassified as hand-configured. If it was hand-edited since, it is kept."""
+    root, env = project
+    env["PMOVES_ROSTER_INVENTORY"] = str(_inventory(tmp_path, "inv1.json", [
+        ("keep-me", "http://127.0.0.1:9001/mcp"), ("goes-away", "http://127.0.0.1:9002/mcp")]))
+    _run(ROSTER, env)
+    assert "goes-away" in _servers(root)
+    if hand_edited:
+        doc = json.loads((root / ".mcp.json").read_text(encoding="utf-8"))
+        doc["mcpServers"]["goes-away"]["url"] = "http://127.0.0.1:9999/hand"
+        (root / ".mcp.json").write_text(json.dumps(doc), encoding="utf-8")
+    env["PMOVES_ROSTER_INVENTORY"] = str(_inventory(tmp_path, "inv2.json", [
+        ("keep-me", "http://127.0.0.1:9001/mcp")]))
+    proc = _run(ROSTER, env)
+    servers = _servers(root)
+    assert "keep-me" in servers
+    if hand_edited:
+        assert servers["goes-away"]["url"] == "http://127.0.0.1:9999/hand"
+        assert any("goes-away" in l for l in proc.stderr.splitlines() if l.startswith("KEPT"))
+    else:
+        assert "goes-away" not in servers
+
+
 def test_root_roster_is_gitignored():
     for name in (".mcp.json", ".mcp.json.pmoves-generated.json",
                  ".mcp.json.pre-root-roster.20261211T000000Z-1.bak"):

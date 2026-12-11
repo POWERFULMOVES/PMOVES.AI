@@ -35,7 +35,7 @@
 #   PMOVES_ROSTER_INVENTORY   explicit inventory path (tests); wins over both
 #
 # Exit: 0 written, 1 generator failed (its stderr is above), 3 could not measure
-# (no python with PyYAML).
+# (no python with PyYAML), 4 backup failed (nothing written).
 
 set -euo pipefail
 
@@ -73,9 +73,18 @@ fi
 
 # A FRESH per-run backup before any write on this path (review r2 P3-b),
 # timestamped, mode 0600: the file can hold hand-configured entries and values.
+# A failed backup ABORTS the write: explicit checks, not an &&-list, because
+# set -e does not fire inside an &&-list or an `if` condition (final review P3).
 if [ -f "$TARGET" ]; then
   _bak="$TARGET.pre-root-roster.$(date -u +%Y%m%dT%H%M%SZ)-$$.bak"
-  ( umask 077 && cp "$TARGET" "$_bak" ) && chmod 600 "$_bak"
+  if ! ( umask 077; cp -- "$TARGET" "$_bak" ); then
+    echo "[mcp-root-roster] backup of $TARGET failed; nothing written." >&2
+    exit 4
+  fi
+  if ! chmod 600 "$_bak"; then
+    echo "[mcp-root-roster] could not set mode 600 on $_bak; nothing written." >&2
+    exit 4
+  fi
   echo "[mcp-root-roster] backed up $TARGET -> $_bak"
 fi
 

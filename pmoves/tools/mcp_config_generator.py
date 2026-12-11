@@ -889,6 +889,20 @@ def _merge_owned(
             del servers[key]
         else:
             kept.append(key)
+    # An entry the generator OWNED whose server the inventory has since deleted
+    # entirely (neither rendered nor excluded now). Its ownership record lives
+    # only in the old sidecar, so consult it here: still unchanged -> the
+    # generator's, removed; edited by hand since -> kept and reported. Without
+    # this, the entry would silently become "hand-configured" forever (#3577
+    # final review P3).
+    rendered_keys = set((rendered.get("mcpServers") or {}).keys())
+    for key in sorted(set(manifest) - rendered_keys - set(exclude)):
+        if key not in servers:
+            continue
+        if manifest.get(key) == _entry_hash(servers[key]):
+            del servers[key]
+        else:
+            kept.append(key)
     for key, value in rendered.items():  # any top-level keys besides mcpServers
         if key != "mcpServers":
             final[key] = value
