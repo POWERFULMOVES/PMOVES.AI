@@ -1728,7 +1728,9 @@ _LAND_HEAD_RE = re.compile(
 # At least ONE separator after the label: measured over this register's 1282
 # rows, `signature/claim/malformed` and `HMAC-SHA256 kid=chit-signing-v01` were
 # the only shapes the widened label misread, and neither is a MAC.
-_HMAC_LABEL = r"\b(?:hmac-sha256|hmac(?:_b64)?|signature|mac)\b[\"'\s:=`]+"
+# Round 4 (P3): HMAC_SHA256:, HMAC-SHA-256:, sig:, hmac(X) and digest too.
+_HMAC_LABEL = (r"\b(?:hmac(?:[-_]?sha-?256|_b64)?|signature|sig|mac|digest)\b"
+               r"[\"'\s:=`(]+")
 _HMAC_VALUE_RE = re.compile(_HMAC_LABEL + r"([A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=])",
                             re.IGNORECASE)
 # Anything SHAPED like a signature value after the label. One that is not a
@@ -1736,6 +1738,17 @@ _HMAC_VALUE_RE = re.compile(_HMAC_LABEL + r"([A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=
 # cannot read is not the absence of one.
 _SIG_SHAPED_RE = re.compile(_HMAC_LABEL + r"([A-Za-z0-9+/_-]{16,}={0,2})", re.IGNORECASE)
 _MAC_TOKEN_RE = re.compile(r"[A-Za-z0-9+/]{43}=")
+# ANY MAC-shaped token in the row's HEADER (before `scope:`) is a candidate,
+# labelled or not (round 4, P3): the header is fields, not prose, and a MAC
+# there is no less a claim of signature for lacking a label.
+_BARE_MAC_RE = re.compile(r"(?<![A-Za-z0-9+/=])([A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=])")
+
+
+def _mac_candidates(text: str) -> set:
+    """Every MAC value the row presents: labelled anywhere, or bare in its header."""
+    idx = text.find("scope:")
+    header = text if idx == -1 else text[:idx]
+    return set(_HMAC_VALUE_RE.findall(text)) | set(_BARE_MAC_RE.findall(header))
 _CITED_JSON_RE = re.compile(r"(?<![A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.json)\b")
 SIGNED_TRAIL_GLOB = "pmoves/docs/logs/graphiti_signed*.json"
 # Names this road never opens, whoever cites them: env files, keys, SSH
@@ -2057,7 +2070,7 @@ def _mac_binding_problem(doc: dict, value: str, row: dict, lineage, vocab) -> st
         return (f"the payload was signed at {signed_at.isoformat()}, outside "
                 f"{int(MAC_BIND_SKEW.total_seconds() // 60)}m of the row's {row['ts']}")
     bound = row["text"]
-    for mac in set(_HMAC_VALUE_RE.findall(bound)) | {value}:
+    for mac in _mac_candidates(bound) | {value}:
         bound = bound.replace(mac, "")
     digest = hashlib.sha256(bound.encode("utf-8")).hexdigest()
     # EQUALITY on a field, or the sha256 -- never "contains" (review round 4,
@@ -2088,7 +2101,7 @@ def _chit_verdict(row: dict, roots, lineage=None, vocab=None) -> tuple[str, str]
     if unparsed:
         return (f"FAIL a signature-shaped token ({unparsed[0][:12]}..) does not "
                 "parse as an HMAC-SHA256 value", "fail")
-    values = sorted(set(_HMAC_VALUE_RE.findall(text)))
+    values = sorted(_mac_candidates(text))
     if not values:
         return "unsigned", "unsigned"
     verdicts, statuses = [], []
@@ -2744,12 +2757,15 @@ def _dispatch(argv: list[str] | None = None) -> int:
     # would write ANOTHER checkout's register without the command naming it,
     # so it must resolve to this tool's own checkout -- the one -C named. A
     # --repo typed on this tool's own command line is visible and unchanged.
-    if args.kind == "land" and any(t.split("=", 1)[0] == "--repo" for t in env_args):
+    # register-sync too (round 4, P3): it rewrites the working register of the
+    # checkout it is pointed at, so the same rule holds.
+    if args.kind in ("land", "sync") and any(t.split("=", 1)[0] == "--repo"
+                                             for t in env_args):
         if not args.repo or Path(args.repo).resolve() != REPO_ROOT.resolve():
-            print("register-land: NOT MEASURED - ARGS carries --repo naming a "
-                  "checkout other than the one `make -C` ran in; a land writes "
-                  "the register of the checkout the command names. Nothing was "
-                  "read or written.", file=sys.stderr)
+            print(f"register-{args.kind}: NOT MEASURED - ARGS carries --repo naming "
+                  "a checkout other than the one `make -C` ran in; this road "
+                  "writes the register of the checkout the command names. Nothing "
+                  "was read or written.", file=sys.stderr)
             return EXIT_UNMEASURED
 
     if args.kind == "sync":

@@ -2334,3 +2334,37 @@ def test_the_makefile_register_block_claims_no_hostile_environment_defence():
     assert "--eval" in block and "PATH" in block and "OUT OF SCOPE" in block
     assert "WINDOWS IS PINNED MORE WEAKLY" in block
     assert "prerequisite whose recipe runs ahead" not in block
+
+
+# P3 (round 4): more MAC spellings, and a MAC-shaped token in the HEADER, are
+# MAC candidates. Each tampered MAC below read as "unsigned" and landed at
+# cf6a6a07a (reviewer probe test_spell).
+@pytest.mark.parametrize("spelling", [
+    "HMAC_SHA256: {mac}", "HMAC-SHA-256: {mac}", "sig: {mac}", "hmac({mac})",
+    "digest `{mac}`",
+], ids=["HMAC_SHA256", "HMAC-SHA-256", "sig", "hmac-call", "digest"])
+def test_round4_mac_spellings_are_verified(land_env, monkeypatch, capsys, spelling):
+    env = land_env
+    value = _signed_payload(env, monkeypatch, tamper=True)
+    _peer(env, _signed_row(env, value, scope=f"signed: {spelling}."))
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert "CHIT signature fails" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_a_mac_shaped_token_in_the_header_is_a_mac_candidate(land_env, monkeypatch, capsys):
+    env = land_env
+    value = _signed_payload(env, monkeypatch, tamper=True)
+    row = (f"- `{AT_TS}` NOTE `{SIGNER_ROW_OWNER}` {value} · scope: a fact.").encode()
+    _peer(env, row)
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert "CHIT signature fails" in capsys.readouterr().out
+
+
+def test_args_repo_on_sync_must_be_the_make_checkout(land_env, monkeypatch, capsys):
+    """P3 (round 4): the refusal land got in round 2, for register-sync too."""
+    env = land_env
+    monkeypatch.setenv("REGISTER_ARGS", f"--repo={env.repo} --ref=upstream")
+    monkeypatch.setattr(sys, "argv", ["register_append.py", "sync"])
+    assert env.mod.main() == env.mod.EXIT_UNMEASURED
+    assert "--repo" in capsys.readouterr().err
