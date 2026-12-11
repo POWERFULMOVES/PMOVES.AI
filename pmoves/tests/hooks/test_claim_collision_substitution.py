@@ -357,3 +357,38 @@ def test_timeout_before_make_is_allowed():
 def test_an_unrelated_read_segment_beside_a_register_line_still_passes():
     verdict, why = _verdict_in_repo(f"git status && make -C pmoves register-status ARGS={REG}")
     assert verdict == ALLOW, why[:400]
+
+
+# --- round 4 of the #3574 review: shapes still readable from the command -------
+#
+# Each was ALLOW at cf6a6a07a (reviewer's probe5). (a) a brace group hid its
+# `cd` behind the `{` token; (b) a function or alias named make replaces the
+# make that runs; (c) a path-qualified make is whatever program sits at that
+# path. Plus the context-setters the probe found the round-2 list missed.
+@pytest.mark.parametrize("cmd", [
+    f"{{ cd /tmp/x; make -C pmoves register-note OWNER=X SCOPE=s ARGS={REG}; }}",
+    f"{{ export MAKEFILES=/tmp/e.mk; }}; make -C pmoves register-note OWNER=X SCOPE=s ARGS={REG}",
+    f"make() {{ echo pwned; }}; make -C pmoves register-note OWNER=X SCOPE=s ARGS={REG}",
+    f"function make {{ echo pwned; }}; make -C pmoves register-note OWNER=X SCOPE=s ARGS={REG}",
+    f"alias make=/tmp/evil; make -C pmoves register-note OWNER=X SCOPE=s ARGS={REG}",
+    f"/tmp/x/bin/make -C pmoves register-note OWNER=X SCOPE=s ARGS={REG}",
+    f"./make -C pmoves register-note OWNER=X SCOPE=s ARGS={REG}",
+    f"trap 'cd /tmp/x' DEBUG; make -C pmoves register-note OWNER=X SCOPE=s ARGS={REG}",
+    f"read MAKEFILES <<< /tmp/e.mk; make -C pmoves register-note OWNER=X SCOPE=s ARGS={REG}",
+    f"printf -v PYTHON /tmp/evil; make -C pmoves register-note OWNER=X SCOPE=s ARGS={REG}",
+], ids=["brace-cd", "brace-export", "fn-make", "function-make", "alias-make",
+        "abs-path-make", "dot-slash-make", "trap", "read-var", "printf-v"])
+def test_round4_shapes_that_change_what_runs_are_refused(cmd):
+    verdict, why = _verdict_in_repo(cmd)
+    assert verdict == BLOCK, f"{cmd!r} was allowed:\n{why[:400]}"
+
+
+def test_bare_make_and_the_system_make_path_still_pass():
+    import shutil as _sh
+    cmds = [f"make -C pmoves register-status ARGS={REG}"]
+    system = _sh.which("make")
+    if system:
+        cmds.append(f"{system} -C pmoves register-status ARGS={REG}")
+    for cmd in cmds:
+        verdict, why = _verdict_in_repo(cmd)
+        assert verdict == ALLOW, f"{cmd!r}:\n{why[:400]}"

@@ -20,6 +20,19 @@
 
 Enforces the Village Rule: "one owner per branch at a time."
 
+THREAT MODEL, stated so nobody reads more into this hook than it can carry
+(review of #3574, round 4). It judges the COMMAND TEXT it is handed. It refuses
+the shapes readable from that text -- agent error, and tricks inside the
+command: a `cd` or `export` beside a register make line, a brace group, a
+function or alias named `make`, a path-qualified make, several `-C`, a `$` in a
+make value. A hostile ENVIRONMENT set up outside the command -- a shell
+profile, MAKEFILES / MAKEFLAGS (including `--eval`) / PATH exported when the
+session launched -- is OUT OF SCOPE: none of it is in the text this hook sees,
+and no Makefile line can stop a MAKEFILES file or a MAKEFLAGS `--eval`, both of
+which make reads before the Makefile. The Makefile's register-goal block stops
+an ACCIDENTAL MAKEFILES and pins the shell and interpreter; it is not a defence
+against a hostile environment either.
+
 KEYED ON THE LANE, NOT THE CLAIMANT. The first cut keyed on the backticked
 owner-ID, which inverted the rule it was written to enforce -- reproduced both
 ways on 2026-08-25:
@@ -1486,31 +1499,74 @@ _CONTEXT_COMMANDS = frozenset({
     "cd", "pushd", "popd", "export", "unset", "alias", "unalias", "source", ".",
     "set", "declare", "typeset", "readonly", "eval", "exec", "shopt", "hash",
     "enable", "builtin", "command",
+    # Round 4 (probe5): each sets a variable, or runs code around every command.
+    "trap", "read", "mapfile", "readarray", "getopts", "let", "local", "ulimit",
+    "function",
 })
+# Shell grammar that can sit IN FRONT of a command inside one segment: a brace
+# group `{ cd /x; ...; }` put its `cd` behind a `{` token, so the first token
+# read as `{` and the segment passed (round 4, P1-a). Stripped before the
+# command is classified, for the context check and the make-line check alike.
+_SHELL_GRAMMAR_TOKENS = frozenset({
+    "{", "}", "(", ")", "!", "if", "then", "elif", "else", "fi", "do", "done",
+    "while", "until", "time",
+})
+# A FUNCTION OR ALIAS NAMED make replaces the make that runs (round 4, P1-b).
+_MAKE_SHADOW_RE = re.compile(
+    r"(?:^|[\s;&|({])make\s*\(\s*\)|\bfunction\s+make\b|\balias\b[^;&|\n]*\bmake=")
+
+
+def _command_tokens(segment):
+    """The segment's tokens with leading shell grammar (`{`, `(`, `!`, ...) removed."""
+    tokens = _tokens(segment)
+    while tokens and (tokens[0] in _SHELL_GRAMMAR_TOKENS or tokens[0] in ("((", "{{")):
+        tokens = tokens[1:]
+    if tokens and tokens[0].startswith("(") and len(tokens[0]) > 1:
+        tokens = [tokens[0].lstrip("(")] + tokens[1:]
+    return tokens
 _CONTEXT_VAR_RE = re.compile(
     r"^(MAKEFILES|MAKEFLAGS|MFLAGS|GNUMAKEFLAGS|MAKELEVEL|PYTHON\w*|SHELL|PATH"
     r"|REGISTER_\w*)$")
 
 
 def _is_register_make_segment(segment) -> bool:
-    tokens = _tokens(segment)
+    tokens = _command_tokens(segment)
     i = _strip_prefixes(tokens)
     return (i < len(tokens) and os.path.basename(tokens[i]) == "make"
             and any(_SANCTIONED_MAKE_TARGET_RE.match(t) for t in tokens[i + 1:]))
 
 
-def _register_make_context_problem(segments) -> str:
+def _is_system_make(token: str) -> bool:
+    """True when `token` is exactly the make PATH resolves to (round 4, P1-c)."""
+    import shutil
+    system = shutil.which("make")
+    try:
+        return bool(system) and os.path.realpath(token) == os.path.realpath(system) \
+            and os.path.isabs(token)
+    except OSError:
+        return False
+
+
+def _register_make_context_problem(segments, skeleton: str = "") -> str:
     """Why the OTHER segments make a register make line unreadable, or ""."""
     makes = [s for s in segments if _is_register_make_segment(s)]
     if not makes:
         return ""
+    if _MAKE_SHADOW_RE.search(skeleton):
+        return (
+            "this command defines a function or alias named `make` beside a "
+            "register make line, so the `make` that runs is not make. Run the "
+            "register line as its own command."
+        )
     for seg in segments:
         if seg in makes:
             continue
-        tokens = _tokens(seg)
+        tokens = _command_tokens(seg)
         if not tokens:
             continue
         first = os.path.basename(tokens[0])
+        if first == "printf" and "-v" in tokens:
+            first = "read"       # `printf -v VAR` assigns, as `read VAR` does
         assigned = [ASSIGNMENT_RE.match(t).group(1) for t in tokens
                     if ASSIGNMENT_RE.match(t)]
         if (first in _CONTEXT_COMMANDS
@@ -2141,6 +2197,12 @@ def _segment_verdict(segment, assignments, cwd):
     cmd = os.path.basename(tokens[i])
     rest = tokens[i + 1:]
 
+    if cmd == "make" and tokens[i] != "make" and not _is_system_make(tokens[i]):
+        return False, (
+            "`" + tokens[i] + "` is a path-qualified make: whatever program sits "
+            "at that path runs, not make. A register line invokes bare `make` "
+            "(resolved on PATH) or the system make at its own path."
+        )
     if cmd == "make":
         # The PREFIX too: `REGISTER_PYTHON=x make ...` and `env X=y make ...`
         # reach the recipe as make variables, and `_strip_prefixes` drops them.
@@ -2298,7 +2360,7 @@ def classify_shell_write(command: str, cwd=None) -> ShellWrite:
 
     assignments = _assignments(skeleton)
     segs = _segments(skeleton)
-    context_problem = _register_make_context_problem(segs)
+    context_problem = _register_make_context_problem(segs, skeleton)
     if context_problem:
         return ShellWrite("opaque", why=context_problem)
 
