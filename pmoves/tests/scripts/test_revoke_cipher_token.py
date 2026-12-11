@@ -167,3 +167,86 @@ def test_sets_revoked_at_to_a_timestamp(run_revoke):
     assert code == 0
     assert "revoked_at" in seen["patch_body"]
     assert seen["patch_body"]["revoked_at"].startswith("20"), "expected an ISO timestamp"
+
+
+# ---------------------------------------------------------------------------
+# Bounded and clean when Supabase stops answering (Codex P2 on #3576).
+# cipher_token_provision calls this revoker IN PROCESS during a rollback; an
+# unbounded urlopen or an uncaught read timeout there left a rejected bearer
+# bound. The URL carries token_uuid in its filter, so it is never printed.
+# ---------------------------------------------------------------------------
+
+class _ReadTimesOut:
+    def read(self):
+        raise TimeoutError("The read operation timed out")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_response_timeout_is_one_clean_line(monkeypatch, capsys, dry_run):
+    monkeypatch.setattr(revoke.urllib.request, "urlopen", lambda req, *a, **k: _ReadTimesOut())
+    monkeypatch.setattr(sys, "argv", ["revoke", "--agent", "z890-claude", "--service-key", "k",
+                                      "--token-uuid", FAKE_UUID] + (["--dry-run"] if dry_run else []))
+    try:
+        code = revoke.main()
+    except BaseException as exc:  # the defect: the timeout escaped
+        code = f"raised {type(exc).__name__}"
+    cap = capsys.readouterr()
+    assert code == 1, code
+    assert len(cap.err.strip().splitlines()) == 1, cap.err
+    assert FAKE_UUID not in cap.out + cap.err and FAKE_UUID.replace("-", "") not in cap.out + cap.err
+
+
+def test_a_hanging_supabase_is_bounded(monkeypatch, capsys):
+    import socket
+    import threading
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen()
+    held = []
+
+    def accept_and_never_answer():
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            held.append(conn)
+
+    threading.Thread(target=accept_and_never_answer, daemon=True).start()
+    monkeypatch.setattr(revoke, "REVOKE_TIMEOUT_S", 0.5, raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "revoke", "--agent", "z890-claude", "--service-key", "k", "--token-uuid", FAKE_UUID,
+        "--rest-url", f"http://127.0.0.1:{srv.getsockname()[1]}/rest/v1"])
+    result = {}
+    worker = threading.Thread(target=lambda: result.setdefault("rc", revoke.main()), daemon=True)
+    worker.start()
+    worker.join(10)
+    hung = worker.is_alive()
+    srv.close()
+    for c in held:
+        c.close()
+    assert not hung, "the revoker hung on a Supabase that never answered"
+    assert result["rc"] == 1
+    cap = capsys.readouterr()
+    assert FAKE_UUID not in cap.out + cap.err
+
+
+def test_every_request_carries_a_timeout(monkeypatch):
+    seen = []
+
+    def urlopen(req, *a, **kw):
+        seen.append(kw.get("timeout", a[1] if len(a) > 1 else None))
+        return _Resp(json.dumps([{"agent_id": "z890-claude"}]).encode())
+
+    monkeypatch.setattr(revoke.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(sys, "argv", ["revoke", "--agent", "z890-claude", "--service-key", "k",
+                                      "--token-uuid", FAKE_UUID])
+    assert revoke.main() == 0
+    assert len(seen) == 2 and all(isinstance(t, (int, float)) and 0 < t <= 15 for t in seen), seen
