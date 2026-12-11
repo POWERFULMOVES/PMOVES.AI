@@ -1642,3 +1642,35 @@ def test_register_args_refuses_an_unknown_token(mod, monkeypatch, capsys):
                                       "--scope", "s"])
     assert mod.main() == mod.EXIT_UNMEASURED
     assert "--definitely-not-a-flag" in capsys.readouterr().err
+
+
+# P2 (review of #3574): every MAC spelling the register uses is a MAC. Before,
+# only `hmac X` / `hmac: X` matched, so a FAILING signature written any other
+# way read as "unsigned" and landed -- the reviewer's probe B.
+@pytest.mark.parametrize("spelling", [
+    'sig {{"hmac": "{mac}"}}', "HMAC {mac}", "hmac_b64 {mac}", "hmac `{mac}`",
+], ids=["json", "upper", "hmac_b64", "backticked"])
+def test_every_mac_spelling_is_verified(land_env, monkeypatch, capsys, spelling):
+    env = land_env
+    value = _signed_payload(env, monkeypatch, tamper=True)
+    _peer(env, _signed_row(env, value, scope=f"signed: {spelling}."))
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert "CHIT signature fails" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+@pytest.mark.parametrize("token", ["hmac: AAAAAAAAAAAAAAAAAAAAAAAA",
+                                   "HMAC `Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFy`"])
+def test_a_signature_shaped_token_that_does_not_parse_is_refused(land_env, capsys, token):
+    env = land_env
+    _peer(env, _row(env, "NOTE", scope=f"signed: {token}."))
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert "signature-shaped" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_prose_about_hmac_is_not_a_signature(land_env):
+    env = land_env
+    _peer(env, _row(env, "NOTE", scope="uses hmac.compare_digest; the hmac field is "
+                                       "never computed."))
+    assert _land(env) == 0

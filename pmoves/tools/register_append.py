@@ -1668,8 +1668,19 @@ _LAND_HEAD_RE = re.compile(
     r"^- `(?P<ts>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)` "
     r"(?P<kind>[A-Z]+) `(?P<owner>[^`]+)`")
 # A signature VALUE, not the word: HMAC-SHA256 is 32 bytes, so 44 base64 chars
-# ending in one `=`. Prose mentioning `hmac.compare_digest` does not match.
-_HMAC_VALUE_RE = re.compile(r"\bhmac\b[\s:=`]*([A-Za-z0-9+/]{43}=)")
+# ending in one `=`. EVERY SPELLING the register uses (review of #3574, P2):
+# ``hmac `X` ``, `hmac: X`, `{"hmac": "X"}`, `HMAC X`, `hmac_b64 X`. Only the
+# first two matched before, so a FAILING MAC written any other way read as
+# "unsigned" and landed. Prose (`hmac.compare_digest`, "the hmac field") does
+# not match: the label must be followed by a token.
+_HMAC_LABEL = r"\bhmac(?:_b64)?\b[\"'\s:=`]*"
+_HMAC_VALUE_RE = re.compile(_HMAC_LABEL + r"([A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=])",
+                            re.IGNORECASE)
+# Anything SHAPED like a signature value after the label. One that is not a
+# well-formed MAC is a refusal, never "unsigned" -- a signature this road
+# cannot read is not the absence of one.
+_SIG_SHAPED_RE = re.compile(_HMAC_LABEL + r"([A-Za-z0-9+/=_-]{16,})", re.IGNORECASE)
+_MAC_TOKEN_RE = re.compile(r"[A-Za-z0-9+/]{43}=")
 _CITED_JSON_RE = re.compile(r"(?<![A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.json)\b")
 SIGNED_TRAIL_GLOB = "pmoves/docs/logs/graphiti_signed*.json"
 # Names this road never opens, whoever cites them: env files, keys, secrets
@@ -1886,6 +1897,10 @@ def _chit_verdict(row: dict, roots, lineage=None, vocab=None) -> tuple[str, str]
     the NOTE says so. This road sets no key and reads no env file.
     """
     text = row["text"]
+    unparsed = [t for t in _SIG_SHAPED_RE.findall(text) if not _MAC_TOKEN_RE.fullmatch(t)]
+    if unparsed:
+        return (f"FAIL a signature-shaped token ({unparsed[0][:12]}..) does not "
+                "parse as an HMAC-SHA256 value", "fail")
     values = sorted(set(_HMAC_VALUE_RE.findall(text)))
     if not values:
         return "unsigned", "unsigned"
