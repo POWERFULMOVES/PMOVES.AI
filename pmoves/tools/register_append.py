@@ -1470,7 +1470,7 @@ def _parse_rendered(text: str):
     return out
 
 
-def _assert_round_trips(line: bytes) -> dict:
+def _assert_round_trips(line: bytes, kinds: tuple = REAPPLY_KINDS) -> dict:
     """The row must be exactly what the claim/release/note roads would render.
 
     Parsed, re-rendered with `build_row` at the row's own timestamp, and compared
@@ -1486,9 +1486,9 @@ def _assert_round_trips(line: bytes) -> dict:
     parsed = _parse_rendered(text)
     if parsed is None:
         raise SyncRefused(f"not a row the append roads render: {text[:120]!r}")
-    if parsed["kind"] not in REAPPLY_KINDS:
+    if parsed["kind"] not in kinds:
         raise SyncRefused(f"kind `{parsed['kind']}` is not reapplied (only "
-                          f"{', '.join(REAPPLY_KINDS)}): {text[:120]!r}")
+                          f"{', '.join(kinds)}): {text[:120]!r}")
     try:
         assert_prose_clean(parsed["scope"])
         rendered = build_row(
@@ -1622,6 +1622,483 @@ def reapply_sidecar(repo: Path, sidecar: Path, ref: str, apply: bool,
     return EXIT_OK
 
 
+# --- land: a PEER harness's rows, byte-exact, authorship intact --------------
+#
+# THE HAND-OFF ROAD BETWEEN HARNESSES ON ONE NODE. Claude Code, Crush and the
+# rest share lanes (THREE_BODY_DOCTRINE.md; AGNOTE4482.md "Three-Body
+# Pattern"), so one harness routinely needs to commit rows another filed. Every
+# sanctioned writer stamps the CURRENT time and the CALLER's identity, so none
+# can land a peer's row unchanged; REAPPLY requires a renderer round-trip that a
+# hand-written NOTE never passes, and a sidecar held in the same checkout. The
+# recurrence is on record: docs/land-crush-rows-2026-10-20 hand-landed Crush
+# rows once already, outside every check.
+#
+# What `land` does, and nothing else:
+#
+#   * takes ledger rows present in the SOURCE (a peer's register file, or a
+#     peer checkout) and absent from BOTH this checkout's register and the
+#     target ref -- compared in MATCH form (`_match_form`), so a doubled bullet
+#     is not a different row; optionally narrowed to an exact-line ROWS file;
+#   * appends them BYTE-EXACT (one trailing CR stripped, as `_strip_eol`
+#     defines a line ending), followed by ONE companion NOTE by the LANDER:
+#     `LANDED n row(s) for <owners> from <source> sha256=<landed bytes>` plus a
+#     CHIT verdict per row. Authorship stays the row's; the note records who
+#     carried it;
+#   * holds `register_lock` across re-reading the source, re-reading the
+#     target, every check and the append -- and refuses if the source moved
+#     between the first read and the locked one;
+#   * ALL OR NOTHING, every refusal printed. Exit 0 done (or dry run), 1 a
+#     finding refused at least one row, 3 could not measure.
+#
+# Per row it refuses: a header other than ``- `ts` KIND `owner` `` with KIND in
+# ROW_KINDS + NOTE; an owner the identity vocabulary does not register; control
+# characters or expansion symptoms; a timestamp beyond REAPPLY_CLOCK_SKEW in
+# the future or older than REAPPLY_MAX_AGE; a bare RELEASE; a baton
+# `baton_refusal` (or the gate's own baton reading) rejects; a CLAIM the gate
+# refuses; a CHIT signature that FAILS; and a row whose effect on lane state
+# now differs from its effect at its own timestamp (see `_land_order_problem`).
+# NOTE prose is EXEMPT from the renderer round-trip -- that exemption is the
+# fix -- and is instead proved inert against the gate, as `append_note` does.
+# CLAIM, RELEASE and UPDATE still round-trip: the renderer expresses them.
+
+LAND_KINDS = ROW_KINDS + ("NOTE",)
+_LAND_HEAD_RE = re.compile(
+    r"^- `(?P<ts>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)` "
+    r"(?P<kind>[A-Z]+) `(?P<owner>[^`]+)`")
+# A signature VALUE, not the word: HMAC-SHA256 is 32 bytes, so 44 base64 chars
+# ending in one `=`. Prose mentioning `hmac.compare_digest` does not match.
+_HMAC_VALUE_RE = re.compile(r"\bhmac\b[\s:=`]*([A-Za-z0-9+/]{43}=)")
+_CITED_JSON_RE = re.compile(r"(?<![A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.json)\b")
+SIGNED_TRAIL_GLOB = "pmoves/docs/logs/graphiti_signed*.json"
+# Names this road never opens, whoever cites them: env files, keys, secrets
+# manifests. Checked on FROM, ROWS and every CHIT payload candidate.
+_FORBIDDEN_NAME_RE = re.compile(
+    r"^(\.?env\b.*|.*\.env|.*\.(pem|key)|.*(secret|credential).*)$", re.I)
+_PAYLOAD_MAX_BYTES = 5 * 1024 * 1024
+
+
+def _forbidden_read(path) -> bool:
+    return bool(_FORBIDDEN_NAME_RE.match(Path(path).name))
+
+
+def _git_toplevel(path: Path) -> Path | None:
+    try:
+        proc = subprocess.run(["git", "-C", str(path), "rev-parse", "--show-toplevel"],
+                              capture_output=True, text=True)
+    except OSError:
+        return None
+    out = proc.stdout.strip()
+    return Path(out) if proc.returncode == 0 and out else None
+
+
+def _land_source_register(source) -> Path:
+    """The source register: a file, or `<checkout>/<REGISTER_REL>`."""
+    p = Path(source).expanduser()
+    reg = p / REGISTER_REL if p.is_dir() else p
+    if _forbidden_read(reg):
+        raise SyncRefused(f"FROM names `{reg.name}`, which this road never reads "
+                          "(env files, keys and secrets manifests are refused by name)")
+    if not reg.is_file():
+        raise SyncRefused(f"no register at FROM={source}")
+    return reg
+
+
+def _source_label(reg: Path) -> str:
+    """How the companion NOTE names the source -- NEVER an absolute path.
+
+    An absolute path carries the build host's username and layout into a public
+    register. The checkout's directory name and HEAD sha locate it for anyone
+    on the node; a file outside any checkout is named by its basename.
+    """
+    top = _git_toplevel(reg.parent)
+    if top is None:
+        return reg.name
+    try:
+        head = subprocess.run(["git", "-C", str(top), "rev-parse", "--short=12", "HEAD"],
+                              capture_output=True, text=True).stdout.strip()
+    except OSError:
+        head = ""
+    try:
+        rel = reg.resolve().relative_to(top.resolve()).as_posix()
+    except ValueError:
+        rel = reg.name
+    label = f"{top.name} working tree @ {head or 'no-HEAD'}"
+    return label if rel == REGISTER_REL else f"{label} ({rel})"
+
+
+def _land_plan(src: bytes, target: bytes, ref_blob: bytes, rows_filter):
+    """(todo, skipped, absent, n_source_rows): which source rows would land.
+
+    `todo` and `skipped` are exact row bytes WITHOUT line ending, in SOURCE
+    order; `absent` is ROWS lines that are not ledger rows of the source.
+    """
+    present = {t for blob in (target, ref_blob)
+               for t in (_match_form(_as_text(ln)) for ln in _split_lines(blob))
+               if _SYNC_ROW_RE.match(t)}
+    src_rows, seen = [], set()
+    for ln in _split_lines(src):
+        body = _strip_eol(ln)
+        if body in seen:
+            continue
+        if _SYNC_ROW_RE.match(_match_form(body.decode("utf-8", "surrogateescape"))):
+            seen.add(body)
+            src_rows.append(body)
+    absent = []
+    candidates = src_rows
+    if rows_filter is not None:
+        absent = [r for r in rows_filter if r not in seen]
+        wanted = set(rows_filter)
+        candidates = [b for b in src_rows if b in wanted]
+    todo, skipped = [], []
+    for body in candidates:
+        key = _match_form(body.decode("utf-8", "surrogateescape"))
+        (skipped if key in present else todo).append(body)
+    return todo, skipped, absent, len(src_rows)
+
+
+def _load_chit_security():
+    """The fleet's kid-aware CHIT verifier (`chit_security.verify_cgp_detailed`)."""
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    from pmoves.tools import chit_security  # noqa: PLC0415 -- optional, lazy
+    return chit_security
+
+
+def _find_signed_payload(value: str, text: str, roots):
+    """A signed trail payload whose `sig.hmac` IS `value`, or None.
+
+    Looked for in the files the row CITES (`*.json`, resolved inside a root)
+    and in the signed-trail logs (`SIGNED_TRAIL_GLOB`) of each root. A row
+    carries only the MAC; the MAC covers a payload, and without that payload
+    there is nothing to verify -- which is could-not-measure, not a pass.
+    """
+    seen = set()
+    for root in roots:
+        root_real = os.path.realpath(root)
+        cited = [root / c for c in _CITED_JSON_RE.findall(text)]
+        for cand in cited + sorted(Path(root).glob(SIGNED_TRAIL_GLOB)):
+            real = os.path.realpath(cand)
+            if real in seen or not real.startswith(root_real + os.sep):
+                continue
+            seen.add(real)
+            if _forbidden_read(real) or not os.path.isfile(real):
+                continue
+            try:
+                if os.path.getsize(real) > _PAYLOAD_MAX_BYTES:
+                    continue
+                doc = json.loads(Path(real).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            sig = doc.get("sig") if isinstance(doc, dict) else None
+            if isinstance(sig, dict) and sig.get("hmac") == value:
+                return doc
+    return None
+
+
+def _chit_verdict(text: str, roots) -> tuple[str, bool]:
+    """(verdict for the companion NOTE, refuse?) for one row's CHIT signature.
+
+    `unsigned` when the row carries no MAC -- landable. A MAC is verified by
+    the existing verifier and never by a second implementation: OK and
+    OK_UNPINNED pass (the latter says the deployment key, not the named agent,
+    is what it authenticates); MISMATCH refuses the row. Everything that stops
+    a verdict -- no payload on disk, no key in this environment, an unresolved
+    kid, a verifier that will not import -- is COULD-NOT-MEASURE, recorded and
+    never read as a pass. This road sets no key and reads no env file; it uses
+    only what the caller's environment already carries.
+    """
+    values = sorted(set(_HMAC_VALUE_RE.findall(text)))
+    if not values:
+        return "unsigned", False
+    verdicts, refuse = [], False
+    for value in values:
+        tag = value[:8]
+        doc = _find_signed_payload(value, text, roots)
+        if doc is None:
+            verdicts.append(f"hmac {tag}.. could-not-measure (no signed payload "
+                            "carrying it is present on this node)")
+            continue
+        try:
+            cs = _load_chit_security()
+        except Exception as exc:  # noqa: BLE001 -- report, never guess
+            verdicts.append(f"hmac {tag}.. could-not-measure (verifier unavailable: "
+                            f"{type(exc).__name__})")
+            continue
+        try:
+            res = cs.verify_cgp_detailed(doc)
+        except RuntimeError:
+            # `_get_signing_key` raises when no key is configured. Its message
+            # holds env var NAMES only, but none of it is needed here.
+            verdicts.append(f"hmac {tag}.. could-not-measure (no CHIT signing key "
+                            "in this environment)")
+            continue
+        status = res.status
+        if status in (cs.SignatureStatus.OK, cs.SignatureStatus.OK_UNPINNED):
+            verdicts.append(f"hmac {tag}.. {status.value} (kid {res.kid})")
+        elif status is cs.SignatureStatus.UNRESOLVED_KID:
+            verdicts.append(f"hmac {tag}.. could-not-measure (kid {res.kid} not "
+                            "resolvable here)")
+        else:
+            verdicts.append(f"hmac {tag}.. FAIL {status.value}")
+            refuse = True
+    return "; ".join(verdicts), refuse
+
+
+def _land_row_problems(body: bytes, gate, lineage, vocab, now,
+                       literal_assignments: bool):
+    """(problems, info) for one row on its own. A problem is (exit code, why)."""
+    try:
+        text = body.decode("utf-8")
+    except UnicodeDecodeError:
+        return [(EXIT_REFUSED, "not UTF-8; no append road emits that")], {}
+    m = _LAND_HEAD_RE.match(text)
+    if not m:
+        return [(EXIT_REFUSED, "the header is not ``- `ts` KIND `owner` `` "
+                 "(a doubled bullet, an unbulleted or a hand-rounded head is "
+                 "re-filed, not landed)")], {}
+    ts, kind, owner = m.group("ts"), m.group("kind"), m.group("owner")
+    info = {"ts": ts, "kind": kind, "owner": owner, "text": text,
+            "branch": "", "baton_from": ""}
+    problems = []
+    if kind not in LAND_KINDS:
+        problems.append((EXIT_REFUSED, f"kind {kind} is not one of "
+                         f"{', '.join(LAND_KINDS)}"))
+    if lineage is None:
+        problems.append((EXIT_UNMEASURED, "the identity vocabulary did not load, "
+                         "so the owner's registration could not be checked"))
+    elif not lineage.canonical_identity(owner, vocab):
+        problems.append((EXIT_REFUSED, f"owner `{owner}` is not a registered "
+                         "identity (identity_vocabulary.yaml)"))
+    else:
+        caveat = gate.owner_caveat(owner)
+        if caveat:
+            problems.append((EXIT_UNMEASURED, f"owner `{owner}`: {caveat}"))
+    try:
+        assert_no_control_characters("row", text)
+    except ValueError as exc:
+        problems.append((EXIT_REFUSED, str(exc)))
+    try:
+        assert_prose_clean(text[m.end():], literal_assignments=literal_assignments)
+    except ValueError as exc:
+        problems.append((EXIT_REFUSED, str(exc)))
+    when = datetime.strptime(ts, _TS_FMT).replace(tzinfo=timezone.utc)
+    if when > now + REAPPLY_CLOCK_SKEW:
+        problems.append((EXIT_REFUSED, f"timestamp {ts} is in the future (beyond "
+                         f"{int(REAPPLY_CLOCK_SKEW.total_seconds() // 60)}m of skew)"))
+    if when < now - REAPPLY_MAX_AGE:
+        problems.append((EXIT_REFUSED, f"timestamp {ts} is older than "
+                         f"{REAPPLY_MAX_AGE.days}d; a row that old is re-filed "
+                         "with register-claim/-note, which reads the clock"))
+    if kind in ROW_KINDS:
+        try:
+            parsed = _assert_round_trips(body, kinds=ROW_KINDS)
+        except SyncRefused as exc:
+            problems.append((EXIT_REFUSED, str(exc)))
+        else:
+            info.update(branch=parsed["branch"], baton_from=parsed["baton_from"])
+            if kind == "RELEASE" and not parsed["branch"]:
+                problems.append((EXIT_REFUSED, "a bare RELEASE names no lane and "
+                                 "closes EVERY lane its owner holds; it is never "
+                                 "landed on someone else's behalf"))
+            if parsed["baton_from"]:
+                why = baton_refusal(gate, owner, parsed["baton_from"])
+                if why:
+                    problems.append((EXIT_REFUSED, why))
+    return problems, info
+
+
+def _lane_state(gate, text: str) -> set:
+    """Open lanes as (owner key, row text, lanes) -- line numbers dropped."""
+    lines = text.split("\n")
+    return {(key, lines[ln - 1], frozenset(lanes))
+            for key, rows in gate.open_claims_in(text).items()
+            for ln, lanes, _raw, _p in rows}
+
+
+def _land_order_problem(gate, ledger: str, row: str, ts: str) -> str:
+    """Why appending `row` NOW means something it did not mean when filed, or "".
+
+    The ledger is read in FILE order, and a landed row carries its OWN, older
+    timestamp. Appending a RELEASE filed before a newer CLAIM on the same lane
+    closes that newer CLAIM; appending a CLAIM filed before a newer RELEASE
+    re-opens a lane its owner has since closed. So the row is also placed at
+    its chronological position, and the two resulting lane states must agree.
+    """
+    lines = ledger.split("\n")
+    at = len(lines)
+    for i, line in enumerate(lines):
+        k = _row_key(_match_form(line))
+        if k is not None and k[0] > ts:
+            at = i
+            break
+    if at == len(lines):
+        return ""
+    chrono = "\n".join(lines[:at] + [row.rstrip("\n")] + lines[at:])
+    if _lane_state(gate, ledger + row) == _lane_state(gate, chrono):
+        return ""
+    return (f"out of order: line {at + 1} onward already carries rows filed after "
+            f"{ts}, and appending this row now changes lane state differently "
+            "than it did at its own timestamp (it would close a newer CLAIM, or "
+            "re-open a lane released since). Re-file it with the current clock")
+
+
+def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
+              rows_file=None, coordinated: bool = False,
+              literal_assignments: bool = False) -> int:
+    """Land a peer's rows byte-exact under the lander's companion NOTE."""
+    register = repo / REGISTER_REL
+    if not register.is_file():
+        raise SyncRefused(f"no register at {register}")
+    src_reg = _land_source_register(source)
+    if os.path.realpath(src_reg) == os.path.realpath(register):
+        raise SyncRefused("FROM is this checkout's own register; there is nothing "
+                          "to land from it")
+    rows_filter = None
+    if rows_file:
+        if _forbidden_read(rows_file):
+            raise SyncRefused(f"ROWS names `{Path(rows_file).name}`, which this "
+                              "road never reads")
+        try:
+            rows_filter = [_strip_eol(ln) for ln in _split_lines(Path(rows_file).read_bytes())
+                           if ln.strip()]
+        except OSError as exc:
+            raise SyncRefused(f"ROWS file unreadable ({exc})") from exc
+        if not rows_filter:
+            raise SyncRefused("the ROWS file holds no rows")
+    try:
+        gate = _load_gate()
+    except Exception as exc:  # noqa: BLE001 -- report, never guess
+        raise SyncRefused(f"the collision gate could not be loaded ({exc})") from exc
+    lineage = gate._load_lineage()
+    if lineage is None:
+        raise SyncRefused("the identity vocabulary could not be loaded, so no "
+                          "owner's registration can be checked")
+    vocab = lineage.load_vocabulary()
+    if not lineage.canonical_identity(lander, vocab):
+        raise SyncLaneHeld(f"the lander `{lander}` is not a registered identity; "
+                           "the companion NOTE must name who carried the rows")
+    label = _source_label(src_reg)
+    roots = [r for r in (_git_toplevel(src_reg.parent), repo) if r is not None]
+    first = src_reg.read_bytes()
+
+    with register_lock(register):
+        # RE-READ EVERYTHING UNDER THE LOCK. The source is a peer's live file:
+        # what is decided must be what is in it at the moment of the write.
+        second = src_reg.read_bytes()
+        current = register.read_bytes()
+        ref_sha = _git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
+        ref_blob = _git(repo, "cat-file", "blob", f"{ref_sha}:{REGISTER_REL}")
+        plan = _land_plan(second, current, ref_blob, rows_filter)
+        if plan != _land_plan(first, current, ref_blob, rows_filter):
+            raise SyncRefused("the source register changed between the first read "
+                              "and the locked one, so what was planned is not what "
+                              "it says now. Nothing was written. Re-run the land")
+        todo, skipped, absent, n_src = plan
+        print(f"register-land: source   {label}: {n_src} ledger row(s)")
+        n_target = current.count(b"\n")
+        print(f"register-land: target   {register.name} in {repo.name}: "
+              f"{n_target} line(s); ref {ref} = {ref_sha[:12]}")
+        print(f"register-land: INPUT    {len(todo) + len(skipped)} candidate row(s)"
+              + (f" of {len(rows_filter)} named in ROWS" if rows_filter is not None else ""))
+        if current and not current.endswith(b"\n"):
+            raise SyncRefused("the target register does not end in a newline; an "
+                              "append would glue onto its last row")
+
+        problems = [(EXIT_REFUSED, f"named in ROWS but not a ledger row of the "
+                     f"source: {_show(r)!r}") for r in absent]
+        ledger = current.decode("utf-8", "replace")
+        landed, owners, chit = [], [], []
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        for body in skipped:
+            print(f"  SKIP present  {_show(body)}")
+        for body in todo:
+            row_problems, info = _land_row_problems(
+                body, gate, lineage, vocab, now, literal_assignments)
+            row = body.decode("utf-8", "replace") + "\n"
+            if info:
+                verdict, bad = _chit_verdict(info["text"], roots)
+                if bad:
+                    row_problems.append((EXIT_REFUSED, f"CHIT signature fails: {verdict}"))
+                chit.append(f"{info['ts']} {verdict}")
+                if info["owner"] not in owners:
+                    owners.append(info["owner"])
+                if info["kind"] == "NOTE":
+                    if gate.open_claims_in(ledger) != gate.open_claims_in(ledger + row):
+                        row_problems.append((EXIT_REFUSED, "this NOTE would change "
+                                             "the open lanes; a note never may"))
+                else:
+                    try:
+                        why = _land_order_problem(gate, ledger, row, info["ts"])
+                        if why:
+                            row_problems.append((EXIT_REFUSED, why))
+                        verdict_obj = gate.evaluate_claims(row, gate.open_claims_in(ledger))
+                        rc = _claim_verdict_refusal(verdict_obj, coordinated)
+                        if rc is not None:
+                            row_problems.append((rc, "the collision gate refused this "
+                                                 "row (its reason is printed above)"))
+                        if gate.baton_declared(row):
+                            events = gate.baton_events_in(ledger + row)
+                            if not events or events[-1].problem:
+                                row_problems.append((EXIT_REFUSED, "not a valid baton: "
+                                                     + (events[-1].problem if events
+                                                        else "no baton event")))
+                    except Exception as exc:  # noqa: BLE001 -- report, never guess
+                        row_problems.append((EXIT_UNMEASURED, "the collision gate raised "
+                                             f"{type(exc).__name__}: {exc}"))
+            tag = "REFUSE" if row_problems else "LAND"
+            print(f"  {tag:<13} {_show(body)}")
+            if info and not row_problems:
+                print(f"                chit: {chit[-1]}")
+            for _code, why in row_problems:
+                print(f"                - {why}")
+            problems += row_problems
+            ledger += row
+            landed.append(row.encode("utf-8"))
+
+        if problems:
+            rc = EXIT_REFUSED if any(c == EXIT_REFUSED for c, _ in problems) else EXIT_UNMEASURED
+            print(f"register-land: REFUSED - {len(problems)} problem(s); all or "
+                  "nothing, so nothing was written.", file=sys.stderr)
+            for _code, why in problems:
+                print(f"  - {why}", file=sys.stderr)
+            return rc
+        if not landed:
+            print("register-land: nothing to land - every candidate is already on "
+                  "the target or the ref. No companion NOTE is written for zero rows.")
+            return EXIT_OK
+
+        rows_bytes = b"".join(landed)
+        digest = hashlib.sha256(rows_bytes).hexdigest()
+        scope = (f"LANDED {len(landed)} row(s) for "
+                 + ", ".join(f"`{o}`" for o in owners)
+                 + f" from {label} sha256={digest} (the bytes of the row(s) "
+                 "directly above, each with its LF) - chit: " + "; ".join(chit)
+                 + ". Authorship is the rows' own; this note records who carried "
+                 "them, via make -C pmoves register-land.")
+        try:
+            assert_prose_clean(scope)
+            note = build_row("NOTE", lander, "", scope, now=now)
+        except ValueError as exc:
+            raise SyncRefused(f"the companion NOTE was refused ({exc})") from exc
+        if gate.open_claims_in(ledger) != gate.open_claims_in(ledger + note):
+            raise SyncRefused("the companion NOTE would change the open lanes")
+        print(f"  NOTE          {note.rstrip()[:160]}")
+        payload = rows_bytes + note.encode("utf-8")
+        if not apply:
+            print(f"register-land: DRY RUN - would append {len(landed)} row(s) + 1 "
+                  f"companion NOTE (sha256={digest}). Nothing written. Re-run with APPLY=1.")
+            return EXIT_OK
+        _append_bytes(register, payload)
+        after = register.read_bytes()
+        if after != current + payload:
+            raise SyncRefused("PARTIAL APPLY - the register is not its prior bytes "
+                              "plus the landed rows and NOTE; inspect its tail")
+    print(f"register-land: APPLIED - {len(landed)} row(s) for "
+          + ", ".join(owners) + f" + 1 companion NOTE by `{lander}`.")
+    _warn_if_invisible(register)
+    return EXIT_OK
+
+
 def _warn_if_invisible(register: Path) -> None:
     """A row appended on `main` (or a detached HEAD) is a row nobody else sees.
 
@@ -1677,13 +2154,17 @@ def _dispatch(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("kind",
                         choices=["claim", "release", "note", "docs", "amend",
-                                 "sync"],
+                                 "sync", "land", "pickup"],
                         help="CLAIM opens a lane, RELEASE closes it, "
                              "NOTE records a fact and transitions nothing, "
                              "docs inserts prose without touching rows, "
                              "amend adds co-owners to YOUR OWN open row, "
                              "sync drops uncommitted rows main already has "
-                             "(dry run unless --apply)")
+                             "(dry run unless --apply), "
+                             "land appends a PEER's rows byte-exact under your "
+                             "companion NOTE (dry run unless --apply), "
+                             "pickup files a baton RELEASE and your CLAIM "
+                             "under one lock")
     # sync mode. Environment doors for the make target, same as every field.
     parser.add_argument("--repo", default=os.environ.get("REGISTER_SYNC_REPO", ""),
                         help="sync: checkout whose register to sync "
@@ -1702,6 +2183,17 @@ def _dispatch(argv: list[str] | None = None) -> int:
     parser.add_argument("--reapply", default=os.environ.get("REGISTER_SYNC_REAPPLY", ""),
                         metavar="SIDECAR",
                         help="sync: append a --hold sidecar's rows to the tail")
+    # land mode. FROM and ROWS are PATHS, so they travel by environment like
+    # every other field (see the security note below).
+    parser.add_argument("--from", dest="from_",
+                        default=os.environ.get("REGISTER_LAND_FROM", ""),
+                        metavar="REGISTER_OR_CHECKOUT",
+                        help="land: the peer's register file, or a peer checkout "
+                             "(or set REGISTER_LAND_FROM)")
+    parser.add_argument("--rows", default=os.environ.get("REGISTER_LAND_ROWS", ""),
+                        metavar="FILE",
+                        help="land: only these exact lines of the source "
+                             "(or set REGISTER_LAND_ROWS)")
     parser.add_argument("--anchor",
                         default=os.environ.get("REGISTER_ANCHOR", ""),
                         help="docs mode: unique line to insert BEFORE "
@@ -1805,6 +2297,25 @@ def _dispatch(argv: list[str] | None = None) -> int:
             print(f"register-sync: NOT MEASURED - {exc}.", file=sys.stderr)
             return EXIT_UNMEASURED
 
+    if args.kind == "land":
+        repo = Path(args.repo).resolve() if args.repo else REPO_ROOT
+        if not args.owner or not args.from_:
+            print("register-land: needs --owner (the LANDER, who signs the "
+                  "companion NOTE) and --from (a peer register file or checkout). "
+                  "Nothing was read.", file=sys.stderr)
+            return EXIT_UNMEASURED
+        try:
+            return land_rows(repo, args.from_, args.owner, args.ref, args.apply,
+                             rows_file=args.rows or None,
+                             coordinated=args.i_have_coordinated,
+                             literal_assignments=args.literal_assignments)
+        except SyncLaneHeld as exc:
+            print(f"register-land: refusing - {exc}.", file=sys.stderr)
+            return EXIT_REFUSED
+        except SyncRefused as exc:
+            print(f"register-land: NOT MEASURED - {exc}.", file=sys.stderr)
+            return EXIT_UNMEASURED
+
     if args.kind == "docs":
         if not args.anchor or not args.text_file:
             print("register-append: docs mode needs --anchor and --text-file",
@@ -1853,7 +2364,7 @@ def _dispatch(argv: list[str] | None = None) -> int:
         print("register-append: --scope is required. A row that records no "
               "scope records nothing.", file=sys.stderr)
         return EXIT_UNMEASURED
-    if args.kind == "claim" and not args.branch:
+    if args.kind in ("claim", "pickup") and not args.branch:
         print("register-append: a CLAIM must name --branch. Without a lane the "
               "collision gate has nothing to compare, and the claim is "
               "unenforceable -- 78 rows in this register are already in that "
@@ -1924,6 +2435,24 @@ def _dispatch(argv: list[str] | None = None) -> int:
         print(f"register-append: refusing - {exc}", file=sys.stderr)
         return EXIT_REFUSED
 
+    if args.kind == "pickup":
+        if not args.baton_from.strip():
+            print("register-append: pickup needs --baton-from (BATON_FROM=): the "
+                  "peer whose lane you are picking up. To open a free lane, "
+                  "use register-claim.", file=sys.stderr)
+            return EXIT_UNMEASURED
+        if args.all_lanes:
+            print("register-append: refusing - a baton is never bare; pickup "
+                  "takes ONE named lane. Nothing was written.", file=sys.stderr)
+            return EXIT_UNMEASURED
+        try:
+            gate = _load_gate()
+        except Exception as exc:  # noqa: BLE001 -- report, never guess
+            print("register-append: NOT MEASURED - the collision gate could not be "
+                  f"loaded ({exc}). Nothing was written.", file=sys.stderr)
+            return EXIT_UNMEASURED
+        return pickup_lane(args, gate)
+
     try:
         row = build_row(
             kind=args.kind.upper(),
@@ -1986,66 +2515,9 @@ def _dispatch(argv: list[str] | None = None) -> int:
                   "refusal -- exit 3, never 1.", file=sys.stderr)
             return EXIT_UNMEASURED
 
-        if verdict.collisions:
-            print("register-append: refusing to add a CLAIM for a lane another "
-                  "owner holds.", file=sys.stderr)
-            for lane, other, lineno in verdict.collisions:
-                print(f"  - lane `{lane}` is already claimed by `{other}` "
-                      f"(open CLAIM at line {lineno})", file=sys.stderr)
-            print("Either coordinate a handoff, wait for their RELEASE, or pick a "
-                  "different branch (see Village Rule in AGNOTE4482PHI.t1.md).",
-                  file=sys.stderr)
-            return EXIT_REFUSED
-
-        # A CONSENTED SHARE IS ALLOWED AND ANNOUNCED. An allow that prints nothing
-        # cannot be told apart from a gate that did not run.
-        for lane, other, lineno in verdict.shared:
-            print(f"register-append: SHARED LANE - `{lane}` is held by `{other}` "
-                  f"(open CLAIM at line {lineno}), whose own row declares this "
-                  "claimant as a co-owner. Allowing: the incumbent declared it.",
-                  file=sys.stderr)
-
-        # UNILATERAL. The hook emits `permissionDecision: "ask"` here and a human
-        # answers. This tool has nobody to ask, so it refuses and names the flag
-        # that answers the question -- rather than being the one path on which the
-        # question is never put.
-        if verdict.one_sided and not args.i_have_coordinated:
-            print("register-append: refusing - this row does not collide only "
-                  "because of something IT declares. Nobody on the other side has "
-                  "said so:", file=sys.stderr)
-            for owner, lane, other, lineno, witnesses in verdict.one_sided:
-                print(f"  - `{owner}` claims lane `{lane}`, held by `{other}` "
-                      f"(open CLAIM at line {lineno}); `{other}`'s open row does "
-                      f"not declare `{owner}` back, so the sharing is UNILATERAL "
-                      f"(shared participants: {', '.join(witnesses)}).",
-                      file=sys.stderr)
-            print("If you have coordinated -- or the incumbent is offline and you "
-                  "are picking the lane up -- re-run with --i-have-coordinated. "
-                  "The incumbent's own reciprocation is "
-                  "`make -C pmoves register-amend`.", file=sys.stderr)
-            return EXIT_REFUSED
-
-        if verdict.unreadable_co_owners:
-            print("register-append: NOT MEASURED - this row declares `co-owners:` "
-                  "and names none the parser can read, so the shared-lane check ran "
-                  "WITHOUT them. Write each ID in backticks.", file=sys.stderr)
-            return EXIT_UNMEASURED
-
-        if verdict.unkeyed:
-            for owner in verdict.unkeyed:
-                print(f"register-append: NOT MEASURED - CLAIM by `{owner}` names no "
-                      "branch the gate can read, so no lane was compared.",
-                      file=sys.stderr)
-            return EXIT_UNMEASURED
-
-        # The hook ASKS here; this tool has nobody to ask, and the fallback
-        # (the identity's home key) is the key under which one machine's
-        # RELEASE closed another machine's lanes. Could-not-measure, not a pass.
-        if getattr(verdict, "node_unmeasured", None):
-            for owner, why in verdict.node_unmeasured:
-                print(f"register-append: NOT MEASURED - `{owner}`: {why}. The row "
-                      "was NOT written.", file=sys.stderr)
-            return EXIT_UNMEASURED
+        rc = _claim_verdict_refusal(verdict, args.i_have_coordinated)
+        if rc is not None:
+            return rc
 
         if args.kind == "release":
             rc = _check_release_reading(row, existing, args, gate)
@@ -2066,6 +2538,140 @@ def _dispatch(argv: list[str] | None = None) -> int:
         print(f"register-append: appended to {where}", file=sys.stderr)
         _warn_if_invisible(REGISTER)
         return EXIT_OK
+
+
+def pickup_lane(args, gate, register: Path | None = None) -> int:
+    """Pick up a peer's lane: the baton RELEASE and YOUR CLAIM, one transaction.
+
+    The refusal on `--baton-from` with a CLAIM has always prescribed this pair
+    ("file the baton RELEASE first and then your own CLAIM"), and as two
+    commands it is two transactions: between them the lane is FREE, so a third
+    filer can claim it, and if the second command is refused or the session
+    dies the lane is closed and held by nobody -- work released, not handed
+    over. Here both rows are rendered at one clock reading, checked in order
+    (the RELEASE through the same reading `register-release BATON_FROM=` uses,
+    the CLAIM against the lanes as they stand AFTER that release), and written
+    in ONE O_APPEND under `register_lock`, or not at all.
+    """
+    target = REGISTER if register is None else register
+    now = datetime.now(timezone.utc)
+    scope = args.scope.strip()
+    try:
+        release = build_row(kind="RELEASE", owner=args.owner, branch=args.branch,
+                            scope=scope, now=now, baton_from=args.baton_from)
+        claim = build_row(kind="CLAIM", owner=args.owner, branch=args.branch,
+                          scope=scope, ttl=args.ttl or "72h",
+                          co_owners=args.co_owner, now=now)
+    except ValueError as exc:
+        print(f"register-append: refusing - {exc}", file=sys.stderr)
+        return EXIT_UNMEASURED
+    if not target.is_file():
+        print(f"register-append: NOT MEASURED - no register at {target}",
+              file=sys.stderr)
+        return EXIT_UNMEASURED
+    with register_lock(target):
+        existing = target.read_text(encoding="utf-8", errors="replace")
+        ledger = existing if not existing or existing.endswith("\n") else existing + "\n"
+        try:
+            # BOTH rows to the verdict: it carries the node-half check for
+            # every name on a CLAIM or RELEASE (signer AND baton holder), and
+            # judges the CLAIM against the lanes left open after the RELEASE.
+            verdict = gate.evaluate_claims(release + claim,
+                                           gate.open_claims_in(ledger + release))
+        except Exception as exc:  # noqa: BLE001 -- report, never guess
+            print("register-append: NOT MEASURED - the collision gate raised "
+                  f"{type(exc).__name__}: {exc}. Nothing was written.",
+                  file=sys.stderr)
+            return EXIT_UNMEASURED
+        rc = _check_release_reading(release, existing, args, gate)
+        if rc is not None:
+            return rc
+        rc = _claim_verdict_refusal(verdict, args.i_have_coordinated)
+        if rc is not None:
+            return rc
+        if args.dry_run:
+            sys.stdout.write(release + claim)
+            print("register-append: dry run - both rows checked, not written.",
+                  file=sys.stderr)
+            return EXIT_OK
+        append_row(release + claim, target)    # ONE write: both rows or neither
+        sys.stdout.write(release + claim)
+        print(f"register-append: picked up `{args.branch}` from "
+              f"`{args.baton_from}` - baton RELEASE + CLAIM appended under one "
+              "lock.", file=sys.stderr)
+    _warn_if_invisible(target)
+    return EXIT_OK
+
+
+def _claim_verdict_refusal(verdict, coordinated: bool):
+    """Report the gate's verdict on a proposed CLAIM; an exit code to stop with, or None.
+
+    ONE COPY, for every road that appends a CLAIM: `claim`, `pickup` and
+    `land`. The messages are the ones `claim` always printed; extracting them
+    is what keeps a second road from growing a second, drifting reading of the
+    same verdict object.
+    """
+    if verdict.collisions:
+        print("register-append: refusing to add a CLAIM for a lane another "
+              "owner holds.", file=sys.stderr)
+        for lane, other, lineno in verdict.collisions:
+            print(f"  - lane `{lane}` is already claimed by `{other}` "
+                  f"(open CLAIM at line {lineno})", file=sys.stderr)
+        print("Either coordinate a handoff, wait for their RELEASE, or pick a "
+              "different branch (see Village Rule in AGNOTE4482PHI.t1.md).",
+              file=sys.stderr)
+        return EXIT_REFUSED
+
+    # A CONSENTED SHARE IS ALLOWED AND ANNOUNCED. An allow that prints nothing
+    # cannot be told apart from a gate that did not run.
+    for lane, other, lineno in verdict.shared:
+        print(f"register-append: SHARED LANE - `{lane}` is held by `{other}` "
+              f"(open CLAIM at line {lineno}), whose own row declares this "
+              "claimant as a co-owner. Allowing: the incumbent declared it.",
+              file=sys.stderr)
+
+    # UNILATERAL. The hook emits `permissionDecision: "ask"` here and a human
+    # answers. This tool has nobody to ask, so it refuses and names the flag
+    # that answers the question -- rather than being the one path on which the
+    # question is never put.
+    if verdict.one_sided and not coordinated:
+        print("register-append: refusing - this row does not collide only "
+              "because of something IT declares. Nobody on the other side has "
+              "said so:", file=sys.stderr)
+        for owner, lane, other, lineno, witnesses in verdict.one_sided:
+            print(f"  - `{owner}` claims lane `{lane}`, held by `{other}` "
+                  f"(open CLAIM at line {lineno}); `{other}`'s open row does "
+                  f"not declare `{owner}` back, so the sharing is UNILATERAL "
+                  f"(shared participants: {', '.join(witnesses)}).",
+                  file=sys.stderr)
+        print("If you have coordinated -- or the incumbent is offline and you "
+              "are picking the lane up -- re-run with --i-have-coordinated. "
+              "The incumbent's own reciprocation is "
+              "`make -C pmoves register-amend`.", file=sys.stderr)
+        return EXIT_REFUSED
+
+    if verdict.unreadable_co_owners:
+        print("register-append: NOT MEASURED - this row declares `co-owners:` "
+              "and names none the parser can read, so the shared-lane check ran "
+              "WITHOUT them. Write each ID in backticks.", file=sys.stderr)
+        return EXIT_UNMEASURED
+
+    if verdict.unkeyed:
+        for owner in verdict.unkeyed:
+            print(f"register-append: NOT MEASURED - CLAIM by `{owner}` names no "
+                  "branch the gate can read, so no lane was compared.",
+                  file=sys.stderr)
+        return EXIT_UNMEASURED
+
+    # The hook ASKS here; this tool has nobody to ask, and the fallback
+    # (the identity's home key) is the key under which one machine's
+    # RELEASE closed another machine's lanes. Could-not-measure, not a pass.
+    if getattr(verdict, "node_unmeasured", None):
+        for owner, why in verdict.node_unmeasured:
+            print(f"register-append: NOT MEASURED - `{owner}`: {why}. The row "
+                  "was NOT written.", file=sys.stderr)
+        return EXIT_UNMEASURED
+    return None
 
 
 def _check_release_reading(row: str, existing: str, args, gate):
