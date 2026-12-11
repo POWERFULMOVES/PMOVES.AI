@@ -2123,8 +2123,13 @@ def _union_ledger(ref_blob: bytes, target: bytes) -> str:
 
 def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
               rows_file=None, coordinated: bool = False,
-              literal_assignments: bool = False, now: datetime | None = None) -> int:
+              literal_assignments: bool = False, now: datetime | None = None,
+              expect_sha: str | None = None, allow_unverified: bool = False) -> int:
     """Land a peer's rows byte-exact under the lander's companion NOTE.
+
+    APPLY lands only what a dry run SHOWED: `expect_sha` must equal the sha256
+    of the planned rows the dry run printed (review of #3574, P2). Anything
+    that moved in between -- the source, the target, the ref -- changes it.
 
     `now` is the clock reading for the age window and the NOTE's timestamp;
     None reads the clock. A parameter so the tests can pin the fixture rows'
@@ -2162,7 +2167,13 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
     roots = [r for r in (_git_toplevel(src_reg.parent), repo) if r is not None]
     first = src_reg.read_bytes()
 
-    with register_lock(register):
+    # BOTH REGISTERS' LOCKS (review P2): the target's for the transaction, the
+    # SOURCE's so a peer filing into its own register cannot change it while
+    # it is read. Taken in one fixed order (by real path) so two landers
+    # landing toward each other time out instead of deadlocking.
+    with contextlib.ExitStack() as locks:
+        for path in sorted({os.path.realpath(register), os.path.realpath(src_reg)}):
+            locks.enter_context(register_lock(Path(path)))
         # RE-READ EVERYTHING UNDER THE LOCK. The source is a peer's live file:
         # what is decided must be what is in it at the moment of the write.
         second = src_reg.read_bytes()
@@ -2281,8 +2292,17 @@ def land_rows(repo: Path, source, lander: str, ref: str, apply: bool,
         payload = rows_bytes + note.encode("utf-8")
         if not apply:
             print(f"register-land: DRY RUN - would append {len(landed)} row(s) + 1 "
-                  f"companion NOTE (sha256={digest}). Nothing written. Re-run with APPLY=1.")
+                  f"companion NOTE (sha256={digest}). Nothing written. Re-run with "
+                  f"APPLY=1 EXPECT_SHA={digest}")
             return EXIT_OK
+        if not expect_sha:
+            raise SyncRefused("APPLY needs EXPECT_SHA=<the sha256 the dry run "
+                              f"printed>; this plan is sha256={digest}. Nothing "
+                              "was written")
+        if expect_sha.strip().lower() != digest:
+            raise SyncRefused(f"EXPECT_SHA={expect_sha.strip()[:64]} is not this "
+                              f"plan's sha256={digest}: what would land is not what "
+                              "the dry run showed. Nothing was written. Dry-run again")
         _append_bytes(register, payload)
         after = register.read_bytes()
         if after != current + payload:
@@ -2352,9 +2372,9 @@ class ArgsRefused(ValueError):
 # guessed at: `;`, a positional, an unknown flag.
 _ENV_ARG_FLAGS = frozenset({"--dry-run", "--i-have-coordinated",
                             "--literal-assignments", "--all-lanes", "--apply",
-                            "--hold"})
+                            "--hold", "--allow-unverified"})
 _ENV_ARG_VALUES = frozenset({"--scope-file", "--repo", "--ref", "--rows",
-                             "--reapply"})
+                             "--reapply", "--expect-sha"})
 
 
 def args_from_env(name: str = "REGISTER_ARGS", flags=_ENV_ARG_FLAGS,
@@ -2437,6 +2457,15 @@ def _dispatch(argv: list[str] | None = None) -> int:
                         metavar="FILE",
                         help="land: only these exact lines of the source "
                              "(or set REGISTER_LAND_ROWS)")
+    parser.add_argument("--expect-sha",
+                        default=os.environ.get("REGISTER_LAND_EXPECT_SHA", ""),
+                        help="land: with --apply, the sha256 the dry run printed; "
+                             "refused on a mismatch (or set REGISTER_LAND_EXPECT_SHA)")
+    parser.add_argument("--allow-unverified", action="store_true",
+                        default=os.environ.get("REGISTER_LAND_ALLOW_UNVERIFIED", "")
+                        in ("1", "true", "yes"),
+                        help="land: land a row whose CHIT signature could not be "
+                             "measured here; recorded in the companion NOTE")
     parser.add_argument("--anchor",
                         default=os.environ.get("REGISTER_ANCHOR", ""),
                         help="docs mode: unique line to insert BEFORE "
@@ -2558,7 +2587,9 @@ def _dispatch(argv: list[str] | None = None) -> int:
             return land_rows(repo, args.from_, args.owner, args.ref, args.apply,
                              rows_file=args.rows or None,
                              coordinated=args.i_have_coordinated,
-                             literal_assignments=args.literal_assignments)
+                             literal_assignments=args.literal_assignments,
+                             expect_sha=args.expect_sha or None,
+                             allow_unverified=args.allow_unverified)
         except SyncLaneHeld as exc:
             print(f"register-land: refusing - {exc}.", file=sys.stderr)
             return EXIT_REFUSED

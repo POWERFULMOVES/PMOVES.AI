@@ -600,14 +600,16 @@ register-sync: ## Drop uncommitted register rows main already has, keep the rest
 # register lock. DRY RUN unless APPLY=1 (honoured only from the command line,
 # as on register-sync). Pass FROM as an ABSOLUTE path: make runs in pmoves/.
 #   make -C pmoves register-land OWNER='B850-CLAUDE (Knuckles)' FROM=/abs/peer-checkout
-#   make -C pmoves register-land OWNER='B850-CLAUDE (Knuckles)' FROM=/abs/peer-checkout ROWS=/abs/rows.txt APPLY=1
+#   make -C pmoves register-land OWNER='B850-CLAUDE (Knuckles)' FROM=/abs/peer-checkout ROWS=/abs/rows.txt APPLY=1 EXPECT_SHA=<sha the dry run printed>
 register-land: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
 register-land: export REGISTER_LAND_FROM = $(FROM)
 register-land: export REGISTER_LAND_ROWS = $(ROWS)
 register-land: export REGISTER_SYNC_APPLY = $(if $(filter command line,$(origin APPLY)),$(APPLY),)
 register-land: export REGISTER_SYNC_REPO =
 register-land: export REGISTER_SYNC_REF = $(REF)
-register-land: ## Land a PEER's rows byte-exact + your companion NOTE (OWNER=<lander> FROM=<peer register|checkout> [ROWS=file] [APPLY=1] [REF=origin/main]) -- 0 done / 1 refused / 3 could not measure
+register-land: export REGISTER_LAND_EXPECT_SHA = $(EXPECT_SHA)
+register-land: export REGISTER_LAND_ALLOW_UNVERIFIED = $(if $(filter command line,$(origin ALLOW_UNVERIFIED)),$(ALLOW_UNVERIFIED),)
+register-land: ## Land a PEER's rows byte-exact + your companion NOTE (OWNER=<lander> FROM=<peer register|checkout> [ROWS=file] [APPLY=1 EXPECT_SHA=<dry-run sha>] [ALLOW_UNVERIFIED=1] [REF=origin/main]) -- 0 done / 1 refused / 3 could not measure
 	@if [ -z "$$REGISTER_OWNER" ] || [ -z "$$REGISTER_LAND_FROM" ]; then \
 		echo "usage: make register-land OWNER='B850-CLAUDE (Knuckles)' FROM=/abs/peer-checkout-or-register [ROWS=/abs/rows.txt] [APPLY=1]"; \
 		echo "  OWNER is the LANDER: the rows keep their own authors; the companion NOTE says who carried them."; \

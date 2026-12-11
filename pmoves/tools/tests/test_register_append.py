@@ -1279,6 +1279,10 @@ def _land(env, apply=True, rows=None, **kw) -> int:
         rows_file = env.tmp / "rows.txt"
         rows_file.write_bytes(b"".join(r + b"\n" for r in rows))
     kw.setdefault("now", LAND_NOW)
+    if apply and "expect_sha" not in kw:
+        # What the dry run would print: the sha256 of the planned rows, read
+        # through the tool's own plan. Tests of EXPECT_SHA itself pass it.
+        kw["expect_sha"] = _planned_sha(env, rows)
     try:
         return env.mod.land_rows(env.repo, env.src, kw.pop("lander", LANDER),
                                  "upstream", apply, rows_file=rows_file, **kw)
@@ -1286,6 +1290,14 @@ def _land(env, apply=True, rows=None, **kw) -> int:
         return env.mod.EXIT_REFUSED
     except env.mod.SyncRefused:
         return env.mod.EXIT_UNMEASURED
+
+
+def _planned_sha(env, rows=None) -> str:
+    ref_blob = subprocess.run(["git", "-C", str(env.repo), "show", f"upstream:{REG_REL}"],
+                              capture_output=True, check=True).stdout
+    src = env.src.read_bytes() if env.src.is_file() else b""
+    todo = env.mod._land_plan(src, env.reg.read_bytes(), ref_blob, rows)[0]
+    return hashlib.sha256(b"".join(r + b"\n" for r in todo)).hexdigest()
 
 
 def _row(env, kind, owner=PEER, branch="", scope="a fact.", at=None, baton_from=""):
@@ -1357,7 +1369,10 @@ def test_land_through_the_cli_maps_exits(land_env, capsys):
             "--from", str(env.src)]
     assert env.mod.main(argv) == 0
     assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
-    assert env.mod.main(argv + ["--apply"]) == 0
+    assert env.mod.main(argv + ["--apply"]) == env.mod.EXIT_UNMEASURED  # no EXPECT_SHA
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+    sha = hashlib.sha256(row + b"\n").hexdigest()
+    assert env.mod.main(argv + ["--apply", "--expect-sha", sha]) == 0
     assert row + b"\n" in env.reg.read_bytes()
     assert env.mod.main(["land", "--repo", str(env.repo), "--owner", LANDER,
                          "--from", str(env.tmp / "nope")]) == env.mod.EXIT_UNMEASURED
@@ -1755,3 +1770,40 @@ def test_a_rows_file_outside_the_scratch_and_worktree_areas_is_refused(
     with pytest.raises(env.mod.SyncRefused, match="outside"):
         env.mod.land_rows(env.repo, env.src, LANDER, "upstream", False,
                           rows_file=rows, now=LAND_NOW)
+
+
+
+# P2 (review of #3574): APPLY lands exactly what the dry run showed, or nothing.
+def test_apply_without_the_dry_run_sha_writes_nothing(land_env, capsys):
+    env = land_env
+    _peer(env, _fixture_rows()[0])
+    with pytest.raises(env.mod.SyncRefused, match="APPLY needs EXPECT_SHA"):
+        env.mod.land_rows(env.repo, env.src, LANDER, "upstream", True, now=LAND_NOW)
+    with pytest.raises(env.mod.SyncRefused, match="is not this plan's sha256"):
+        env.mod.land_rows(env.repo, env.src, LANDER, "upstream", True, now=LAND_NOW,
+                          expect_sha="0" * 64)
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_apply_with_the_dry_run_sha_lands(land_env, capsys):
+    env = land_env
+    r1 = _fixture_rows()[0]
+    _peer(env, r1)
+    assert _land(env, apply=False) == 0
+    printed = re.search(r"sha256=([0-9a-f]{64})", capsys.readouterr().out).group(1)
+    assert printed == hashlib.sha256(r1 + b"\n").hexdigest()
+    assert _land(env, expect_sha=printed) == 0
+    assert r1 + b"\n" in env.reg.read_bytes()
+
+
+def test_land_holds_the_source_registers_lock(land_env, monkeypatch):
+    """A peer filing into its own register while we read it must be excluded:
+    the source is read under ITS lock, so a held source lock blocks the land."""
+    env = land_env
+    _peer(env, _fixture_rows()[0])
+    monkeypatch.setattr(env.mod, "LOCK_TIMEOUT_SECONDS", 0.2)
+    holder = _load()
+    with holder.register_lock(env.src):
+        with pytest.raises(env.mod.LockUnavailable):
+            _land(env)
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
