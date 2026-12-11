@@ -1738,17 +1738,18 @@ _HMAC_VALUE_RE = re.compile(_HMAC_LABEL + r"([A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=
 # cannot read is not the absence of one.
 _SIG_SHAPED_RE = re.compile(_HMAC_LABEL + r"([A-Za-z0-9+/_-]{16,}={0,2})", re.IGNORECASE)
 _MAC_TOKEN_RE = re.compile(r"[A-Za-z0-9+/]{43}=")
-# ANY MAC-shaped token in the row's HEADER (before `scope:`) is a candidate,
-# labelled or not (round 4, P3): the header is fields, not prose, and a MAC
-# there is no less a claim of signature for lacking a label.
+# ANY MAC-shaped token ANYWHERE in the row is a candidate, labelled or not
+# (round 4 header-only; round 5 the WHOLE row). A label is a courtesy, not the
+# claim: `trail signed \`X\``, `sigs: X` or a label split by a zero-width
+# character still present a MAC, and a tampered one must not read as
+# "unsigned". Measured cost: 0 unlabelled MAC-shaped tokens in the live
+# register (pinned by test_register_append over the register itself).
 _BARE_MAC_RE = re.compile(r"(?<![A-Za-z0-9+/=])([A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=])")
 
 
 def _mac_candidates(text: str) -> set:
-    """Every MAC value the row presents: labelled anywhere, or bare in its header."""
-    idx = text.find("scope:")
-    header = text if idx == -1 else text[:idx]
-    return set(_HMAC_VALUE_RE.findall(text)) | set(_BARE_MAC_RE.findall(header))
+    """Every MAC value the row presents, labelled or bare, anywhere in it."""
+    return set(_HMAC_VALUE_RE.findall(text)) | set(_BARE_MAC_RE.findall(text))
 _CITED_JSON_RE = re.compile(r"(?<![A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.json)\b")
 SIGNED_TRAIL_GLOB = "pmoves/docs/logs/graphiti_signed*.json"
 # Names this road never opens, whoever cites them: env files, keys, SSH

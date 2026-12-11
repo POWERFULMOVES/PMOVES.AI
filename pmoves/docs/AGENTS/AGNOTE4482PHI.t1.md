@@ -646,6 +646,41 @@ review block above:
   `BRANCH='$(shell ...)'` runs at make time.
 - **`ARGS=--repo=...` on a land must name the checkout `-C` ran in.**
 
+**A register make line stands alone** (review of #3574, round 5). Earlier
+rounds kept a denylist of the shell grammar allowed around a register line
+(`cd`, `export`, brace groups, `make()`, ...). That list lost every round, so it
+is gone. A command that contains a `make -C pmoves register-*` line must now be
+ONLY that line:
+
+- The only allowed wrapper is `timeout <N>` in front of `make`.
+- Outside a quoted value there may be no `;`, `&&`, `||`, `|`, `&`, `(`, `)`,
+  `{`, `}`, `<`, `>`, backtick, `$`, glob character or newline. That rules out a
+  second segment, grouping, redirection, substitution and ANSI-C quoting.
+- No assignment prefix and no heredoc.
+- Quoted values still parse as before, so `SCOPE='a; b (c) {x}'` passes.
+
+This holds whether or not the command names the register file. Shapes that
+used to be one command are now two:
+
+    git fetch origin
+    make -C pmoves register-sync
+
+not `git fetch origin && make -C pmoves register-sync`. The same goes for
+`git status && make ...` and `cat x | head; make ...`.
+
+The collision hook judges command text only. A hostile environment set outside
+the command is out of scope, and no Makefile line can stop it. That covers a
+shell profile, and MAKEFILES, MAKEFLAGS `--eval` or PATH exported when the
+session launched.
+
+**Signed rows bind only to the signer's declared identity.** The payload's
+`agent_id` must resolve, exactly as declared in the identity vocabulary, to the
+row owner's identity. A different declared identity is refused. An undeclared
+signer is could-not-measure (exit 3), and lands only with `ALLOW_UNVERIFIED=1`,
+which the NOTE records. The tool never folds another agent's identity; each
+agent fixes its own declaration. A MAC-shaped token anywhere in a row is a MAC
+candidate, labelled or not.
+
 **Picking up a peer's lane: `register-pickup`** (added 2026-12-10).
 
     make -C pmoves register-pickup OWNER='<you>' BRANCH=fix/x BATON_FROM='<holder>' SCOPE='why you are carrying it'

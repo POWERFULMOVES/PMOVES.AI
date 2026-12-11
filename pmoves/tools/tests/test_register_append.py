@@ -2358,3 +2358,67 @@ def test_the_binding_path_never_consults_the_agent_registry(land_env):
         assert ".replace('_', '-')" not in code and ".upper()" not in code, fn.__name__
     lineage = mod._load_gate()._load_lineage()
     assert lineage.canonical_identity("crush_glm52", lineage.load_vocabulary()) is None
+
+
+# --- round 5 of the #3574 review, P3 ------------------------------------------
+#
+# The bare MAC-candidate rule covers the WHOLE row. Each dodge below hid a
+# tampered MAC from the label set and read as "unsigned" (landed, rc 0) at
+# c06788e46 (reviewer probe test_r4::test_dodge).
+@pytest.mark.parametrize("shape", [
+    "trail signed `{mac}`", "sigs: {mac}", "h​mac: {mac}", "MAC/SHA256 {mac}",
+], ids=["unlabelled-in-scope", "sigs", "zero-width-label", "slash-label"])
+def test_a_mac_anywhere_in_the_row_is_a_candidate(land_env, monkeypatch, capsys, shape):
+    env = land_env
+    value = _signed_payload(env, monkeypatch, tamper=True)
+    _peer(env, _signed_row(env, value, scope=f"signed: {shape}."))
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert "CHIT signature fails" in capsys.readouterr().out
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+@pytest.mark.parametrize("mangle", [
+    lambda v: "-" + v[1:-1] + "_",                       # base64url alphabet, no padding
+    lambda v: v[:-1],                                    # one char short
+], ids=["base64url", "truncated"])
+def test_a_mangled_labelled_mac_is_refused_not_unsigned(land_env, monkeypatch, capsys, mangle):
+    env = land_env
+    value = _signed_payload(env, monkeypatch, tamper=True)
+    mangled = mangle(value)
+    if mangled == value:
+        pytest.skip("this MAC has no character the mangle changes")
+    _peer(env, _signed_row(env, value, scope="signed: hmac: " + mangled + "."))
+    assert _land(env) == env.mod.EXIT_REFUSED
+    assert env.reg.read_bytes() == LAND_BASE.encode("utf-8")
+
+
+def test_the_live_register_has_no_unlabelled_mac_shaped_token(land_env):
+    """The whole-row rule's false-positive cost, measured over the register
+    itself through the tool's own regexes: every MAC-shaped token in every
+    ledger row is also a LABELLED one. Zero today; a row that breaks this is
+    either a new label to add or a misread to fix."""
+    mod = land_env.mod
+    rows = [l for l in (Path(mod.REPO_ROOT) / REG_REL).read_text(encoding="utf-8").split("\n")
+            if l.startswith("- `")]
+    assert len(rows) > 500, f"read {len(rows)} rows; the corpus is not the register"
+    unlabelled = [l[:90] for l in rows
+                  if set(mod._BARE_MAC_RE.findall(l)) - set(mod._HMAC_VALUE_RE.findall(l))]
+    assert unlabelled == [], unlabelled[:5]
+
+
+# ARGS='--repo=...' is refused for land AND sync THROUGH make, not only when
+# the tool is called directly: the make target hands ARGS over as REGISTER_ARGS
+# and the tool must still see it as a foreign checkout.
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+@pytest.mark.parametrize("target, extra", [
+    ("register-land", ["OWNER=B850-CLAUDE (Knuckles)", "FROM=/nonexistent/peer"]),
+    ("register-sync", []),
+], ids=["land", "sync"])
+def test_args_repo_is_refused_through_make(tmp_path, stub_docker_env, target, extra):
+    other = tmp_path / "other-checkout"
+    other.mkdir()
+    r = subprocess.run(
+        ["make", "-C", str(MAKEFILE.parent), target, *extra, f"ARGS=--repo={other}"],
+        capture_output=True, text=True, timeout=180, env=stub_docker_env)
+    assert r.returncode != 0, f"{target} accepted a foreign --repo:\n{r.stdout}\n{r.stderr}"
+    assert "ARGS carries --repo naming a checkout other than" in r.stderr, r.stderr
