@@ -97,7 +97,11 @@ single service with `--no-deps`; `up-agents` would also touch agent-zero, archon
 Claude Code sessions get it through the `notebook-mcp` entry in `.claude/mcp.json`
 (source of truth: `pmoves/config/mcp_inventory.json`). The wrapper does no inbound
 auth of its own: it forwards a caller's bearer if one is sent, and otherwise uses its own
-`OPEN_NOTEBOOK_API_TOKEN`. Keep it on loopback.
+`OPEN_NOTEBOOK_API_TOKEN`. Keep notebook-mcp on loopback. Only notebook-mcp is
+loopback-bound: Open Notebook itself (`pmoves-open-notebook`) publishes `0.0.0.0:5055` and
+`0.0.0.0:8503` through `OPEN_NOTEBOOK_API_PORT` / `OPEN_NOTEBOOK_UI_PORT`. Those binds are
+pre-existing and tracked separately; the `127.0.0.1:5055` in the proof above is just the
+address the host-side probe uses.
 
 If `save_note` / `search_notes` return `HTTP 401 {"detail":"Invalid password"}`, the token
 pair has drifted. The fork's `api/auth.py` validates the bearer against
