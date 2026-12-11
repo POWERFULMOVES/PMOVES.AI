@@ -185,6 +185,33 @@ def test_register_sync_is_a_sanctioned_make_target():
     assert verdict == ALLOW, why[:400]
 
 
+# --- register-land / register-pickup: the same deliberate widening -------------
+#
+# feat/register-peer-land-2026-12-10. `land` takes FROM=<a peer's register
+# path>, so its natural invocation NAMES the register and is judged by the
+# segment rules. FAILING-BEFORE, measured against origin/main's hook in a
+# throwaway worktree: both register-naming forms below were BLOCK ("`make` is
+# only recognised here for the register-* targets").
+
+def test_register_land_and_pickup_are_sanctioned_make_targets():
+    for cmd in (f"make -C pmoves register-land OWNER=B850-CLAUDE FROM=/peer/checkout/{REG}",
+                f"make -C pmoves register-pickup OWNER=B850-CLAUDE BRANCH=fix/x "
+                f"BATON_FROM=CRUSH SCOPE=s ARGS={REG}"):
+        verdict, why = _verdict_in_repo(cmd)
+        assert verdict == ALLOW, f"{cmd!r}:\n{why[:400]}"
+
+
+@pytest.mark.parametrize("cmd", [
+    f"make -C /tmp/x register-land FROM=/peer/{REG}",
+    f"make -f /tmp/evil.mk -C pmoves register-land FROM=/peer/{REG}",
+    f"make register-pickup ARGS={REG}",
+    f"make -C pmoves register-landing FROM=/peer/{REG}",
+])
+def test_register_land_did_not_relax_anything_else(cmd):
+    verdict, why = _verdict_in_repo(cmd)
+    assert verdict == BLOCK, f"{cmd!r} was allowed:\n{why[:400]}"
+
+
 @pytest.mark.parametrize("cmd", [
     f"make -C /tmp/x register-sync ARGS={REG}",
     f"make -f /tmp/evil.mk -C pmoves register-sync ARGS={REG}",
