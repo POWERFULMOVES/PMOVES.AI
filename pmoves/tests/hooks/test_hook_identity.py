@@ -251,30 +251,43 @@ open(os.environ["PERSONA_ARGV_OUT"], "w").write(json.dumps(sys.argv[1:]))
 '''
 
 
-@pytest.mark.skipif(find_bash() is None, reason="bash required")
-@pytest.mark.parametrize("explicit,fake_rc,expect", [
-    (None, "0", "test-claude"),
-    ("explicit-agent", "0", "explicit-agent"),
-    (None, "1", None),
-])
-def test_persona_hook_uses_resolver_when_env_unset(fake, tmp_path, explicit, fake_rc, expect):
+def _persona_tree(tmp_path):
     root = _hook_tree(tmp_path, "persona-session-hook.sh")
     pkg = root / "pmoves" / "tools"
     (root / "pmoves" / "__init__.py").write_text("", encoding="utf-8")
     (pkg / "__init__.py").write_text("", encoding="utf-8")
     (pkg / "persona_consumption.py").write_text(PERSONA_STUB, encoding="utf-8")
+    return root
+
+
+@pytest.mark.skipif(find_bash() is None, reason="bash required")
+def test_persona_hook_is_opt_in_no_publish_without_explicit_agent_id(fake, tmp_path):
+    """Review P1: Stop fires every TURN. Persona publishing is telemetry, outside
+    the four overlay layers, so it stays OPT-IN: no PMOVES_AGENT_ID, no attempt --
+    even when the resolver WOULD resolve an identity (the fake does)."""
+    import time
+    root = _persona_tree(tmp_path)
     out = tmp_path / "persona.argv"
-    fake.update(PERSONA_ARGV_OUT=str(out), FAKE_RC=fake_rc, NATS_URL="nats://127.0.0.1:1")
-    if explicit:
-        fake["PMOVES_AGENT_ID"] = explicit
+    fake.update(PERSONA_ARGV_OUT=str(out), NATS_URL="nats://127.0.0.1:1")
+    t0 = time.monotonic()
+    proc = _run_hook(root, "persona-session-hook.sh", fake, '{"session_id":"s1"}')
+    elapsed = time.monotonic() - t0
+    assert proc.returncode == 0, proc.stderr
+    assert not out.exists(), "publish attempted without an explicit PMOVES_AGENT_ID"
+    assert "PMOVES_AGENT_ID unset" in proc.stderr
+    assert elapsed < 3.0, f"opt-out path took {elapsed:.1f}s"
+
+
+@pytest.mark.skipif(find_bash() is None, reason="bash required")
+def test_persona_hook_publishes_when_explicitly_opted_in(fake, tmp_path):
+    root = _persona_tree(tmp_path)
+    out = tmp_path / "persona.argv"
+    fake.update(PERSONA_ARGV_OUT=str(out), NATS_URL="nats://127.0.0.1:1",
+                PMOVES_AGENT_ID="explicit-agent")
     proc = _run_hook(root, "persona-session-hook.sh", fake, '{"session_id":"s1"}')
     assert proc.returncode == 0, proc.stderr
-    if expect is None:
-        assert not out.exists()
-        assert "identity unresolved" in proc.stderr
-    else:
-        argv = json.loads(out.read_text(encoding="utf-8"))
-        assert argv[argv.index("--agent") + 1] == expect
+    argv = json.loads(out.read_text(encoding="utf-8"))
+    assert argv[argv.index("--agent") + 1] == "explicit-agent"
 
 
 # ---------------------------------------------------------------- registration

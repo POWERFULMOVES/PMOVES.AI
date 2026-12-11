@@ -90,6 +90,8 @@ A subagent acts FOR the identity that spawned it, with a role tag; it does not g
 - **Q3: trust gate.** A project `headersHelper` runs only after the folder trust dialog. `claude -p`, SDK and ACP sessions in an untrusted folder connect with static headers only. Measured 2026-12-10: under ACP 0.79.0 in an untrusted workspace with an isolated HOME, project `SessionStart` hooks DO run. Whether a project `headersHelper` runs there is **COULD-NOT-MEASURE**: the helper is not built (held on the cipher-auth question in #3577).
 - **Q4: teammates.** Teammates are separate sessions with no per-teammate env; whether `SessionStart` input carries their role (`agent_type`) is **COULD-NOT-MEASURE** so far (no teammate run was made from this lane).
 
+- **Q5 (operator decision): persona telemetry.** `persona-session-hook.sh` is registered on `Stop`, which fires every TURN, and publishes to NATS. Telemetry is outside the four overlay layers, so it stays OPT-IN: it publishes only when `PMOVES_AGENT_ID` is explicitly set in the environment, as on `origin/main`, with no resolver fallback (review of #3577 P1: a fallback turned a hook that never ran into a per-turn publish that stalls about 15 s when NATS is down). Open: should persona publish once per SESSION, through `SessionEnd`, with a short NATS connect budget?
+
 No fifth layer is proposed. The hook registrations live in `.claude/settings.json` (the harness's own settings surface).
 
 ### Measured (2026-12-10, lane C step 2)
@@ -98,7 +100,7 @@ No fifth layer is proposed. The hook registrations live in `.claude/settings.jso
 |---|---|---|
 | Identity resolver machine form | `node_identity.py --format json [--role R]`; `pmoves/tests/test_node_identity_json.py` | built; json/shell parity on three nodes; role never changes the card |
 | SessionStart / SubagentStart identity | `.claude/hooks/identity/hook_identity.py`; dry run against a temp `CLAUDE_ENV_FILE`; `pmoves/tests/hooks/test_hook_identity.py` (fake resolver) | built; unresolved discloses and exports nothing |
-| Hooks that guessed identity | `post-tool-sign-trail.sh` (was `claude-opus`), `persona-session-hook.sh` (skipped without `PMOVES_AGENT_ID`) | now ask the helper; origin/main versions fail the new tests on behaviour |
+| Hooks that guessed identity | `post-tool-sign-trail.sh` (was `claude-opus`) | now asks the helper; origin/main version fails the new tests on behaviour. `persona-session-hook.sh` is deliberately unchanged (opt-in telemetry, Q5) |
 | Hostname re-derivers | `agent_terminal_theme._HOST_MAP` removed; whoami, botz_cli and the NATS inbox read the resolver | built; `session-env-check.sh` waits on #3576 |
 | Root roster road | `make -C pmoves mcp-root-roster` | built (Q1) |
 | ACP loads project settings (pinned 0.79.0) | `PMOVES-registry/.github/workflows/verify_agents.py --auth-check --agent claude-acp` (initialize: auth methods `claude-ai-login`, `console-login`), then `protocol_matrix.py --agent claude-acp` (`initialize` success, `session/new` success) with a marker `SessionStart` hook in the harness workspace's `.claude/settings.json` | **the marker was written**: project hooks fire under ACP 0.79.0. The harness pins `session/new` to its own sandbox workspace with an isolated HOME, so the repo's own hooks were not run from the repo cwd through it |
