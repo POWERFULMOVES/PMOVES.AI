@@ -364,6 +364,24 @@ def test_persona_hook_is_opt_in_no_publish_without_explicit_agent_id(fake, tmp_p
 
 
 @pytest.mark.skipif(find_bash() is None, reason="bash required")
+def test_persona_hook_stays_opt_in_with_the_real_resolver(fake, tmp_path):
+    """Review addendum 2: the REAL resolver resolves this node, and the hook
+    still makes no publish attempt without an explicit PMOVES_AGENT_ID."""
+    real = str(REPO_ROOT / "pmoves" / "tools" / "node_identity.py")
+    fake["PMOVES_HOOK_IDENTITY_RESOLVER"] = real
+    fake["PMOVES_NODE_ID"] = "pmoves-b850"
+    pre = subprocess.run([sys.executable, real, "--format", "json"], capture_output=True,
+                         text=True, env=fake, timeout=60)
+    assert json.loads(pre.stdout)["cipher_agent_id"], "precondition: the resolver must resolve here"
+    root = _persona_tree(tmp_path)
+    out = tmp_path / "persona.argv"
+    fake.update(PERSONA_ARGV_OUT=str(out), NATS_URL="nats://127.0.0.1:1")
+    proc = _run_hook(root, "persona-session-hook.sh", fake, '{"session_id":"s1"}')
+    assert proc.returncode == 0, proc.stderr
+    assert not out.exists(), "publish attempted on a resolved identity without opt-in"
+
+
+@pytest.mark.skipif(find_bash() is None, reason="bash required")
 def test_persona_hook_publishes_when_explicitly_opted_in(fake, tmp_path):
     root = _persona_tree(tmp_path)
     out = tmp_path / "persona.argv"

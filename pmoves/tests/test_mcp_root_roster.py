@@ -213,6 +213,38 @@ def test_connect_takes_a_fresh_backup_every_run_and_hand_entries_are_recoverable
     assert stat.S_IMODE(newest.stat().st_mode) == 0o600
 
 
+def test_a_tailnet_url_server_is_excluded_and_cannot_come_back(project, tmp_path):
+    """Review addendum 2: a server whose url holds ${TS_Z890} needs launcher env.
+    The launcher's normaliser drops it when TS_Z890 is unset; the root roster
+    must not render it, and must remove a copy an earlier run left behind."""
+    root, env = project
+    inventory = {
+        "version": 1,
+        "defaults": {},
+        "groups": {"g": {"servers": [
+            {"key": "fleet-only", "description": "x", "transport": "http",
+             "url": "http://${TS_Z890}:9999/mcp"},
+            {"key": "env-free", "description": "y", "transport": "http",
+             "url": "http://127.0.0.1:9998/mcp"},
+        ]}},
+    }
+    inv = tmp_path / "inventory.json"
+    inv.write_text(json.dumps(inventory), encoding="utf-8")
+    env["PMOVES_ROSTER_INVENTORY"] = str(inv)
+    env["TS_Z890"] = "tailnet-host-value-must-not-be-written"
+    stale = {"type": "http", "url": "http://${TS_Z890}:9999/mcp"}
+    (root / ".mcp.json").write_text(json.dumps({"mcpServers": {
+        "fleet-only": stale, "MCP_DOCKER": MCP_DOCKER}}), encoding="utf-8")
+    proc = _run(ROSTER, env)
+    servers = _servers(root)
+    text = (root / ".mcp.json").read_text(encoding="utf-8")
+    assert "fleet-only" not in servers
+    assert servers["env-free"]["url"] == "http://127.0.0.1:9998/mcp"
+    assert servers["MCP_DOCKER"] == MCP_DOCKER
+    assert "${" not in text and "tailnet-host-value" not in text
+    assert "fleet-only" in [l for l in proc.stderr.splitlines() if "needs launcher env" in l][0]
+
+
 def test_root_roster_is_gitignored():
     proc = subprocess.run(["git", "check-ignore", "-q", ".mcp.json"], cwd=str(REPO_ROOT))
     assert proc.returncode == 0, "root .mcp.json must stay gitignored (per node)"
