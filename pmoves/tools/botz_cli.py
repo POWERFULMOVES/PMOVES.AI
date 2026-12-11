@@ -132,21 +132,23 @@ def _resolve_agent_id() -> tuple[str, str]:
     if agent_id:
         return agent_id, "env"
 
-    # ONE resolver, imported: node_identity.py through agent_terminal_theme.
-    # This used to import a hostname map from there; the map is gone (lane C)
-    # because it was a second source of node identity beside the vocabulary.
+    hostname = socket.gethostname().lower()
+    # ONE map, imported -- not a second copy. This function used to carry a
+    # byte-identical duplicate, so fixing the theme resolver's map left
+    # `botz_cli whoami` still returning "unknown" on PMOVES-4090. Caught in
+    # review. Falls back to a minimal inline map only if the import fails, so a
+    # broken import degrades to less coverage rather than to a crash.
     try:
-        from agent_terminal_theme import _resolver_card
-    except ImportError:
-        try:
-            from pmoves.tools.agent_terminal_theme import _resolver_card
-        except ImportError:  # pragma: no cover - import guard
-            return "unknown", "fallback"
-    card, why = _resolver_card()
-    if card:
-        return card, "resolver"
-    if not why.startswith("unavailable"):
-        return "unresolved", "resolver"  # stated, never a guessed id
+        from agent_terminal_theme import _HOST_MAP as host_map
+    except Exception:  # pragma: no cover - import guard
+        # Deliberately EMPTY, not a smaller copy. A fallback map is still a
+        # second source of truth that drifts; resolution falls through to the
+        # gateway/unknown path, which reports why.
+        host_map = {}
+    for pattern, aid in host_map.items():
+        if pattern in hostname:
+            return aid, "hostname"
+
     return "unknown", "fallback"
 
 

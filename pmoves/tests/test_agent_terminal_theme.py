@@ -127,62 +127,7 @@ class TestWhoami:
         assert result.returncode == 0
         data = json.loads(result.stdout)
         assert "agent_id" in data
-        assert data["source"] in ("resolver", "gateway", "fallback")
-
-    def test_whoami_uses_the_node_identity_resolver(self):
-        """Node -> card comes from node-vocabulary.yaml via node_identity.py."""
-        env = {k: v for k, v in os.environ.items()
-               if k not in ("PMOVES_AGENT_ID", "PMOVES_NODE_IDENTITY", "PMOVES_CIPHER_AGENT_ID")}
-        env.update(PYTHONUTF8="1", PMOVES_NODE_ID="pmoves-4090")
-        result = subprocess.run(
-            [sys.executable, _SCRIPT, "--whoami", "--json"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            env=env, timeout=10,
-        )
-        data = json.loads(result.stdout)
-        assert (data["agent_id"], data["source"]) == ("4090-claude", "resolver")
-
-    def test_unresolvable_node_says_why_instead_of_guessing(self):
-        env = {k: v for k, v in os.environ.items()
-               if k not in ("PMOVES_AGENT_ID", "PMOVES_NODE_IDENTITY", "PMOVES_CIPHER_AGENT_ID")}
-        env.update(PYTHONUTF8="1", PMOVES_NODE_ID="definitely-not-a-node",
-                   BOTZ_GATEWAY_URL="http://127.0.0.1:9")
-        result = subprocess.run(
-            [sys.executable, _SCRIPT, "--whoami", "--json"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            env=env, timeout=10,
-        )
-        data = json.loads(result.stdout)
-        assert (data["agent_id"], data["source"]) == ("unresolved", "resolver")
-        assert "node-vocabulary.yaml" in result.stderr
-
-    def test_typo_identity_is_unresolved_not_the_node_default_card(self):
-        """Review P2-a: a known node with a typo'd identity must not borrow its card."""
-        env = {k: v for k, v in os.environ.items()
-               if k not in ("PMOVES_AGENT_ID", "PMOVES_CIPHER_AGENT_ID")}
-        env.update(PYTHONUTF8="1", PMOVES_NODE_ID="pmoves-b850", PMOVES_NODE_IDENTITY="claude_typo",
-                   BOTZ_GATEWAY_URL="http://127.0.0.1:9")
-        result = subprocess.run(
-            [sys.executable, _SCRIPT, "--whoami", "--json"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            env=env, timeout=10,
-        )
-        data = json.loads(result.stdout)
-        assert data["agent_id"] == "unresolved"
-        assert "claude_typo" in result.stderr
-
-    def test_operator_card_override_is_honoured_when_identity_unresolved(self):
-        """Review r2 P3-a: same answer as the record."""
-        env = {k: v for k, v in os.environ.items() if k != "PMOVES_AGENT_ID"}
-        env.update(PYTHONUTF8="1", PMOVES_NODE_ID="pmoves-b850", PMOVES_NODE_IDENTITY="claude_typo",
-                   PMOVES_CIPHER_AGENT_ID="b850-claude", BOTZ_GATEWAY_URL="http://127.0.0.1:9")
-        result = subprocess.run(
-            [sys.executable, _SCRIPT, "--whoami", "--json"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            env=env, timeout=10,
-        )
-        data = json.loads(result.stdout)
-        assert (data["agent_id"], data["source"]) == ("b850-claude", "resolver")
+        assert data["source"] == "heuristic"
 
 
 # ---------------------------------------------------------------------------
@@ -222,12 +167,45 @@ class TestDemoRoster:
         assert "usage:" in result.stdout.lower() or "usage:" in result.stderr.lower()
 
 
-def test_no_hostname_identity_map_survives_in_tools():
-    """Lane C: node identity has ONE source, node_identity.py + the vocabulary.
+def test_host_map_keys_are_hostnames_not_hardware_descriptions():
+    """The 4090 resolved to "unknown" because its key was a DESCRIPTION.
 
-    `_HOST_MAP` lived here and botz_cli once kept a byte-identical copy ("two
-    maps, one fix"). The fix for two maps is zero maps: a populated hostname ->
-    identity literal anywhere in pmoves/tools is a second source of truth.
+    `_HOST_MAP` had "z890" and "powerfulmoves" (hostnames) alongside "laptop"
+    (what the machine is). When the box was named PMOVES-4090, nothing matched:
+    the signature `4090-claude` existed, the node had an identity, and --whoami
+    returned "unknown (not in signatures)".
+
+    Asserted against the REAL signature list so a node cannot be mapped to an
+    identity that does not exist, and so the 4090's own hostname keeps
+    resolving.
+    """
+    import re
+    src = open(_SCRIPT, encoding="utf-8").read()
+    block = re.search(r"_HOST_MAP = \{(.*?)\}", src, re.S)
+    assert block, "_HOST_MAP not found"
+    pairs = re.findall(r'"([^"]+)":\s*"([^"]+)"', block.group(1))
+    mapping = dict(pairs)
+
+    # the concrete regression: this machine's real hostname must resolve
+    assert "pmoves-4090" in mapping, "the 4090's real hostname is not mapped"
+    assert mapping["pmoves-4090"] == "4090-claude"
+
+    # and every target must be a signature that actually exists
+    import yaml
+    sig_path = os.path.join(os.path.dirname(__file__), "..", "config", "agent_signatures.yaml")
+    sigs = yaml.safe_load(open(sig_path, encoding="utf-8"))["signatures"]
+    known = set(sigs) if isinstance(sigs, dict) else {s.get("id") for s in sigs}
+    unknown = {v for v in mapping.values() if v not in known}
+    assert not unknown, f"_HOST_MAP points at signatures that do not exist: {unknown}"
+
+
+def test_there_is_exactly_one_host_map():
+    """A second copy is how the first fix missed half the problem.
+
+    `botz_cli.py::_resolve_agent_id` carried a byte-identical hostname map, so
+    fixing the theme resolver left `botz_cli whoami` returning "unknown" on
+    PMOVES-4090. Two maps, one fix. This asserts the map is DEFINED once and
+    imported elsewhere, so the next person cannot reintroduce the split.
     """
     tools = os.path.join(os.path.dirname(__file__), "..", "tools")
     definitions = []
@@ -235,13 +213,16 @@ def test_no_hostname_identity_map_survives_in_tools():
         if not name.endswith(".py"):
             continue
         text = open(os.path.join(tools, name), encoding="utf-8").read()
-        # A POPULATED literal only (an empty `host_map = {}` guard is not one).
-        # Any *HOST_MAP name, so a prefixed copy cannot slip past the ratchet.
-        if re.search(r"^\s*\w*host_?map\s*=\s*\{\s*(?:$|[\"'])", text, re.M | re.I):
+        # a DEFINITION assigns a dict literal; an import does not
+        # re.I matters: the first version of this pattern used [Hh]ost, which
+        # cannot match _HOST_MAP -- it missed the real definition and flagged
+        # only the lowercase copy. A test that looks for duplicates must be
+        # able to see the original.
+        # A POPULATED literal only. `host_map = {}` in an import-guard is not a
+        # second source of truth; requiring the brace to open onto a newline or
+        # a string key tells the two apart.
+        if re.search(r"^\s*_?host_?map\s*=\s*\{\s*(?:$|[\"'])", text, re.M | re.I):
             definitions.append(name)
-    # ONE sanctioned exception, temporary: the NATS inbox keeps origin/main's
-    # chain byte-equivalent until the operator decides the 5090's
-    # node-vocabulary entry (POWERFULMOVES is `kind: unresolved`), or the 5090
-    # inbox would listen as POWERFULMOVES-agent. Follow-up in PR #3577.
-    assert definitions in ([], ["nats_agent_inbox.py"]), (
-        f"hostname identity maps reintroduced in {definitions}")
+    assert definitions == ["agent_terminal_theme.py"], (
+        f"hostname map should be defined once; found definitions in {definitions}"
+    )

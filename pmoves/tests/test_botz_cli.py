@@ -46,8 +46,7 @@ class TestWhoami:
         )
         assert result.returncode == 0
         data = json.loads(result.stdout)
-        # lane C: node -> card comes from node_identity.py, never a hostname map
-        assert data["source"] in ("resolver", "fallback")
+        assert data["source"] in ("hostname", "fallback")
 
 
 # ---------------------------------------------------------------------------

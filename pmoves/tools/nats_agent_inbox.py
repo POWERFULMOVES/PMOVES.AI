@@ -29,59 +29,20 @@ DEFAULT_SUBJECTS = (
 )
 
 
-# LEGACY INBOX IDENTITY, kept byte-equivalent to origin/main on purpose (lane C,
-# #3577 review). agent_terminal_theme moved whoami onto node_identity.py and
-# dropped its hostname map; the 5090's hostname POWERFULMOVES is declared
-# `kind: unresolved` in node-vocabulary.yaml, so the resolver says
-# "unresolved" there and a non-launcher inbox would listen as
-# "POWERFULMOVES-agent" -- messages to 5090-claude unread. Until the operator
-# decides the 5090's vocabulary entry, the INBOX keeps the old chain: this map
-# is that chain, copied verbatim from agent_terminal_theme at origin/main
-# 39d59dfa4. Follow-up: migrate the inbox to node_identity.py once the 5090
-# resolves there (tracked in PR #3577).
-_LEGACY_INBOX_HOST_MAP = {
-    "z890": "z890-claude",
-    "pmoves-z890": "z890-claude",
-    "powerfulmoves": "5090-claude",
-    "pmoves-powerfulmoves": "5090-claude",
-    "pmoves-4090": "4090-claude",
-    "4090": "4090-claude",
-    "laptop": "4090-claude",
-    "pmoves-laptop": "4090-claude",
-}
-
-
-def _legacy_whoami() -> str:
-    """origin/main's agent_terminal_theme._resolve_whoami, verbatim in behaviour."""
-    agent_id = os.environ.get("PMOVES_AGENT_ID")
-    if agent_id:
-        return agent_id
-    hostname = socket.gethostname().lower()
-    for pattern, aid in _LEGACY_INBOX_HOST_MAP.items():
-        if pattern in hostname:
-            return aid
-    try:
-        from urllib.request import Request, urlopen
-        gateway = os.getenv("BOTZ_GATEWAY_URL", "http://localhost:8054")
-        req = Request(f"{gateway}/v1/agent/whoami")
-        req.add_header("Accept", "application/json")
-        with urlopen(req, timeout=3) as resp:
-            data = json.loads(resp.read())
-        return data.get("agent_id", "unknown")
-    except Exception:
-        print(
-            f"[whoami] hostname {socket.gethostname()!r} matched no _HOST_MAP "
-            f"pattern, PMOVES_AGENT_ID is unset, and the BoTZ gateway is "
-            f"unreachable. Add the hostname to _HOST_MAP in "
-            f"pmoves/tools/agent_terminal_theme.py, or export PMOVES_AGENT_ID.",
-            file=sys.stderr,
-        )
-        return "unknown"
-
-
 def _load_whoami() -> Callable[[], str] | None:
-    """The inbox's identity chain (legacy, see _LEGACY_INBOX_HOST_MAP)."""
-    return _legacy_whoami
+    """The node identity resolver node-sitrep prints ("identity: 5090 Claude [5090-claude]").
+
+    Imported, never copied: agent_terminal_theme owns the hostname map, and a
+    second copy is how botz_cli kept returning "unknown" after the map was fixed.
+    """
+    try:
+        from agent_terminal_theme import _resolve_whoami  # run as a script: tools/ is sys.path[0]
+    except ImportError:
+        try:
+            from pmoves.tools.agent_terminal_theme import _resolve_whoami
+        except ImportError:
+            return None
+    return _resolve_whoami
 
 
 def _canonical_identity() -> str | None:
