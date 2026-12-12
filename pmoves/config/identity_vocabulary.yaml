@@ -237,6 +237,31 @@ identities:
       `Mavis-verifier` is listed as an alias rather than a separate identity
       because it appears once and names a role; promote it if that changes.
 
+  - canonical: bunny-mcode
+    # The registry key is a spelling of the identity, per the `claude_b850`
+    # doctrine above: `bunny_mcode` is the agent_registry.yaml key and
+    # `bunny-mcode` is the runtime id, so both spellings must resolve to one
+    # identity or the claim register and the registry would name two bodies.
+    aliases: ["bunny_mcode", "Bunny"]
+    # The name this identity SIGNS the claim register with. Declared, never
+    # derived: the register form is the uppercase BASE, and the parenthetical
+    # (node) is used only by node identities. This one is host-local -- the
+    # MCode desktop runtime on the operator's Windows host -- so there is no
+    # node parenthetical to carry, matching the `5090-CLAUDE` / `SPARK-CLAUDE`
+    # shape of a bare base.
+    register_form: "BUNNY-MCODE"
+    note: >-
+      MiniMax Code (MCode) desktop coordinator identity on the operator's
+      Windows host. Registered 2026-12-11 in agent_registry.yaml (entry
+      `bunny_mcode`). Distinct from `mavis` above: `mavis` is the MiniMax
+      Edition KiloCode claw dispatching on the NATS bus from a fleet node,
+      `bunny-mcode` coordinates from the MCode desktop client. NO signing
+      card and NO agent_signatures.yaml entry yet: there is no card row for
+      this identity, and `agent_signatures.yaml` is release surface under the
+      `check-suit-release-notes` gate, so neither is in this PR. PR #3573
+      (LEDGE) split it the same way -- a top-level signature with no active
+      card behind it signs a trail with no `signing_card_id` stamp.
+
   - canonical: codex-gpt5
     aliases: ["CODEX-GPT5"]
     note: 30 entries, no drift. The cleanest lane in the register.
