@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any, Iterable
 
 
@@ -543,6 +546,128 @@ def _evaluate_rollup(
             )
 
 
+def _run_commit_audit(
+    local_repo: str,
+    head_sha: str,
+    *,
+    expected_base: str = "main",
+) -> dict[str, Any]:
+    """Run the deterministic commit auditor over merge-base..head_sha.
+
+    Opt-in gate helper (see --commit-audit). Never raises: every transport
+    failure comes back as ``ran=False`` with an ``error`` message, which the
+    evaluator turns into a blocker -- a gate that could not run is never a
+    pass. The auditor's own exit code 1 (FAIL present) is tolerated because
+    the report file still carries the FAIL records; a crash that leaves no
+    readable report is a blocker in itself.
+    """
+    result: dict[str, Any] = {
+        "ran": False,
+        "error": "",
+        "digest": "",
+        "counts": {},
+        "fail": [],
+        "undecided": [],
+        "warn": [],
+    }
+    auditor = (
+        Path(__file__).resolve().parents[2] / "scripts" / "commit_pr_audit.py"
+    )
+    if not auditor.is_file():
+        result["error"] = f"auditor not found at {auditor}"
+        return result
+    if not head_sha:
+        result["error"] = "PR head SHA unavailable"
+        return result
+    try:
+        _run(
+            [
+                "git",
+                "-C",
+                local_repo,
+                "cat-file",
+                "-e",
+                head_sha + "^{commit}",
+            ]
+        )
+    except RuntimeError as exc:
+        result["error"] = (
+            f"PR head {head_sha[:12]} is not present in local repo "
+            f"{local_repo}; fetch or rebase first ({str(exc)[:120]})"
+        )
+        return result
+    try:
+        base = _run(
+            ["git", "-C", local_repo, "merge-base", expected_base, head_sha],
+        ).stdout.strip()
+    except RuntimeError as exc:
+        result["error"] = (
+            f"merge-base {expected_base}..{head_sha[:12]} failed: "
+            f"{str(exc)[:200]}"
+        )
+        return result
+    if not base:
+        result["error"] = "merge-base produced no commit"
+        return result
+    handle, report_path = tempfile.mkstemp(
+        prefix="commit_audit_", suffix=".json"
+    )
+    os.close(handle)
+    try:
+        command = [
+            sys.executable,
+            str(auditor),
+            "--range",
+            f"{base}..{head_sha}",
+            "--repo",
+            local_repo,
+            "--report",
+            report_path,
+        ]
+        try:
+            # allow_failure: exit 1 means "FAIL records exist" and the report
+            # carries them; unreadable/absent reports are handled below.
+            _run(command, allow_failure=True)
+        except RuntimeError as exc:
+            result["error"] = str(exc)[:300]
+            return result
+        try:
+            with open(report_path, encoding="utf-8") as handle:
+                payload = json.load(handle)
+        except (OSError, json.JSONDecodeError) as exc:
+            result["error"] = f"commit audit report unreadable: {exc}"
+            return result
+        buckets: dict[str, list[dict[str, str]]] = {
+            "FAIL": result["fail"],
+            "UNDECIDED": result["undecided"],
+            "WARN": result["warn"],
+        }
+        for record in payload.get("records") or []:
+            bucket = buckets.get(str(record.get("verdict") or ""))
+            if bucket is None:
+                continue
+            bucket.append(
+                {
+                    "kind": str(record.get("kind") or "unknown"),
+                    "source": str(record.get("source") or ""),
+                    "evidence": str(record.get("evidence") or "")[:200],
+                }
+            )
+        counts = payload.get("counts") or {}
+        result["counts"] = {
+            key: int(counts.get(key) or 0)
+            for key in ("PASS", "FAIL", "WARN", "UNDECIDED")
+        }
+        result["digest"] = str(payload.get("run_digest") or "")
+        result["ran"] = True
+        return result
+    finally:
+        try:
+            os.unlink(report_path)
+        except OSError:
+            pass
+
+
 def evaluate_closeout(
     pr: dict[str, Any],
     required_checks: Iterable[dict[str, Any]],
@@ -555,6 +680,7 @@ def evaluate_closeout(
     expected_admin_author: str = "",
     allowed_advisory_failures: Iterable[str] = (),
     threads_unmeasured: str = "",
+    commit_audit_result: dict[str, Any] | None = None,
 ) -> CloseoutReport:
     """Evaluate a PR snapshot without mutating GitHub state.
 
@@ -562,6 +688,11 @@ def evaluate_closeout(
     could not be READ (GraphQL unavailable, and REST does not expose it). It
     becomes a blocker in its own right, because an unread thread set is not an
     empty one.
+
+    ``commit_audit_result`` carries the outcome of the opt-in local commit
+    audit (see ``_run_commit_audit``): FAIL and UNDECIDED records block
+    (fail-closed), a gate that could not run blocks, and WARN records ride
+    the itemised advisory list as ``commit-audit:<kind>`` entries.
     """
 
     head_sha = str(pr.get("headRefOid") or "")
@@ -706,6 +837,39 @@ def evaluate_closeout(
         },
         report=report,
     )
+
+    if commit_audit_result is not None:
+        if not commit_audit_result.get("ran"):
+            _append_blocker(
+                report.blockers,
+                "commit audit gate could not run (fail-closed): "
+                + str(commit_audit_result.get("error") or "unknown error"),
+            )
+        else:
+            for record in commit_audit_result.get("fail") or []:
+                _append_blocker(
+                    report.blockers,
+                    f"commit audit FAIL: {record['kind']} at "
+                    f"{record['source']} -- {record['evidence']}",
+                )
+            for record in commit_audit_result.get("undecided") or []:
+                _append_blocker(
+                    report.blockers,
+                    f"commit audit UNDECIDED (fail-closed): "
+                    f"{record['kind']} at {record['source']} -- "
+                    f"{record['evidence']}",
+                )
+            for record in commit_audit_result.get("warn") or []:
+                # WARNs are advisory by contract: named like
+                # ALLOW_ADVISORY_FAILURE entries, itemised in output,
+                # never blockers.
+                report.advisory_failures.append(
+                    {
+                        "name": f"commit-audit:{record['kind']}",
+                        "state": "WARN",
+                        "url": f"{record['source']} {record['evidence']}"[:200],
+                    }
+                )
     return report
 
 
@@ -718,6 +882,8 @@ def audit_pr(
     allow_admin_review_bypass: bool = False,
     expected_admin_author: str = "",
     allowed_advisory_failures: Iterable[str] = (),
+    run_commit_audit: bool = False,
+    commit_audit_repo: str = ".",
 ) -> CloseoutReport:
     pr = _fetch_pr(repo, number)
     required_checks = _fetch_required_checks(repo, number, str(pr.get("headRefOid") or ""))
@@ -731,6 +897,13 @@ def audit_pr(
         # instead of the whole tool aborting on one unavailable transport.
         threads = []
         threads_unmeasured = str(exc)[:160] or "GraphQL unavailable"
+    commit_audit_result = None
+    if run_commit_audit:
+        commit_audit_result = _run_commit_audit(
+            commit_audit_repo,
+            str(pr.get("headRefOid") or ""),
+            expected_base=expected_base,
+        )
     return evaluate_closeout(
         pr,
         required_checks,
@@ -742,6 +915,7 @@ def audit_pr(
         expected_admin_author=expected_admin_author,
         allowed_advisory_failures=allowed_advisory_failures,
         threads_unmeasured=threads_unmeasured,
+        commit_audit_result=commit_audit_result,
     )
 
 
@@ -872,6 +1046,19 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
         help="required PR author login when using an admin review bypass",
     )
     parser.add_argument(
+        "--commit-audit",
+        action="store_true",
+        help=(
+            "run the local deterministic commit auditor over "
+            "merge-base..head (FAIL/UNDECIDED block; WARN is advisory)"
+        ),
+    )
+    parser.add_argument(
+        "--commit-audit-repo",
+        default=".",
+        help="local checkout audited by --commit-audit (default: cwd)",
+    )
+    parser.add_argument(
         "--json-out",
         default="",
         help="write audit JSON to this path; use '-' for stdout",
@@ -931,6 +1118,8 @@ def main(argv: list[str] | None = None) -> int:
         allow_admin_review_bypass=admin_bypass,
         expected_admin_author=args.admin_author,
         allowed_advisory_failures=args.allow_advisory_failure,
+        run_commit_audit=getattr(args, "commit_audit", False),
+        commit_audit_repo=getattr(args, "commit_audit_repo", "."),
     )
     _print_report(report)
     if args.json_out:

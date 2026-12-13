@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 TOOL = "commit_pr_audit"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 VERDICTS = ("PASS", "FAIL", "WARN", "UNDECIDED")
 DEFAULT_RANGE = "HEAD~1..HEAD"
 REPORT_RELPATH = os.path.join("research", "commit_pr_audit_report.json")
@@ -349,8 +349,95 @@ def load_commit(repo, sha):
                       deletions=deletions, added_lines=added_lines)
 
 
+
+def attach_loc(records):
+    """Attach structured ``loc`` citations to every non-PASS record.
+
+    This is the operator's timestamp-RAG pattern applied to review
+    receipts: every claim carries its exact coordinates (commit, path,
+    line) so a finding can be replayed at the precise spot, like a
+    transcript citation at a timestamp. The parse is deliberately
+    conservative: only well-known evidence shapes produce a loc, and
+    anything unparsed stays loc-less rather than guessing coordinates.
+    """
+    for rec in records:
+        if rec.get("verdict") == "PASS":
+            continue
+        loc = {"commit": "", "path": "", "line": None}
+        # Kind-first: the audit knows the commit better than any regex.
+        loc["commit"] = str(rec.get("source") or "")
+        # Shape 0: the claim field carries path:line directly for
+        # line-scoped checks (known_roads, fail_closed_guards, secrets).
+        claim = str(rec.get("claim") or "")
+        m = re.fullmatch(r"(?P<path>[\w./+-]+\.[\w]+):(?P<line>\d+)", claim)
+        if m:
+            loc["path"] = m.group("path")
+            loc["line"] = int(m.group("line"))
+        else:
+            ev = str(rec.get("evidence") or "")
+            # Shape 1: path:line inside evidence (secrets_in_diff style).
+            m = re.search(r"(?P<path>[\w./+-]+\.[\w]+):(?P<line>\d+)", ev)
+            if m:
+                loc["path"] = m.group("path")
+                loc["line"] = int(m.group("line"))
+            else:
+                # Shape 2: a bare added-file path (env_files/generated style).
+                m = re.search(r"\b(?P<path>(?:[\w.-]+/)*[\w.-]+\.[\w]+)\b", ev)
+                if m and not ev.startswith("merge commit"):
+                    loc["path"] = m.group("path")
+        rec["loc"] = loc
+    return records
+
+
+def write_markdown(report, path):
+    """Emit a findings table citing commit · path:line for every non-PASS row.
+
+    The operator's haystack trick turned into a habit: a finding without
+    coordinates is a story; a finding with commit, path and line is a
+    receipt you can replay at the exact spot.
+    """
+    lines = [
+        "# Commit Audit Findings — " + report["run_digest"][:16],
+        "",
+        "Range: `" + report["inputs"]["rev"] + "` · "
+        + str(len(report["inputs"]["commits"])) + " commits · "
+        + "PASS=" + str(report["counts"].get("PASS", 0)) + " "
+        + "FAIL=" + str(report["counts"].get("FAIL", 0)) + " "
+        + "WARN=" + str(report["counts"].get("WARN", 0)) + " "
+        + "UNDECIDED=" + str(report["counts"].get("UNDECIDED", 0)),
+        "",
+        "| Verdict | Kind | Commit | Location | Evidence |",
+        "|---|---|---|---|---|",
+    ]
+    for rec in report["records"]:
+        if rec.get("verdict") == "PASS":
+            continue
+        loc = rec.get("loc") or {}
+        where = loc.get("path") or "—"
+        if loc.get("line") is not None:
+            where += ":" + str(loc["line"])
+        commit = loc.get("commit") or rec.get("source") or "—"
+        evidence = str(rec.get("evidence") or "").replace("|", "\\|")
+        lines.append(
+            "| " + str(rec.get("verdict"))
+            + " | " + str(rec.get("kind"))
+            + " | `" + str(commit)[:12]
+            + "` | `" + str(where)
+            + "` | " + evidence[:160]
+            + " |"
+        )
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def seal_chain(records):
     """Seal each record with sha256 chained to the previous digest; return chain tip."""
+    chain = ""
+    for rec in records:
+        payload = json.dumps(rec, sort_keys=True)
+        digest = hashlib.sha256((chain + payload).encode()).hexdigest()
+        rec["seal"] = digest
+        chain = digest
+    return chain
     chain = ""
     for rec in records:
         payload = json.dumps(rec, sort_keys=True)
@@ -648,6 +735,9 @@ def build_parser():
     p.add_argument("--repo", default=".", help="git repository path (default: cwd)")
     p.add_argument("--report", default=None,
                    help="report path (default <repo>/research/commit_pr_audit_report.json)")
+    p.add_argument("--format", choices=("json", "md"), default="json",
+                   help="md also writes a findings table citing commit · path:line "
+                        "for every non-PASS record (commit_pr_audit_report.md)")
     return p
 
 
@@ -682,6 +772,7 @@ def main(argv=None):
         print("OPERATIONAL_ERROR: " + str(exc), file=sys.stderr)
         return 2
 
+    attach_loc(records)
     run_digest = seal_chain(records)
     counts = {v: 0 for v in VERDICTS}
     for rec in records:
@@ -696,6 +787,14 @@ def main(argv=None):
     except OSError as exc:
         print("OPERATIONAL_ERROR: cannot write report: " + str(exc), file=sys.stderr)
         return 2
+    if getattr(args, "format", "json") == "md":
+        mdpath = outpath.with_suffix(".md")
+        try:
+            write_markdown(report, mdpath)
+        except OSError as exc:
+            print("OPERATIONAL_ERROR: cannot write markdown: " + str(exc), file=sys.stderr)
+            return 2
+        print("findings=" + str(mdpath))
 
     lines = [TOOL + " v" + VERSION,
              "repo=" + str(repo), "rev=" + revspec,
