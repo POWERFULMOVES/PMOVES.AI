@@ -70,6 +70,23 @@ jobs:
           git diff origin/${{ github.base_ref }}...HEAD > /tmp/pr.diff || true
           wc -c /tmp/pr.diff
 
+      - name: Deterministic commit audit (commit_pr_audit)
+        id: audit
+        continue-on-error: true
+        run: |
+          set +e
+          {
+            echo "## Deterministic audit — commit_pr_audit.py"
+            echo
+            echo "Range: origin/${{ github.base_ref }}...HEAD · zero-LLM, sealed evidence chain"
+            echo
+            python3 scripts/commit_pr_audit.py --range "origin/${{ github.base_ref }}...HEAD" --repo .
+            rc=$?
+            echo
+            echo "audit_exit=$rc (0=clean, 1=FAIL present, 2=operational error)"
+          } > /tmp/audit_section.md 2>&1
+          cat /tmp/audit_section.md
+
       - name: Ask local reviewer (fail-open)
         id: ask
         continue-on-error: true
@@ -111,12 +128,16 @@ jobs:
         with:
           script: |
             const fs = require('fs');
+            let audit = '';
             let body = '';
+            try { audit = fs.readFileSync('/tmp/audit_section.md', 'utf8'); } catch {}
             try { body = fs.readFileSync('/tmp/review.md', 'utf8'); } catch {}
             if (!body.trim()) body = '`[local-review: SKIPPED — ' + '${{ matrix.node }}' + ' unreachable]`';
+            let full = body;
+            if (audit.trim()) full = audit.trim() + '\n\n---\n\n' + body;
             await github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: body.slice(0, 60000)
+              body: full.slice(0, 60000)
             });
