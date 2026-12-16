@@ -33,6 +33,8 @@ teams:
     - a0_plugins
     - hermes_agent
     - mavis
+    # MiniMax Code (MCode) desktop coordinator identity on the operator's host.
+    - bunny_mcode
     - missinglinc_validator
     # The session role every node's launcher starts in; orchestration is the
     # team its CLI identities (claude_b850, claude_4090, ...) already sit in.

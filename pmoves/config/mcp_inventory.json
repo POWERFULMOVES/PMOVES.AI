@@ -194,6 +194,18 @@
           "_note": "Added 2026-10-21 (feat/composio-mcp-selfhost). Kit: deploy/kvm2/composio-mcp/, bring-up `make -C pmoves up-composio-mcp`, proof `make -C pmoves composio-mcp-smoke`. NOT running on any node yet: until the proxy is up Claude Code shows this entry as failed to connect (no tools) - harmless, the hosted `composio` entry is unchanged. Bearer is bare (no :- default) so a missing COMPOSIO_MCP_GATEWAY_KEY is visible, as with cipher. Provenance: pmoves/docs/handoffs/COMPOSIO_MCP_SELFHOST.md."
         },
         {
+          "key": "notebook-mcp",
+          "description": "Open Notebook MCP wrapper on this node (save_note / search_notes over streamable-http, loopback :8207) - the notebook provider for evidence rooms such as LEDGE (b850-ledger.room.evidence)",
+          "transport": "http",
+          "endpoint": "local",
+          "endpoint_pinned": true,
+          "url": "http://127.0.0.1:8207/mcp",
+          "clients": [
+            "claude"
+          ],
+          "_note": "Added 2026-12-10 (fix/knuckles-open-notebook-restore-2026-12-10). Container pmoves-notebook-mcp (pmoves/docker-compose.agents.yml, published on NOTEBOOK_MCP_BIND default 127.0.0.1, NOTEBOOK_MCP_PORT default 8207). Bring-up: `make -C pmoves up-open-notebook` first (Open Notebook + its SurrealDB), then `make -C pmoves recreate-svc SVC=notebook-mcp`. No Authorization header on purpose: the wrapper forwards an inbound bearer when one is sent and otherwise uses its own OPEN_NOTEBOOK_API_TOKEN, so the roster carries no secret. The wrapper does NO inbound auth, which is why it must stay on loopback. If the container is not running, Claude Code shows this entry as failed to connect (no tools) - harmless."
+        },
+        {
           "key": "jcodemunch",
           "description": "jCodemunch MCP - token-efficient code exploration via tree-sitter AST parsing (70+ languages, 95%+ token savings over grep loops). Fork: PMOVES-jcodemunch-mcp (Hardened).",
           "transport": "stdio",
