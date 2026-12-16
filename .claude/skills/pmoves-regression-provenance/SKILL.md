@@ -30,7 +30,7 @@ meeting a test-env assumption, with no code regression and no production impact.
 **Do NOT invoke** for a failure the diff obviously caused (fix it), or a CI
 infrastructure signature (startup_failure, disk, cancel); use `ci-expedition`.
 
-## The four steps (stop at the first that settles it)
+## The four steps (stop only when the cause is actually settled)
 
 ### 1. The exact error, not the summary line
 
@@ -55,8 +55,14 @@ Write down the **intent**. A fix that defeats the line's purpose is not a fix.
 #3433's stripped env existed to prove no host value leaks into the in-container
 script, so the repair has to keep that property.
 
-Also: `git log -3 --date=short -- <file>`. If the file has not changed since it
-last passed, the cause is outside the code.
+Also: `git log -3 --date=short -- <file>` for the test file **and every file it
+executes or asserts against** (the module under test, fixtures, compose/config
+files). An unchanged test file is a clue, not a verdict: a changed dependency or
+configuration can still break it. For example, `test_cipher_service_key_check.py`
+imports `pmoves/tools/cipher_service_key_check.py` and asserts against the
+Compose files, so a change in any of those can fail an unchanged test. Before
+concluding the cause is outside the code, inspect the executed dependencies or
+compare the complete last-passing revision.
 
 **Search for precedent before designing a fix.** Grep the repo (and the
 submodule's fork and upstream) for the symptom and its likely variable. In the
@@ -107,6 +113,7 @@ waiver names the class and the follow-up (issue or PR number), not "pre-existing
 ## Anti-patterns
 
 - "Same failures on main, so not mine" as the end of the analysis.
+- Treating an unchanged test file as proof the cause is outside the code — check its executed dependencies and configuration first.
 - A/B in a different launcher than the test uses.
 - A fix that removes the test's isolation to make it pass. Read the intent first.
 - Waiving with `ALLOW_ADVISORY_FAILURE` and no named class or follow-up.
