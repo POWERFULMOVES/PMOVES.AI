@@ -587,6 +587,42 @@ agents:
       instructions: ["CLAUDE.md", ".claude/CLAUDE.md"]
       skills_dir: ".claude/skills"
       launcher: "deploy/provision/claude-pmoves.sh"
+      # native_seams: the four allowed layers mapped onto Claude Code's OWN
+      # surfaces (lane C, read 2026-12-10). Prose, launcher steps replaced and
+      # open questions: TAC_HARNESS_OVERLAY_MAP.md § Claude Code native seams.
+      # status: proposed = mapped, not built; built = on the lane C branch;
+      # held = waiting on an operator decision; unchanged = stays in the launcher.
+      native_seams:
+        read_date: "2026-12-10"
+        identity:
+          surface: ["SessionStart hookSpecificOutput.additionalContext", "SubagentStart additionalContext (input: agent_id, agent_type)"]
+          source: "https://code.claude.com/docs/en/hooks"
+          resolver: "pmoves/tools/node_identity.py"
+          replaces: ["pmoves/scripts/claude-pmoves.sh:145", "pmoves/scripts/claude-pmoves.sh:179-216"]
+          status: built
+        env:
+          surface: "$CLAUDE_ENV_FILE (SessionStart/Setup/CwdChanged/FileChanged hooks; reaches Bash tool commands only, not hooks, MCP servers or headersHelper)"
+          source: "https://code.claude.com/docs/en/hooks"
+          exports: [PMOVES_HARNESS]  # only values no resolver or launcher reads as input
+          never_exports: [PMOVES_AGENT_ID, AGENT_ID, PMOVES_REGISTER_IDENTITY, PM_IDENT_CIPHER_ID]  # opt-ins / identity inputs read by other launchers; identity goes via additionalContext
+          status: built
+        mcp_roster:
+          surface: "project-root .mcp.json (${VAR} / ${VAR:-default} expansion)"
+          source: "https://code.claude.com/docs/en/mcp"
+          generator: "pmoves/tools/mcp_config_generator.py <- pmoves/config/mcp_inventory.json"
+          replaces: ["deploy/provision/claude-pmoves.sh:487-628 (partly)"]
+          status: built
+          decided: "Q1 (a): per node, gitignored; make -C pmoves mcp-root-roster merges and keeps MCP_DOCKER"
+        cipher_auth:
+          surface: "headersHelper on pmoves-cipher-local only (project .mcp.json helpers get no TOKEN/SECRET/PASSWORD/KEY/AUTH env; read the per-identity key from a file)"
+          source: "https://code.claude.com/docs/en/mcp"
+          replaces: ["pmoves/scripts/claude-pmoves.sh:218-233", "deploy/provision/claude-pmoves.sh:231-237", "deploy/provision/claude-pmoves.sh:460-469"]
+          status: held
+        routing:
+          status: unchanged
+        subagent_identity: "acts FOR the spawning identity with a role tag, e.g. 'B850-CLAUDE (Knuckles) / delivery-agent'; parent's card and token"
+        acp_settings_sources:
+          verified: "0.117.0 dist/v1/acp-agent.js:8476, dist/v2/agent.js:1102 (source); 0.79.0 dist/acp-agent.js:6043 (source) + project SessionStart hook fired via PMOVES-registry protocol_matrix.py session/new (behaviour, 2026-12-10)"
     nats:
       publishes: []
       subscribes: []
@@ -3900,6 +3936,67 @@ agents:
       pmoves.agent.task.v1 (kiloclaw / hermes / pinokio targets per the
       pmoves-bootstrap/v1 CGP routing block) and runs the BPM phase cron.
       Long-context and creative-pipeline lanes; Token Plan backed.
+
+  bunny_mcode:
+    name: "Bunny (MiniMax Code)"
+    class: standard
+    # The MiniMax Code (MCode) desktop coordinator identity -- the operator's
+    # collaboration steward. A DISTINCT slot from `mavis` above: `mavis` is the
+    # MiniMax Edition KiloCode claw that dispatches on the NATS bus from a
+    # fleet node; `bunny_mcode` coordinates from the MCode desktop runtime on
+    # the operator's Windows host. Same client surface -- the pmoves.bootstrap/v1
+    # profile at pmoves/configs/mavis_collection/clients/minimax-code.yaml --
+    # different identity slot, so the two never share a signing name.
+    primary_type: agent
+    secondary_type: ui
+    # No listening socket. A desktop session identity, not a service.
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_1
+    # Deliberately NO `signature:` in this PR, for two reasons that are about
+    # THIS repository's surfaces, not about who may act:
+    #   (1) there is no signing card for this identity yet, and a top-level
+    #       signature with no active card behind it signs a trail with no
+    #       `signing_card_id` stamp (`sign_trail.py` warns and continues --
+    #       advisory today, Owner-Decision D);
+    #   (2) `agent_signatures.yaml` is release surface: the
+    #       `check-suit-release-notes` gate fails a PR that changes it without
+    #       a release note.
+    # PR #3573 (LEDGE) split it the same way. The Village Rule bodies take
+    # the same posture (node_steward, delivery_agent, ...) -- one signer, one
+    # resolvable name.
+    # Deliberately empty: this identity publishes nothing to NATS today.
+    # Declaring subjects it does not publish is the defect #2734 exists to catch.
+    nats:
+      publishes: []
+      subscribes: []
+    chit_toggles:
+      delta_sensitive: false
+      kappa_sensitive: false
+      hz_sensitive: false
+      swarm_participant: false
+      attribution_gated: true
+    resilience:
+      context_budget: large
+      checkpoint_frequency: per_action
+      recovery_strategy: cipher_resumable
+      cipher_categories: [agent_plan, agent_checkpoint]
+    topology:
+      # Empty on purpose: the MCode desktop runtime is host-local (the
+      # operator's Windows host), not pinned to a fleet node, so
+      # pmoves_launcher_generator.py emits no per-node pin file for it --
+      # the same posture as the harness rows above.
+      node_affinity: []
+      team: orchestration
+      ci_runner: null
+      compose_profile: null
+    description: >-
+      MiniMax Code coordinator identity. Works the operator's lanes from the
+      MCode desktop client, files the Village Rule claim register through
+      pmoves/tools/register_append.py, and hands off to the fleet agents named
+      in the client's pmoves.bootstrap/v1 routing block. Bootstrap profile:
+      pmoves/configs/mavis_collection/clients/minimax-code.yaml.
 
 
 # ── MCP Server Registry ─────────────────────────────────────────────────────

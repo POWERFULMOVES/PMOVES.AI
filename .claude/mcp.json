@@ -218,6 +218,11 @@
       "headers": {
         "Authorization": "Bearer ${COMPOSIO_MCP_GATEWAY_KEY}"
       }
+    },
+    "notebook-mcp": {
+      "description": "Open Notebook MCP wrapper on this node (save_note / search_notes over streamable-http, loopback :8207) - the notebook provider for evidence rooms such as LEDGE (b850-ledger.room.evidence)",
+      "type": "http",
+      "url": "http://127.0.0.1:8207/mcp"
     }
   }
 }
