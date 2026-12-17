@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -125,6 +126,56 @@ class TestGeneratorRegistryDriven(unittest.TestCase):
                 self.assertIn(f"deploy/provision/{base}.sh", relpaths)
                 self.assertIn(f"deploy/provision/{base}.ps1", relpaths)
                 self.assertIn(f"deploy/provision/{base}.cmd", relpaths)
+
+    def test_installer_bash_pin_functions_escape_runtime_args(self):
+        # 2026-12-17 (Codex review on #3588). The per-node pin functions are
+        # emitted inside the installer's UNQUOTED heredoc, so a bare "$@"
+        # expanded to the INSTALLER's arguments at install time. Measured: a
+        # normal install wrote `...-spark() { ... opencode-pmoves ""; }` (every
+        # later call dropped its arguments); `--force` wrote a function that
+        # forwarded --force forever. The canonical function a line above
+        # already escaped it, and the heredoc's own comment says it must.
+        plan = gen.build_plan(REPO_ROOT, include_hand=False)
+        checked = 0
+        for f in plan.files:
+            if not (f.relpath.startswith("deploy/provision/install-") and f.relpath.endswith(".sh")):
+                continue
+            for line in f.body.splitlines():
+                if re.match(r"^\S+-pmoves-\S+\(\) \{ PMOVES_NODE_ID=", line):
+                    checked += 1
+                    self.assertNotRegex(
+                        line, r'(?<!\\)"\$@"',
+                        f"{f.relpath}: bare \"$@\" in a pin function inside the unquoted heredoc: {line}",
+                    )
+        self.assertGreater(checked, 0, "no pin functions found in any emitted bash installer")
+
+    def test_installer_powershell_pin_functions_keep_env_reference(self):
+        # Same class, PowerShell twin. The pin functions land inside the
+        # installer's EXPANDABLE here-string (`$block = @" ... "@`), so an
+        # unescaped `$env:PMOVES_NODE_ID` was substituted while the INSTALLER
+        # ran: the profile received ` = 'spark'` (variable unset) or
+        # `spark = 'spark'` (set). Neither pins the node, so the installed
+        # function called the canonical launcher unbound.
+        plan = gen.build_plan(REPO_ROOT, include_hand=False)
+        checked = 0
+        for f in plan.files:
+            if not (f.relpath.startswith("deploy/provision/install-") and f.relpath.endswith(".ps1")):
+                continue
+            in_block = False
+            for line in f.body.splitlines():
+                stripped = line.strip()
+                if stripped == '$block = @"':
+                    in_block = True
+                    continue
+                if in_block and stripped == '"@':
+                    in_block = False
+                if in_block and "PMOVES_NODE_ID = '" in line:
+                    checked += 1
+                    self.assertIn(
+                        "`$env:PMOVES_NODE_ID = '", line,
+                        f"{f.relpath}: unescaped `$env: reference inside the expandable here-string: {line}",
+                    )
+        self.assertGreater(checked, 0, "no pin functions found inside any emitted PowerShell installer block")
 
     def test_every_emitted_bash_passes_bash_n(self):
         # bash -n: parse-only.  Any emitted `.sh` must parse cleanly.

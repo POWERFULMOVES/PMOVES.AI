@@ -38,6 +38,32 @@ It is self-declared by the wearer, per the rule at the head of
   shape, in-session identity context, the harness row's overlay text, and the
   form file and persona. Each is a following OpenCode lane.
 
+## Review fixes (Codex review, first push)
+
+- **Cipher token across the env layer (P1).** The hand wrapper binds the
+  per-agent token and then execs the generated launcher, which exports every
+  key it reads from `env.shared` — so an `env.shared` `CIPHER_API_TOKEN=` (the
+  node bootstrap bearer, or the empty assignment in the example file) replaced
+  the token just bound. `CIPHER_API_TOKEN` is now in the `opencode` family's
+  blocklist: the one place that load can be stopped. An unbound session then
+  carries no token rather than the bootstrap bearer its declared agentId could
+  not use.
+- **Installer pin functions (P2, generator-wide).** The bash installer emitted
+  per-node pin functions with an unescaped `$@` inside its unquoted heredoc (a
+  normal install wrote `... "";`, an install with `--force` forwarded
+  `--force` forever), and the PowerShell installer emitted `$env:PMOVES_NODE_ID`
+  inside an expandable here-string (the profile received ` = 'spark'`). Both
+  are fixed in the generator; the kilo and kimi installers pick up the corrected
+  lines on regeneration. Two generator tests hold it.
+- **The ratchet that should have caught the P1 was off.**
+  `test-launcher-cipher-token-survives.sh` sat in `launcher-tests.yml`'s named
+  exclusions for hanging at the kilo pair. Root cause: the fixture had no
+  `kilo` stub, so on a node with Kilo installed it launched the real CLI.
+  Stubs are added, the identity stub now exports `PMOVES_NODE` as the real
+  fragment does, and each launch runs under a per-launch timeout. The exclusion
+  is paid. The test now runs `opencode-pmoves` against the real env layer and
+  is red against the old one.
+
 ## Why it matters
 
 The `opencode` harness row has declared `signature: "opencode"` with nothing

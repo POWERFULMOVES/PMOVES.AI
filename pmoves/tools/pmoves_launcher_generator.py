@@ -109,7 +109,18 @@ DEFAULT_BLOCKLIST_BY_TOOL: dict[str, list[str]] = {
     # deliberately NOT listed: which env spelling the harness answers to is its own
     # documented precedence, and an unmapped block would be a silent no-op that
     # reads like a policy.
-    "opencode": ["OPENCODE_*"],
+    #
+    # CIPHER_API_TOKEN is listed for a different reason (Codex P1 on #3588). The
+    # hand wrapper binds the per-agent cipher token and then EXECS this family's
+    # generated launcher, so there is no "re-bind after env.shared" point the way
+    # the Claude inner launcher has. This loader exports every key it reads, so an
+    # env.shared `CIPHER_API_TOKEN=` (the node bootstrap bearer, or the empty
+    # assignment in env.shared.example) replaced the token that had just been
+    # bound. The blocklist is the one place that load can be stopped. An unbound
+    # session then runs with no token rather than on the bootstrap bearer, which
+    # its declared agentId could not use anyway (auth.ts rejects that pairing).
+    # Guarded by deploy/provision/tests/test-launcher-cipher-token-survives.sh.
+    "opencode": ["OPENCODE_*", "CIPHER_API_TOKEN"],
     # MiniMax Code: the client reads its own provider config from
     # ~/.mmx/config.json, so ANTHROPIC_* must not leak in from the shell --
     # it would route the MiniMax backend at an Anthropic endpoint.
@@ -1306,9 +1317,19 @@ def _render_install_bash_pin_functions(tool: CliTool, identities: list[NodeIdent
         # form: export for the duration of the function, call once, forward
         # args. Emits: name-suffix() { local __saved=...; PMOVES_NODE_ID="id"
         # cmd "$@"; }
+        #
+        # 2026-12-17 fix (Codex review on #3588): "$@" MUST be emitted
+        # ESCAPED ("\$@"). These lines land inside the installer's UNQUOTED
+        # heredoc -- the same heredoc whose own comment says so for the
+        # canonical function right above -- so a bare "$@" expanded to the
+        # INSTALLER's arguments at install time. Measured: running an
+        # installer normally wrote `...-spark() { ... opencode-pmoves ""; }`
+        # (every later call dropped its arguments), and running it with
+        # --force wrote a function that forwarded --force forever. This is
+        # the kilo-review finding of 2026-09-17 recurring one function lower.
         lines.append(
             f"{tool.launcher_basename}-{suffix}() {{ "
-            f"PMOVES_NODE_ID=\"{ident.node_id}\" {tool.launcher_basename} \"$@\"; }}"
+            f"PMOVES_NODE_ID=\"{ident.node_id}\" {tool.launcher_basename} \"\\$@\"; }}"
         )
     return "\n".join(lines)
 
@@ -1417,9 +1438,17 @@ def _render_install_powershell_pin_functions(tool: CliTool,
     lines: list[str] = []
     for ident in identities:
         suffix = _pin_label(ident)
+        # 2026-12-17 fix (Codex review on #3588): `$env:PMOVES_NODE_ID` is
+        # emitted BACKTICK-ESCAPED. These lines land inside the installer's
+        # EXPANDABLE here-string (`$block = @" ... "@`), where an unescaped
+        # `$env:...` is substituted while the INSTALLER runs: with the
+        # variable unset the profile received ` = 'spark'`, with it set,
+        # `spark = 'spark'`. Neither pins the node, so the installed function
+        # called the canonical launcher unbound. `@args` needs no escape --
+        # it carries no `$`.
         lines.append(
             f"function {tool.launcher_basename}-{suffix} {{\n"
-            f"    $env:PMOVES_NODE_ID = '{ident.node_id}'\n"
+            f"    `$env:PMOVES_NODE_ID = '{ident.node_id}'\n"
             f"    & {tool.launcher_basename} @args\n"
             f"    Remove-Item Env:PMOVES_NODE_ID -ErrorAction SilentlyContinue\n"
             f"}}"

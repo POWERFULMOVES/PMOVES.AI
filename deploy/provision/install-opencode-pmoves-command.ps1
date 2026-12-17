@@ -43,7 +43,7 @@ $begin
 # Purpose: OpenCode V2 launched as its PMOVES node identity (no config-file flag; V2 reads opencode.json / .opencode/ itself)
 function opencode-pmoves { & "$cmd" @args }
 function opencode-pmoves-spark {
-    $env:PMOVES_NODE_ID = 'spark'
+    `$env:PMOVES_NODE_ID = 'spark'
     & opencode-pmoves @args
     Remove-Item Env:PMOVES_NODE_ID -ErrorAction SilentlyContinue
 }
