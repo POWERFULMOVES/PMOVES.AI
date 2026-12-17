@@ -103,6 +103,13 @@ DEFAULT_BLOCKLIST_BY_TOOL: dict[str, list[str]] = {
     "kilo":    ["KILOCODE_API_KEY", "KILO_*", "OPENCODE_*"],
     "kimi":    ["KIMI_API_KEY", "MOONSHOT_API_KEY", "KIMI_*"],
     "hermes":  ["HERMES_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "HERMES_*"],
+    # OpenCode V2 reads its own config from disk (~/.config/opencode/opencode.json,
+    # project opencode.json / .opencode/). `OPENCODE_*` are the client's own control
+    # variables, so env.shared must not steer the client. Provider credentials are
+    # deliberately NOT listed: which env spelling the harness answers to is its own
+    # documented precedence, and an unmapped block would be a silent no-op that
+    # reads like a policy.
+    "opencode": ["OPENCODE_*"],
     # MiniMax Code: the client reads its own provider config from
     # ~/.mmx/config.json, so ANTHROPIC_* must not leak in from the shell --
     # it would route the MiniMax backend at an Anthropic endpoint.
@@ -120,6 +127,9 @@ BINARY_BY_TOOL: dict[str, str] = {
     "kilo":    "kilo",
     "kimi":    "kimi",
     "hermes":  "hermes",
+    # OpenCode V2. Its own program, not Kilo's: two registry rows (`opencode`
+    # and `kilocode_glm`), two binaries, two skills dirs.
+    "opencode": "opencode",
     # MiniMax Code (the Mavis desktop client). The `minimax` command is the
     # client's own CLI shim; the desktop install lays it down under
     # ~/.minimax/bin/ (minimax.cmd on Windows). Added 2026-10-26 with the
@@ -142,6 +152,9 @@ DEFAULT_SIGNATURE_ALIASES: dict[str, list[str]] = {
     "kilo":    ["kilo", "kilocode"],
     "kimi":    ["kimi"],
     "hermes":  ["hermes"],
+    # The node-worn identities (`spark-opencode`) bind through the Suffix matcher
+    # in `load_node_identities`; this alias only catches a bare `opencode` signature.
+    "opencode": ["opencode"],
 }
 
 # Name bridges: alias `Z_AI_API_KEY` -> `ZAI_API_KEY` (crush's upstream name).
@@ -155,6 +168,9 @@ DEFAULT_BRIDGES_BY_TOOL: dict[str, list[tuple[str, str]]] = {
     "hermes": [],
     "claude": [],
     "minimax": [],
+    # No bridge: `ZAI_API_KEY` is Crush's upstream name, and no measurement says
+    # OpenCode reads it. A bridge nobody asked for would be a paper-over.
+    "opencode": [],
 }
 
 

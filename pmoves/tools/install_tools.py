@@ -51,6 +51,7 @@ WRAPPERS = [
     ("codex-pmoves.sh", "codex-pmoves", "codex-pmoves.bat"),
     ("kilo-pmoves.sh", "kilo-pmoves", "kilo-pmoves.bat"),
     ("kimi-pmoves.sh", "kimi-pmoves", "kimi-pmoves.bat"),
+    ("opencode-pmoves.sh", "opencode-pmoves", "opencode-pmoves.bat"),
 ]
 
 REPO_ROOT_PLACEHOLDER = "__PMOVES_REPO_ROOT__"

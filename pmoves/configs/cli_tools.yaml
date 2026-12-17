@@ -51,6 +51,15 @@ pmoves_wrappers:
     windows_shim: pmoves/scripts/windows/hermes-pmoves.bat
     drives: hermes (Hermes Agent)
     purpose: "One-shot Hermes bootstrap+launch (profile + MCP + CHIT)"
+  opencode-pmoves:
+    # OpenCode is its own program, not Kilo's runtime: registry row `opencode`
+    # beside `kilocode_glm`, its own binary, its own skills dir. The wrapper
+    # binds the node identity (harness `opencode`) and passes NO config flag --
+    # OpenCode V2 reads opencode.json / .opencode/ itself.
+    script: pmoves/scripts/opencode-pmoves.sh
+    windows_shim: pmoves/scripts/windows/opencode-pmoves.bat
+    drives: opencode (OpenCode V2)
+    purpose: "OpenCode V2 launched as its PMOVES node identity (no config-file flag; V2 reads opencode.json / .opencode/ itself)"
   minimax-pmoves:
     # This family's launcher is GENERATOR-MANAGED in deploy/provision/, not a
     # hand-written pmoves/scripts/ wrapper -- so `script:` points at the
@@ -149,7 +158,7 @@ host_clis:
       linux: "curl -fsSL https://tailscale.com/install.sh | sh"
     check: "tailscale version"
   opencode:
-    purpose: "OpenCode — KiloCode runtime (kilo-pmoves selects per-node configs)"
+    purpose: "OpenCode V2 — open-source coding agent harness (registry row opencode); opencode-pmoves launches it as the node identity"
     required: false
     install:
       windows: "winget install sst.opencode  # or: curl -fsSL https://opencode.ai/install | bash"

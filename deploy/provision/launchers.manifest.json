@@ -428,6 +428,62 @@
       "sha256": "6b8f8d9f0df4bad899636324d21c2a27a197296d1936a2b52be6a619a59e49c4"
     },
     {
+      "bytes": 4129,
+      "executable": true,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/install-opencode-pmoves-command.sh",
+      "sha256": "23b40ebb5eb0d54f6003e93a4ed14526d26a769e0b24fe6ac442d3d0bee3350a"
+    },
+    {
+      "bytes": 4044,
+      "executable": false,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/install-opencode-pmoves-command.ps1",
+      "sha256": "0fc312d8d08474f65b7c83403a4fe05ed1012f5cc3913a1bc21af95d8ba8bcd4"
+    },
+    {
+      "bytes": 7651,
+      "executable": true,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/opencode-pmoves.sh",
+      "sha256": "ef0924ea25d9f6a3c000c83298c28d27238ff61b9cd8841b93bd348ecaba5f5c"
+    },
+    {
+      "bytes": 5917,
+      "executable": false,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/opencode-pmoves.ps1",
+      "sha256": "16f088b967ec7380fdd76c5fcdbd73657bd2c8373eeba0b8a326fc92d487e4f7"
+    },
+    {
+      "bytes": 753,
+      "executable": false,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/opencode-pmoves.cmd",
+      "sha256": "9fc15fec20c0a9372aaefc447c920b4a44eaa85f617a5aca1c33f12f2a3bb09f"
+    },
+    {
+      "bytes": 1687,
+      "executable": true,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/opencode-pmoves-spark.sh",
+      "sha256": "296ba1b8057dc54b4ff89881ca48dc22d6869ca4e2f59bda0e22618fd9a6f260"
+    },
+    {
+      "bytes": 1155,
+      "executable": false,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/opencode-pmoves-spark.ps1",
+      "sha256": "1becc4e1d30e673ffcece948050e814608461a2c25e665f234c06529230d3e98"
+    },
+    {
+      "bytes": 780,
+      "executable": false,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/opencode-pmoves-spark.cmd",
+      "sha256": "9f9d4581459f157952c6630700f6937500ce649a4faeb54113e93514aa890529"
+    },
+    {
       "bytes": 4021,
       "executable": true,
       "managed_by": "generator",
@@ -464,6 +520,6 @@
     }
   ],
   "generator_version": "1.0.0",
-  "identity_count": 12,
-  "tool_count": 8
+  "identity_count": 13,
+  "tool_count": 9
 }
