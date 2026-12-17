@@ -83,7 +83,7 @@ for var in \
     # stale-credential incident class. Non-hazard vars keep unset-guard
     # semantics below (an explicit export still wins).
     case "$var" in
-      NATS_URL|SUPABASE_URL|SUPABASE_SERVICE_KEY|SUPABASE_SERVICE_ROLE_KEY)
+      NATS_URL|SUPABASE_URL|SUPABASE_ANON_KEY|SUPABASE_SERVICE_KEY|SUPABASE_SERVICE_ROLE_KEY)
         export "$var"="${ENV_MAP[$var]}"
         ;;
       *)

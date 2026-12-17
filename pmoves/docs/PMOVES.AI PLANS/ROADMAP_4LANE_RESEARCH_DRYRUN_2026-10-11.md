@@ -14,7 +14,7 @@ _Operator directive (DARKXSIDE 2026-10-09): Composio MCP on KVMs, VSS comfy-voic
 1. Repair the Hostinger SSH key through the funnel (`secrets-funnel`) — do NOT hand-place in `env.tier-*`.
 2. Verify `ssh kvm2 echo ok` from SPARK (or via tailnet route).
 3. Deploy `@composio/mcp` Docker on kvm2: `/opt/composio-mcp/.env` carrying `COMPOSIO_API_KEY`, loopback bind, SSE health probe.
-4. Wire `COMPOSIO_MCP_ENDPOINT=http://kvm2:<PORT>/sse` into `mcp_inventory.json` (streamable-http) once tailnet route exists.
+4. Wire the Composio endpoint into `mcp_inventory.json` once tailnet route exists — endpoint transport must match the deployed `@composio/mcp` server: `/sse` for the legacy SSE transport, `/mcp` for streamable-http. Do not mix them; pick at deploy time and keep the inventory entry consistent.
 5. A0 on 5090 is also working Composio — **coordinate before any deploy** to avoid duplicate kvm selections.
 
 ## Lane 2 — VSS (comfy voice) service
@@ -33,7 +33,7 @@ _Operator directive (DARKXSIDE 2026-10-09): Composio MCP on KVMs, VSS comfy-voic
 
 **Dry-run steps:**
 1. Crawl/refresh playlist rows (namespace `darkxside`), filter provisioning-script videos.
-2. Per JONS node: `make jetson-verify DEVICE=nemotron-N` baseline before touching anything.
+2. Per JONS node: `make jetson-verify DEVICE=nemotron-1` (or `nemotron-2`) baseline before touching anything — the Makefile and `verify-jetson-fleet.sh` hard-fail on anything else; `DEVICE=nemotron-N` is a placeholder, not a valid invocation.
 3. Diff current JONS firmware/compose against the playlist's latest provisioning scripts.
 4. Apply updates one node at a time (sequenced, not parallel), re-verify each.
 
