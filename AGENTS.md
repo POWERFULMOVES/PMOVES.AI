@@ -120,7 +120,7 @@ Don't dump everything into AGENTS.md. The tiered context map:
 |---|---|
 | Service ports, URLs, health endpoints | [`.claude/CATALOG.md`](.claude/CATALOG.md) |
 | Full Known Roads, dev patterns, CHIT, skill pairings, debug recipes | [`.claude/PATTERNS.md`](.claude/PATTERNS.md) |
-| Emperor-CHIT-Humility disclosure checklist | [`.claude/BOOTSTRAP.md`](.claude/BOOTSTRAP.md) |
+| AGInT-CHIT-Humility disclosure checklist | [`.claude/BOOTSTRAP.md`](.claude/BOOTSTRAP.md) |
 | Who is working on what right now | [`pmoves/docs/AGENTS/AGNOTE4482PHI.t1.md`](pmoves/docs/AGENTS/AGNOTE4482PHI.t1.md) |
 | Cold-start orientation (read this first on fresh sessions) | [`pmoves/docs/AGENTS/AGNOTE4482_SITREP.md`](pmoves/docs/AGENTS/AGNOTE4482_SITREP.md) |
 | Architecture thesis | [`pmoves/docs/architecture/PMOVES_MOF_ARCHITECTURE.md`](pmoves/docs/architecture/PMOVES_MOF_ARCHITECTURE.md) |
