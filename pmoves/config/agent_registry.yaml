@@ -812,6 +812,48 @@ agents:
       compose_profile: null
     description: "MiniMax Code (MCode) as a PMOVES harness. ACP entry minimax-code v0.2.7 (@minimax-ai/code@0.2.7 acp). Identity binds through the minimax-code harness key; on node 5090 that resolves the mavis passport."
 
+  opencode_spark:
+    name: "SPARK OpenCode"
+    class: standard
+    # Same shape as claude_spark / kimi_spark: a CLI session a human drives. The
+    # node-worn identity of the `opencode` harness row above (the minimax_code
+    # row between them arrived on main independently).
+    # Harness `opencode` (pmoves/scripts/opencode-pmoves.sh passes it to
+    # pm_node_identity), so node-vocabulary.yaml spark.default_identity.opencode
+    # binds here instead of launching unbound.
+    primary_type: ui
+    secondary_type: agent
+    # No listening socket. A CLI session, not a service.
+    port: null
+    health: null
+    layers:
+      - L0
+      - L2
+      - L4
+    evolution_stage: stage_1
+    # Card 00000000-0000-4000-8000-000000000058 (spark-opencode, interim) --
+    # the spelling cipher's assertAgentId answers to; matches
+    # node-vocabulary.yaml spark.cipher_agent_id.opencode. Self-declared by the
+    # wearer 2026-12-17. The model riding it (glm-5.4 on the Z.AI coding plan
+    # at declaration) is attributed in identity_vocabulary.yaml, never keyed.
+    signature: spark-opencode
+    # Publishes nothing today; roster and bus wiring are later OpenCode lanes
+    # and declaring their subjects before a publisher exists is the
+    # undeclared-emission defect #2734 exists to catch.
+    nats:
+      publishes: []
+      subscribes: []
+    topology:
+      node_affinity: [spark]
+      team: orchestration
+      ci_runner: null
+      compose_profile: null
+    description: >-
+      SPARK (DGX Spark, GB10, ARM64) node OpenCode identity
+      (PMOVES-SPARK-OPENCODE). A preference, not an exclusive claim, same
+      posture as claude_spark. opencode-pmoves launches it with the harness's
+      own full tool set; it delegates coordination to the node_steward role.
+
   darkxside_persona:
     name: "DARKXSIDE Persona"
     class: specialized
