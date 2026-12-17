@@ -50,7 +50,10 @@ def test_redact_url_with_password(main_mod):
     url = "nats://nats:secret@nats:4222"
     redacted = main_mod._redact_url(url)
     assert "secret" not in redacted
-    assert "***" in redacted
+    # Unified with services/common/nats_client.redact_url: userinfo is
+    # stripped, not masked, so no "@" (and no username) survives.
+    assert redacted == "nats://nats:4222"
+    assert "@" not in redacted
 
 def test_redact_url_no_password(main_mod):
     url = "nats://nats:4222"
