@@ -45,6 +45,27 @@ by that twice in one week:
     retrieval-path fixes, squash-merged). It touches `hirag-client.ts`,
     `mcp-sse.ts`, `embedding.ts` and tests, not `auth.ts` (byte-identical at
     both, `git diff --quiet`); all citations re-verified, only PIN moved.
+  * 2026-12-16 bumped the pin — `3491aec89` -> `ffa7d65ba` (fork PR #38, the
+    lint-autofix pass: unused TokenRecord removed, anonymous middleware
+    tightened, `void x.close()` -> `.catch()`). `auth.ts` shrank 262 -> 249
+    lines, so every citation moved again:
+
+        Single-token mode              112 ->  105
+        !token.startsWith('cipher_')   114 ->  107
+        agentId: 'bootstrap'           117 ->  110
+        Per-agent token mode           123 ->  116
+        token.slice(7)                 124 ->  117
+        records.length === 0           169 ->  162
+        const record = records[0]      174 ->  167
+        !legacyToken && skipIfUnset    215 ->  208
+        req.agentId = undefined        222 ->  215
+
+    and the `pmoves-auth` write sites moved
+
+        136 -> 129, 156 -> 149, 164 -> 157, 179 -> 172, 189 -> 182, 219 -> 212
+
+    Caught by this test in CI on the promotion PR that moved the gitlink —
+    the boring case working as designed, on the third bump in a row.
   * 2026-11-19 bumped the pin -- `cd426d505` -> `3491aec89` (fork PR #33,
     `CIPHER_AUTH_REQUIRED`: a bearer-less request is REFUSED when that knob is
     set, and dev mode is announced once on stderr). It touches `auth.ts`
@@ -95,43 +116,43 @@ AUTH_TS = REPO_ROOT / SUBMODULE / "src" / "pmoves" / "auth.ts"
 
 # The commit these line numbers were read at. Advancing the gitlink without
 # updating this constant is the drift this file exists to catch.
-PIN = "3491aec89acfebcf4fdd6535266b3064fac1c072"
+PIN = "ffa7d65ba80990bc109a4896a9d63d26d1134c52"
 
 # line -> a fragment that must appear on it. Keep in sync with the tables in
 # TAC_CIPHER.md, cipher_identity.py and the cipher-memory SKILL.
 CITATIONS = {
-    112: "Single-token mode",
-    114: "!token.startsWith('cipher_')",
-    117: "agentId: 'bootstrap'",
-    123: "Per-agent token mode",
-    124: "token.slice(7)",
-    169: "records.length === 0",
-    174: "const record = records[0]",
-    215: "!legacyToken && skipIfUnset",
-    222: "req.agentId = undefined",
+    105: "Single-token mode",
+    107: "!token.startsWith('cipher_')",
+    110: "agentId: 'bootstrap'",
+    116: "Per-agent token mode",
+    117: "token.slice(7)",
+    162: "records.length === 0",
+    167: "const record = records[0]",
+    208: "!legacyToken && skipIfUnset",
+    215: "req.agentId = undefined",
 }
 
 # Every `pmoves-auth:` stderr line the auth module emits at PIN. These are what
 # the preflight / launcher rule-out (`grep pmoves-auth`) must catch, and each
 # of them answered with a revocation-shaped 401 before fork PR #28.
 AUTH_EMIT_SITES = {
-    136: "SUPABASE_SERVICE_KEY not set",   # `pmoves-auth: ${reason} — cannot resolve …`
-    156: "token lookup returned HTTP",     # `pmoves-auth: Supabase ${reason}`
-    164: "a non-array body",               # `pmoves-auth: Supabase ${reason}`
-    179: "a row with no agent_id",         # `pmoves-auth: Supabase ${reason}`
-    189: "token resolution failed",        # `pmoves-auth: token resolution failed — ${error}`
-    219: "serving unauthenticated requests",  # NEW at this pin: the dev-mode announcement
+    129: "SUPABASE_SERVICE_KEY not set",   # `pmoves-auth: ${reason} — cannot resolve …`
+    149: "token lookup returned HTTP",     # `pmoves-auth: Supabase ${reason}`
+    157: "a non-array body",               # `pmoves-auth: Supabase ${reason}`
+    172: "a row with no agent_id",         # `pmoves-auth: Supabase ${reason}`
+    182: "token resolution failed",        # `pmoves-auth: token resolution failed — ${error}`
+    212: "serving unauthenticated requests",  # the dev-mode announcement
 }
 
 # Files that quote the numbers above, and the substrings that must be present.
 # A doc citing `:79` after the pin moved to c88b009a2 is pointing a reviewer at
 # the wrong statement — which is exactly how the first round went wrong.
 DOC_CITATIONS = {
-    Path("pmoves") / "docs" / "TAC" / "TAC_CIPHER.md": ["`:114`", "`:117`", "`:169`", "`:215`"],
-    Path("pmoves") / "tools" / "cipher_identity.py": ["auth.ts:114", "auth.ts:117", "auth.ts:112-121", "auth.ts:215-223"],
-    Path("pmoves") / "tests" / "tools" / "test_cipher_identity.py": ["auth.ts:114", "auth.ts:117", "auth.ts:124", "auth.ts:215"],
-    Path("pmoves") / "docs" / "PMOVESCHIT" / "CHIT_FORKS.md": ["auth.ts:114,117"],
-    Path(".claude") / "skills" / "pmoves-cipher-memory" / "SKILL.md": ["auth.ts:114", "`3491aec89`", ":123-195", ":112-121", ":215-223"],
+    Path("pmoves") / "docs" / "TAC" / "TAC_CIPHER.md": ["`:107`", "`:110`", "`:162`", "`:208`"],
+    Path("pmoves") / "tools" / "cipher_identity.py": ["auth.ts:107", "auth.ts:110", "auth.ts:116-189", "auth.ts:105-114", "auth.ts:208-216"],
+    Path("pmoves") / "tests" / "tools" / "test_cipher_identity.py": ["auth.ts:107", "auth.ts:110", "auth.ts:117", "auth.ts:208"],
+    Path("pmoves") / "docs" / "PMOVESCHIT" / "CHIT_FORKS.md": ["auth.ts:107,110"],
+    Path(".claude") / "skills" / "pmoves-cipher-memory" / "SKILL.md": ["auth.ts:107", "`ffa7d65ba`", ":116-189", ":105-114", ":208-216"],
 }
 
 # Exact citation text that was correct at an EARLIER pin. TAC_CIPHER.md's pin
@@ -142,18 +163,22 @@ STALE_MARKERS = {
         "`:79`", "`:103`",                                   # e24f1323
         "| `:46` `if", "`:54`–`:60` per-agent", "`:82`–`:84`", "`:106`–`:108` |",  # 975e02e6..36b28d0f
         "| `:95` `if", "`:104`–`:105` per-agent", "`:150`–`:155` the", "`:191`–`:193` |",  # cd426d505
+        "| `:114` `if (!token.startsWith('cipher_'))` | bearer lacks the prefix | `:117` **`'bootstrap'`",  # 3491aec89
     ],
     Path("pmoves") / "tools" / "cipher_identity.py": [
         "auth.ts:46", "auth.ts:49", "auth.ts:44-52", "auth.ts:54-91", "auth.ts:106-109",
         "auth.ts:93-102", "auth.ts:104-176", "auth.ts:191-194",  # cd426d505
+        "auth.ts:112-121", "auth.ts:123-195", "auth.ts:215-223",  # 3491aec89
     ],
     Path("pmoves") / "tests" / "tools" / "test_cipher_identity.py": [
         "auth.ts:46", "auth.ts:49", "auth.ts:60", "auth.ts:106",
         "auth.ts:93-102", "auth.ts:104-176", "auth.ts:191-194",  # cd426d505
+        "auth.ts:114", "auth.ts:124",  # 3491aec89
     ],
     Path("pmoves") / "docs" / "PMOVESCHIT" / "CHIT_FORKS.md": ["file: Pmoves-cipher/src/pmoves/auth.ts:46,49"],
     Path(".claude") / "skills" / "pmoves-cipher-memory" / "SKILL.md": [
         ":44-52", ":54-91", ":106-109",  # the pre-#3189 numbers
+        ":123-195", ":112-121", ":215-223",  # 3491aec89
     ],
 }
 
