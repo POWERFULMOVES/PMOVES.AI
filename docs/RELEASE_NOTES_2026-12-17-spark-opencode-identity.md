@@ -1,6 +1,6 @@
 # Release Notes — PMOVES-SPARK-OPENCODE Identity (2026-12-17)
 
-**PR:** the pull request carrying branch `feat/register-spark-opencode-identity`
+**PR:** #3588 (`feat/register-spark-opencode-identity`)
 **Suit concern:** `pmoves/config/*` identity, `pmoves/scripts/opencode-pmoves*`,
 `deploy/provision/*opencode*`
 
