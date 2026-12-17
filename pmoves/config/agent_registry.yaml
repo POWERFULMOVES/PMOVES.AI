@@ -818,6 +818,12 @@ agents:
     # Same shape as claude_spark / kimi_spark: a CLI session a human drives. The
     # node-worn identity of the `opencode` harness row above (the minimax_code
     # row between them arrived on main independently).
+    # KEY ORDER IS RELATIONAL, NOT HIERARCHICAL (operator, 2026-12-17): either
+    # order names the same identity at a different scale -- `opencode_spark`
+    # reads from the harness (this harness, on spark), `spark_opencode` from the
+    # node. This order is kept for two mechanical reasons only: the three
+    # sibling keys use it, and the launcher generator names the per-node pin by
+    # stripping the `<harness>_` prefix.
     # Harness `opencode` (pmoves/scripts/opencode-pmoves.sh passes it to
     # pm_node_identity), so node-vocabulary.yaml spark.default_identity.opencode
     # binds here instead of launching unbound.
