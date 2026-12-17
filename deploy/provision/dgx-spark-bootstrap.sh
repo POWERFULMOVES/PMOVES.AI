@@ -211,6 +211,32 @@ install_nvidia_container_toolkit() {
 }
 
 # ------------------------------------------------------------------
+# inotify watcher ceiling (agent harnesses)
+# ------------------------------------------------------------------
+raise_inotify_watches() {
+  log_section "Raising inotify watcher limits"
+
+  # Watcher-heavy agent harnesses (kimi-code, OpenCode, VS Code, chokidar
+  # sidecars) watching the 60+-submodule repo trees exhaust the 65536
+  # default; kimi-pmoves on PMOVES-SPARK died with ENOSPC 2026-12-17.
+  # See deploy/provision/raise-inotify-watches.sh for the standalone form.
+  local target_watches=524288
+  local target_instances=512
+  local current
+  current="$(sysctl -n fs.inotify.max_user_watches)"
+  if (( current >= target_watches )); then
+    log "fs.inotify.max_user_watches already ${current} — nothing to do"
+    return 0
+  fi
+
+  sysctl -w "fs.inotify.max_user_watches=${target_watches}"
+  sysctl -w "fs.inotify.max_user_instances=${target_instances}"
+  printf 'fs.inotify.max_user_watches=%s\nfs.inotify.max_user_instances=%s\n' \
+    "${target_watches}" "${target_instances}" > /etc/sysctl.d/99-pmoves-inotify.conf
+  log "inotify raised: watches ${current} -> ${target_watches} (persisted)"
+}
+
+# ------------------------------------------------------------------
 # uv (Python package manager)
 # ------------------------------------------------------------------
 install_uv() {
@@ -593,6 +619,7 @@ main() {
   install_system_packages
   install_docker
   install_nvidia_container_toolkit
+  raise_inotify_watches
   install_uv
   install_gh_cli
   install_ollama
