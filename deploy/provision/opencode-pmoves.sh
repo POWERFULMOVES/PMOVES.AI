@@ -89,7 +89,7 @@ fi
 # bearing lines through for shell expansion), then source it auto-export.
 ENVF="${PMOVES_ENV_SHARED:-$ROOT/pmoves/env.shared}"
 if [ -f "$ENVF" ]; then
-  blocklist='^(OPENCODE_.*)$'
+  blocklist='^(OPENCODE_.*|CIPHER_API_TOKEN)$'
   set +H 2>/dev/null || true
   tmpf=$(mktemp)
   n=0

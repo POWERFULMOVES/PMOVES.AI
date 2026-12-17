@@ -55,7 +55,8 @@ if (Test-Path $envf) {
     # These control the opencode SDK itself, not MCP creds -- sourcing them would
     # clobber session state or force API billing.
     $blocklist = @(
-        'OPENCODE_*'
+        'OPENCODE_*',
+        'CIPHER_API_TOKEN'
     ) -replace '\*', '.*'
 
     # Pass 1: read KEY=VALUE verbatim into an ordered map, skipping blocklisted keys.
