@@ -45,6 +45,11 @@ by that twice in one week:
     retrieval-path fixes, squash-merged). It touches `hirag-client.ts`,
     `mcp-sse.ts`, `embedding.ts` and tests, not `auth.ts` (byte-identical at
     both, `git diff --quiet`); all citations re-verified, only PIN moved.
+  * 2026-12-17 bumped the pin — `ffa7d65ba` -> `a63831e96` (fork PR #37,
+    announce-routable-host: explicit PMOVES_ANNOUNCE_HOST always wins,
+    60s heartbeat, Node 32-bit ms clamp). It touches `rest-server.ts`,
+    NOT `auth.ts` (blob identical, `git diff --quiet`); all nine citations
+    re-verified at the same lines, only PIN moved. The boring case.
   * 2026-12-16 bumped the pin — `3491aec89` -> `ffa7d65ba` (fork PR #38, the
     lint-autofix pass: unused TokenRecord removed, anonymous middleware
     tightened, `void x.close()` -> `.catch()`). `auth.ts` shrank 262 -> 249
@@ -116,7 +121,7 @@ AUTH_TS = REPO_ROOT / SUBMODULE / "src" / "pmoves" / "auth.ts"
 
 # The commit these line numbers were read at. Advancing the gitlink without
 # updating this constant is the drift this file exists to catch.
-PIN = "ffa7d65ba80990bc109a4896a9d63d26d1134c52"
+PIN = "a63831e968bfb47661e90aadcc7d0fd6969b0502"
 
 # line -> a fragment that must appear on it. Keep in sync with the tables in
 # TAC_CIPHER.md, cipher_identity.py and the cipher-memory SKILL.
