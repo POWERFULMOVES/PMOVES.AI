@@ -533,6 +533,22 @@ signatures:
       - cross-platform
     description: "Hermes-Agent-native node persona -- first PMOVES fleet node whose primary runtime is Hermes Agent (Nous Research), not Claude Code/Codex. Legacy Pascal GTX 1070; light-GPU dev/ops. H-half mirror of signing card ...0013 (agent_id missling-link)."
 
+  spark-opencode:
+    agent_id: "spark-opencode"
+    display_name: "PMOVES-SPARK-OPENCODE"
+    glyph: "☰"              # ☰ three stacked lines, one block -- the Three-Body bodies carried by one harness
+    color: "#4338CA"             # Indigo-700 -- unclaimed hue family on this node (spark-claude lime, spark-crush fuchsia)
+    accent: "#818CF8"            # Indigo-400
+    voice: analytical             # measured-first: read the docs, probe the binary, then write down what held
+    co_author: "PMOVES-SPARK-OPENCODE (pmoves-spark) <opencode@pmoves.ai>"
+    node: "spark"
+    resonance:
+      - harness-native-seams
+      - measured-evidence
+      - agintz-portability
+      - arm64-compute
+    description: "OpenCode (V2) harness identity on PMOVES-SPARK (register form PMOVES-SPARK-OPENCODE; self-declared by the wearer 2026-12-17). Sibling of spark-claude and spark-kimi on the same node. H-half mirror of signing card ...0058 (agent_id spark-opencode, interim). The model riding it is attributed, never keyed -- glm-5.4 on the Z.AI coding plan at declaration."
+
   spark-claude:
     agent_id: "spark-claude"
     display_name: "SPARK Claude"

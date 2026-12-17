@@ -36,6 +36,8 @@ teams:
     - mavis
     # MiniMax Code (MCode) desktop coordinator identity on the operator's host.
     - bunny_mcode
+    # OpenCode V2 CLI identity on the SPARK (cipher card spark-opencode)
+    - opencode_spark
     - missinglinc_validator
     # The session role every node's launcher starts in; orchestration is the
     # team its CLI identities (claude_b850, claude_4090, ...) already sit in.

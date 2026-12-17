@@ -407,8 +407,9 @@ def main(argv: list[str]) -> int:
 
 
     # Harness keys the launchers actually request (verified by grepping the
-    # --harness invocations in pmoves/scripts/claude-pmoves.sh and crush-pmoves).
-    _LAUNCHER_HARNESSES = frozenset({"claude-code", "crush", "kimi"})
+    # --harness invocations in pmoves/scripts/claude-pmoves.sh, crush-pmoves
+    # and opencode-pmoves.sh).
+    _LAUNCHER_HARNESSES = frozenset({"claude-code", "crush", "kimi", "opencode"})
 
     # 5. Vocabulary default_identity -> registry/teams coupling --------------
     # `node-vocabulary.yaml` declares WHO a session on a node is:
