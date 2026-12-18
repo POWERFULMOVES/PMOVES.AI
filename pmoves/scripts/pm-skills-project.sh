@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# pm-skills-project.sh — project .claude/skills into every harness's skills dir.
+# pm-skills-project.sh — project the PMOVES-skills catalog and .claude/skills
+# into every harness's skills dir.
 # ===========================================================================
 # WHY THIS EXISTS
 # ---------------
@@ -16,12 +17,23 @@
 # three times on 2026-10-11) and tracked copies drift. Each launcher calls this
 # once at launch; a stamp file makes the call free when nothing changed.
 #
+# TWO SOURCES, CATALOG FIRST
+# --------------------------
+# Operator direction, 2026-12-18: skills come from the PMOVES-skills catalog
+# (the skills/PMOVES-skills submodule, POWERFULMOVES/PMOVES-skills on the
+# PMOVES.AI-Edition-Hardened branch); Archon and the other providers consume
+# it like every harness. The catalog's skills/<category>/<name>/ tree is
+# projected first, then the repo's own .claude/skills/, so a repo copy of the
+# same name wins while skills finish moving into the catalog
+# (PMOVES-skills #10). A checkout whose submodule is not populated projects
+# .claude/skills alone and says so.
+#
 # THE STAMP IS A CONTENT FINGERPRINT, NOT AN MTIME
 # -----------------------------------------------
 # Review finding on #3351 (kilo, 2026-10-11): an mtime stamp (`find -newer`)
 # sees files that appeared or changed and is blind to files that vanished, so
 # a deleted skill would keep its ghost copies in every harness dir forever.
-# The stamp therefore records a checksum over every file under .claude/skills
+# The stamp therefore records a checksum over every file under both sources
 # (relative path + cksum), plus the list of skill names that were projected.
 # Any difference re-runs the CLI; names that were projected last time and no
 # longer exist in the source are removed from each projection dir, so the
@@ -37,16 +49,21 @@
 #
 # On return, ALWAYS set:
 #   PM_SKILLS_OK     1 projected, 2 skipped (fingerprint unchanged since the
-#                    last projection), 0 not projected (no CLI, or it failed)
+#                    last projection), 3 nothing to project (neither source
+#                    exists), 0 not projected (no CLI, or it failed)
 #   PM_SKILLS_LINE   one line for stderr, prefixed by the caller
 #
 # Overrides:
 #   PM_SKILLS_CLI    path to a CLI to run instead of the discovered one (tests)
 #   FORCE=1 (2nd arg) ignore the stamp
 #
+#   PM_SKILLS_NPX    npm spec for the npx fallback (default skills@1.6.0)
+#
 # CLI RESOLUTION, in order: PM_SKILLS_CLI; the built local fork
-# (skills/PMOVES-skills/dist present, run through bin/cli.mjs); `npx -y skills`
-# (upstream package, same agent table). No node and no npx -> WARN, OK=0.
+# (skills/PMOVES-skills/bin/cli.mjs and the dist/cli.mjs it loads, run with
+# node); `npx -y $PM_SKILLS_NPX`, PINNED to the upstream release the fork is
+# based on (review finding: an unpinned `npx -y skills` runs whatever npm
+# serves that day on every node). No node and no npx -> WARN, OK=0.
 
 PM_SKILLS_AGENTS="codex opencode kimi-code-cli kilo crush hermes-agent"
 # Project-level dirs those agents read (skills/PMOVES-skills/src/agents.ts;
@@ -54,6 +71,14 @@ PM_SKILLS_AGENTS="codex opencode kimi-code-cli kilo crush hermes-agent"
 # projected are ever removed from them.
 PM_SKILLS_DIRS=".agents/skills .kilocode/skills .crush/skills .hermes/skills"
 PM_SKILLS_STAMP_REL=".agents/.pmoves-skills-stamp"
+# The catalog's skills live under skills/<category>/<name>/, and the CLI only
+# walks categories when it is pointed at the catalog's repo root (pointed at
+# skills/ itself it stops at the few category dirs that carry a SKILL.md of
+# their own; measured 2026-12-18: 3 skills instead of 95). So the CLI gets the
+# root and the fingerprint reads skills/.
+PM_SKILLS_CATALOG_ROOT_REL="skills/PMOVES-skills"
+PM_SKILLS_CATALOG_REL="$PM_SKILLS_CATALOG_ROOT_REL/skills"
+PM_SKILLS_LOCAL_REL=".claude/skills"
 
 # Checksum over every file under the source tree: "relative-path crc size" per
 # file, sorted, then one cksum over that listing. cksum is POSIX, so this runs
@@ -65,10 +90,12 @@ pm_skills_fingerprint() {
   done | cksum | tr -d ' \t'
 }
 
-# One skill name per line (directories holding a SKILL.md), sorted.
+# One skill name per line (directories holding a SKILL.md), sorted. The
+# catalog nests skills one level deeper (skills/<category>/<name>/SKILL.md),
+# so both depths count.
 pm_skills_names() {
   local src="$1" f
-  find "$src" -mindepth 2 -maxdepth 2 -name SKILL.md -print 2>/dev/null | while IFS= read -r f; do
+  find "$src" -mindepth 2 -maxdepth 3 -name SKILL.md -print 2>/dev/null | while IFS= read -r f; do
     f="${f%/SKILL.md}"
     printf '%s\n' "${f##*/}"
   done | LC_ALL=C sort
@@ -79,15 +106,29 @@ pm_skills_project() {
   PM_SKILLS_OK=0
   PM_SKILLS_LINE=""
 
-  local src="$root/.claude/skills" stamp="$root/$PM_SKILLS_STAMP_REL"
-  if [ ! -d "$src" ]; then
-    PM_SKILLS_LINE="skills=SKIP (no $src)"
+  local stamp="$root/$PM_SKILLS_STAMP_REL" rel
+  local -a srcs=()
+  for rel in "$PM_SKILLS_CATALOG_REL" "$PM_SKILLS_LOCAL_REL"; do
+    if [ -d "$root/$rel" ] && [ -n "$(pm_skills_names "$root/$rel")" ]; then
+      srcs+=("$rel")
+    fi
+  done
+  if [ "${#srcs[@]}" -eq 0 ]; then
+    PM_SKILLS_OK=3
+    PM_SKILLS_LINE="skills=SKIP (no $PM_SKILLS_CATALOG_REL and no $PM_SKILLS_LOCAL_REL under $root)"
     return 0
   fi
+  local srclabel="${srcs[*]}"
+  srclabel="${srclabel// / + }"
 
   local fp names
-  fp="$(pm_skills_fingerprint "$src")"
-  names="$(pm_skills_names "$src")"
+  # The harness list is part of the fingerprint, so adding a harness re-projects.
+  fp="$(
+    printf 'agents %s\n' "$PM_SKILLS_AGENTS"
+    for rel in "${srcs[@]}"; do printf '%s %s\n' "$rel" "$(pm_skills_fingerprint "$root/$rel")"; done
+  )"
+  fp="$(printf '%s\n' "$fp" | cksum | tr -d ' \t')"
+  names="$(for rel in "${srcs[@]}"; do pm_skills_names "$root/$rel"; done | LC_ALL=C sort -u)"
 
   local old_fp="" old_names=""
   if [ -f "$stamp" ]; then
@@ -97,38 +138,46 @@ pm_skills_project() {
 
   if [ "$force" != "1" ] && [ -n "$old_fp" ] && [ "$old_fp" = "$fp" ]; then
     PM_SKILLS_OK=2
-    PM_SKILLS_LINE="skills=fresh (.claude/skills unchanged since the last projection, $PM_SKILLS_STAMP_REL)"
+    PM_SKILLS_LINE="skills=fresh ($srclabel unchanged since the last projection, $PM_SKILLS_STAMP_REL)"
     return 0
   fi
 
   local -a cmd
   if [ -n "${PM_SKILLS_CLI:-}" ]; then
     cmd=("$PM_SKILLS_CLI")
-  elif [ -f "$root/skills/PMOVES-skills/dist/cli.mjs" ] && command -v node >/dev/null 2>&1; then
+  elif [ -f "$root/skills/PMOVES-skills/bin/cli.mjs" ] && [ -f "$root/skills/PMOVES-skills/dist/cli.mjs" ] \
+    && command -v node >/dev/null 2>&1; then
     cmd=(node "$root/skills/PMOVES-skills/bin/cli.mjs")
   elif command -v npx >/dev/null 2>&1; then
-    cmd=(npx -y skills)
+    cmd=(npx -y "${PM_SKILLS_NPX:-skills@1.6.0}")
   else
     PM_SKILLS_LINE="WARN: skills=NO-CLI -- neither a built skills/PMOVES-skills (pnpm -C skills/PMOVES-skills install && pnpm -C skills/PMOVES-skills build) nor npx on PATH; the other harnesses keep their last projection"
     return 0
   fi
 
-  local -a args=(add ./.claude/skills -s '*' -y --copy)
+  local -a agents=()
   local agent
   for agent in $PM_SKILLS_AGENTS; do
-    args+=(-a "$agent")
+    agents+=(-a "$agent")
   done
 
+  # One CLI call per source, catalog first; the run fails if any call fails.
   local log
   log="$(mktemp 2>/dev/null || printf '%s/pm-skills-project.%s.log' "${TMPDIR:-/tmp}" "$$")"
-  if (cd "$root" && DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 "${cmd[@]}" "${args[@]}" >"$log" 2>&1); then
+  if (
+    cd "$root" || exit 1
+    for rel in "${srcs[@]}"; do
+      [ "$rel" = "$PM_SKILLS_CATALOG_REL" ] && rel="$PM_SKILLS_CATALOG_ROOT_REL"
+      DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 "${cmd[@]}" add "./$rel" -s '*' -y --copy "${agents[@]}" || exit 1
+    done
+  ) >"$log" 2>&1; then
     # Sync removals: a name we projected last time that is gone from the
     # source loses its copy in every projection dir. Nothing else is touched.
     local removed=0 name dir
     if [ -n "$old_names" ]; then
       while IFS= read -r name; do
         [ -n "$name" ] || continue
-        if printf '%s\n' "$names" | grep -qx -- "$name"; then
+        if printf '%s\n' "$names" | grep -qxF -- "$name"; then
           continue
         fi
         for dir in $PM_SKILLS_DIRS; do
@@ -144,7 +193,7 @@ EOF
     local n
     n="$(printf '%s\n' "$names" | grep -c . | tr -d ' ')"
     PM_SKILLS_OK=1
-    PM_SKILLS_LINE="skills=projected (${n} skills -> ${PM_SKILLS_AGENTS// /, }"
+    PM_SKILLS_LINE="skills=projected (${n} skills from ${srclabel} -> ${PM_SKILLS_AGENTS// /, }"
     if [ "$removed" -gt 0 ]; then
       PM_SKILLS_LINE="${PM_SKILLS_LINE}; ${removed} stale copies removed"
     fi

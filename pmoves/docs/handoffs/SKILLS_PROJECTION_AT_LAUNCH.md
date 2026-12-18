@@ -1,5 +1,15 @@
 # Skills projection at launch — handoff
 
+## Update 2026-12-18: the catalog is the source
+
+Operator direction, 2026-12-18: launchers copy skills from the PMOVES-skills catalog, the same way every other agent gets them; Archon is one provider, not the source. What changed on this branch:
+
+- `pm-skills-project.sh` projects two sources, catalog first: `skills/PMOVES-skills` (the submodule; the fingerprint reads its `skills/<category>/<name>/` tree) and then `.claude/skills`, so a repo copy of the same name wins while skills finish moving into the catalog (PMOVES-skills #10). A checkout without the submodule projects `.claude/skills` alone. Measured with the fork CLI on a scratch tree: 99 skills reached `.agents/skills`, `.crush/skills` and `.hermes/skills`. The CLI must be pointed at the catalog's repo root: pointed at `skills/` it found 3 skills instead of 95.
+- Review fixes (kilo, 2026-10-15): the npx fallback is pinned (`skills@1.6.0`, override `PM_SKILLS_NPX`); the local-fork probe checks both `bin/cli.mjs` and the `dist/cli.mjs` it loads; removal matching is `grep -qxF`; the harness list is part of the fingerprint; `make skills-project` sources the fragment through `$(CURDIR)` so `make -f pmoves/Makefile` works; "nothing to project" is `PM_SKILLS_OK=3` and no longer fails the target.
+- Merged main (287 commits); the only conflict was `pmoves/Makefile`, where main's `skills-parity` target and this branch's `skills-project` target both stay.
+- `patches/SKILLS_PROJECTION_launchers.patch` regenerated against main's launchers (four of six had moved). Both patches apply in order to main, and `bash -n` passes on the result. In `kilo-pmoves.sh` the block now sits after the identity block's closing `fi`.
+
+
 Lane: `feat/skills-projection-at-launch` (5090-CLAUDE, claim filed 2026-10-11). Approved by the operator on 2026-10-11 against the recommendation in `pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md` § "Skills seam" (#3347).
 
 Operator canon, 2026-10-11 (verbatim): "parrity across AGInTZ skills cant only work for one" and, on the theme work, "a lot was done howeever not wired includeing the themes glyphs and all the customization work that went in which should load with claude-pmoves".

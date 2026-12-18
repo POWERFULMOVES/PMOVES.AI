@@ -4,9 +4,12 @@ The contract these tests hold:
 
 * the function ALWAYS returns 0 (fail-open: a failed projection costs the other
   harnesses their skills for the session, not the launch);
-* the CLI is called with one `-a` per harness from the pinned list, `--copy`
-  and the local `.claude/skills` source, telemetry disabled;
-* the stamp is a content fingerprint of `.claude/skills`: an unchanged tree
+* the CLI is called once per source, the PMOVES-skills catalog
+  (the CLI gets the catalog root `skills/PMOVES-skills`; the fingerprint
+  reads its `skills/` tree) first and the local `.claude/skills` second,
+  each with one `-a` per harness from the pinned list, `--copy`, telemetry
+  disabled; a checkout without the catalog projects `.claude/skills` alone;
+* the stamp is a content fingerprint of both sources: an unchanged tree
   skips the call; an edited, added or DELETED skill, or FORCE=1, runs it again,
   and a deleted skill loses the copies this script projected (kilo review on
   #3351: an mtime stamp never sees a deletion); a failing CLI leaves no stamp
@@ -48,7 +51,7 @@ def _stub(tmp_path: Path, fail: bool = False) -> Path:
     stub = tmp_path / "stub-cli"
     stub.write_text(
         "#!/usr/bin/env bash\n"
-        'printf "%s\\n" "$@" > "$STUB_ARGV"\n'
+        'printf "%s\\n" "$@" "--CALL--" >> "$STUB_ARGV"\n'
         'printf "%s\\n" "$PWD" > "$STUB_CWD"\n'
         'printf "%s|%s\\n" "${DISABLE_TELEMETRY:-}" "${DO_NOT_TRACK:-}" > "$STUB_ENV"\n'
         + ("exit 1\n" if fail else "exit 0\n"),
@@ -56,6 +59,24 @@ def _stub(tmp_path: Path, fail: bool = False) -> Path:
     )
     stub.chmod(0o755)
     return stub
+
+
+def _calls(tmp_path: Path) -> list[list[str]]:
+    """Each CLI invocation's argv, in call order."""
+    calls: list[list[str]] = [[]]
+    for line in (tmp_path / "argv").read_text().splitlines():
+        if line == "--CALL--":
+            calls.append([])
+        else:
+            calls[-1].append(line)
+    return [c for c in calls if c]
+
+
+def _catalog(root: Path, *names: str) -> None:
+    for name in names:
+        d = root / "skills" / "PMOVES-skills" / "skills" / "github" / name
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text("x")
 
 
 def _repo(tmp_path: Path) -> Path:
@@ -99,8 +120,10 @@ def test_projects_with_one_agent_flag_per_harness_and_no_telemetry(tmp_path: Pat
     out = _run(tmp_path, root, _stub(tmp_path))
     assert out["rc"] == "0"
     assert out["OK"] == "1", out["LINE"]
-    assert out["LINE"].startswith("skills=projected (2 skills"), out["LINE"]
-    argv = (tmp_path / "argv").read_text().splitlines()
+    assert out["LINE"].startswith("skills=projected (2 skills from .claude/skills"), out["LINE"]
+    calls = _calls(tmp_path)
+    assert len(calls) == 1, "no catalog in this checkout: one call, for .claude/skills"
+    argv = calls[0]
     assert argv[:2] == ["add", "./.claude/skills"]
     assert "--copy" in argv and "-y" in argv
     agents = [argv[i + 1] for i, a in enumerate(argv) if a == "-a"]
@@ -138,6 +161,48 @@ def test_unchanged_tree_skips_and_edit_or_force_reruns(tmp_path: Path) -> None:
     assert out["OK"] == "1" and out["LINE"].startswith("skills=projected (3 skills"), out["LINE"]
 
 
+def test_catalog_is_projected_first_and_names_are_merged(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    _catalog(root, "github-auth", "beta")  # beta also lives in .claude/skills
+    stub = _stub(tmp_path)
+    out = _run(tmp_path, root, stub)
+    assert out["OK"] == "1", out["LINE"]
+    assert out["LINE"].startswith(
+        "skills=projected (3 skills from skills/PMOVES-skills/skills + .claude/skills"
+    ), out["LINE"]
+    calls = _calls(tmp_path)
+    assert [c[:2] for c in calls] == [
+        ["add", "./skills/PMOVES-skills"],
+        ["add", "./.claude/skills"],
+    ], "catalog first, so a repo copy of the same name wins"
+    for argv in calls:
+        assert [argv[i + 1] for i, a in enumerate(argv) if a == "-a"] == [
+            "codex", "opencode", "kimi-code-cli", "kilo", "crush", "hermes-agent",
+        ]
+    stamp = root / ".agents" / ".pmoves-skills-stamp"
+    assert stamp.read_text().splitlines()[1:] == ["alpha", "beta", "github-auth"]
+    # a change in the catalog alone re-runs the projection
+    (tmp_path / "argv").unlink()
+    assert _run(tmp_path, root, stub)["OK"] == "2"
+    _catalog(root, "github-issues")
+    out = _run(tmp_path, root, stub)
+    assert out["OK"] == "1" and "4 skills" in out["LINE"], out["LINE"]
+
+
+def test_catalog_alone_is_enough(tmp_path: Path) -> None:
+    root = tmp_path / "catalog-only"
+    _catalog(root, "github-auth")
+    out = _run(tmp_path, root, _stub(tmp_path))
+    assert out["OK"] == "1", out["LINE"]
+    assert [c[:2] for c in _calls(tmp_path)] == [["add", "./skills/PMOVES-skills"]]
+
+
+def test_npx_fallback_is_pinned() -> None:
+    text = FRAGMENT.read_text(encoding="utf-8")
+    assert "npx -y skills)" not in text, "an unpinned npx runs whatever npm serves that day"
+    assert re.search(r'npx -y "\$\{PM_SKILLS_NPX:-skills@\d+\.\d+\.\d+\}"', text)
+
+
 def test_deleted_skill_reruns_and_removes_only_its_own_projected_copies(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     stub = _stub(tmp_path)
@@ -158,7 +223,7 @@ def test_deleted_skill_reruns_and_removes_only_its_own_projected_copies(tmp_path
     assert out["OK"] == "1", out["LINE"]
     assert (tmp_path / "argv").exists(), "a deletion must re-run the CLI"
     assert out["LINE"] == (
-        "skills=projected (1 skills -> codex, opencode, kimi-code-cli, kilo, crush, hermes-agent; 4 stale copies removed)"
+        "skills=projected (1 skills from .claude/skills -> codex, opencode, kimi-code-cli, kilo, crush, hermes-agent; 4 stale copies removed)"
     ), out["LINE"]
     for rel in (".agents/skills", ".kilocode/skills", ".crush/skills", ".hermes/skills"):
         assert not (root / rel / "beta").exists(), rel
@@ -197,7 +262,7 @@ def test_missing_source_dir_is_a_skip(tmp_path: Path) -> None:
     root = tmp_path / "bare"
     root.mkdir()
     out = _run(tmp_path, root, _stub(tmp_path))
-    assert out["rc"] == "0" and out["OK"] == "0"
+    assert out["rc"] == "0" and out["OK"] == "3", "nothing to project is not a failure"
     assert out["LINE"].startswith("skills=SKIP")
 
 
