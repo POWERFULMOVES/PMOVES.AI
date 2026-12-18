@@ -234,11 +234,15 @@ identities:
   - canonical: mavis
     aliases: ["Mavis", "Mavis-verifier"]
     node: "5090"
+    register_form: "MAVIS"
     note: >-
       43 entries. The parenthetical carries an orchestrator UUID
       (`mvs_09c9b116...`, `mvs_5d5493b1...`) -- a session id, not an identity.
       `Mavis-verifier` is listed as an alias rather than a separate identity
       because it appears once and names a role; promote it if that changes.
+      Passport identity declared 2026-12-18: home node 5090 under harness key
+      `minimax-code`; signs `MAVIS` here and `MAVIS (<node>)` when worn on
+      another node (resolved by node_identity.resolve_register_name).
 
   - canonical: bunny-mcode
     # The registry key is a spelling of the identity, per the `claude_b850`
