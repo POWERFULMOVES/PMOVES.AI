@@ -72,6 +72,13 @@ def _calls(tmp_path: Path) -> list[list[str]]:
     return [c for c in calls if c]
 
 
+def _git_env() -> dict[str, str]:
+    """os.environ without the variables that aim git at another repository."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+    return env
+
+
 def _catalog(root: Path, *names: str) -> None:
     for name in names:
         d = root / "skills" / "PMOVES-skills" / "skills" / "github" / name
@@ -88,7 +95,13 @@ def _repo(tmp_path: Path) -> Path:
     return root
 
 
-def _run(tmp_path: Path, root: Path, stub: Path | None, force: str = "0") -> dict[str, str]:
+def _run(
+    tmp_path: Path,
+    root: Path,
+    stub: Path | None,
+    force: str = "0",
+    extra_env: dict[str, str] | None = None,
+) -> dict[str, str]:
     bash = find_bash()
     if not bash:
         pytest.skip("no bash on this host")
@@ -102,6 +115,7 @@ def _run(tmp_path: Path, root: Path, stub: Path | None, force: str = "0") -> dic
     }
     if stub is not None:
         env["PM_SKILLS_CLI"] = str(stub)
+    env.update(extra_env or {})
     (tmp_path / "empty-path").mkdir(exist_ok=True)
     proc = subprocess.run(
         [bash, "-c", PROBE, "probe", str(FRAGMENT), str(root), force],
@@ -305,7 +319,7 @@ def test_tracked_native_skills_survive_a_catalog_rollback(tmp_path: Path) -> Non
     native = root / ".kilocode" / "skills" / "kilocode-agent-trails"
     native.mkdir(parents=True)
     (native / "SKILL.md").write_text("kilo's own", encoding="utf-8")
-    genv = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    genv = _git_env()
     subprocess.run([git, "init", "-q", str(root)], check=True, env=genv)
     subprocess.run([git, "-C", str(root), "add", ".kilocode"], check=True, env=genv)
     _catalog(root, "kilocode-agent-trails")
@@ -323,6 +337,57 @@ def test_tracked_native_skills_survive_a_catalog_rollback(tmp_path: Path) -> Non
     assert not copy.exists(), "the untracked projection is still swept"
     exclude = (root / ".git" / "info" / "exclude").read_text(encoding="utf-8")
     assert "/.claude/skills/kilocode-agent-trails/" in exclude, "the Claude copy was ignored for this clone"
+
+    # CodeRabbit on #3594: an inherited GIT_DIR or GIT_INDEX_FILE must not
+    # aim the tracked check at another repository. Put the skill back, then
+    # roll back again with both pointing elsewhere.
+    _catalog(root, "kilocode-agent-trails")
+    assert _run(tmp_path, root, stub)["OK"] == "1"
+    other = tmp_path / "other-repo"
+    subprocess.run([git, "init", "-q", str(other)], check=True, env=genv)
+    shutil.rmtree(root / "skills" / "PMOVES-skills" / "skills" / "github" / "kilocode-agent-trails")
+    elsewhere = {"GIT_DIR": str(other / ".git"), "GIT_INDEX_FILE": str(other / ".git" / "index")}
+    assert _run(tmp_path, root, stub, extra_env=elsewhere)["OK"] == "1"
+    assert (native / "SKILL.md").read_text(encoding="utf-8") == "kilo's own", "GIT_DIR aimed the check elsewhere"
+
+
+def test_catalog_only_checkout_drops_claude_copies_when_the_catalog_empties(tmp_path: Path) -> None:
+    """CodeRabbit on #3594: with nothing left to project, the early return
+    used to skip the cleanup and keep the copy forever."""
+    root = tmp_path / "catalog-only"
+    _catalog(root, "pr-monitor")
+    stub = _stub(tmp_path)
+    assert _run(tmp_path, root, stub)["OK"] == "1"
+    copy = root / ".claude" / "skills" / "pr-monitor"
+    assert copy.is_dir()
+    shutil.rmtree(root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
+    out = _run(tmp_path, root, stub)
+    assert out["OK"] == "3", out["LINE"]
+    assert not copy.exists()
+    assert not (root / ".agents" / ".pmoves-skills-claude-owned").exists()
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="needs directory permissions that root ignores",
+)
+def test_failed_claude_copy_is_loud_and_retried(tmp_path: Path) -> None:
+    """CodeRabbit on #3594: a Claude copy that fails must not be stamped as done."""
+    root = _repo(tmp_path)
+    _catalog(root, "pr-monitor")
+    stub = _stub(tmp_path)
+    claude = root / ".claude" / "skills"
+    claude.chmod(0o555)
+    try:
+        out = _run(tmp_path, root, stub)
+    finally:
+        claude.chmod(0o755)
+    assert out["OK"] == "1", out["LINE"]
+    assert "WARN: claude-code copies incomplete" in out["LINE"], out["LINE"]
+    assert not (root / ".agents" / ".pmoves-skills-stamp").exists(), "a failed copy must stay retryable"
+    out = _run(tmp_path, root, stub)
+    assert "1 catalog-only to claude-code" in out["LINE"], out["LINE"]
+    assert (claude / "pr-monitor" / "SKILL.md").is_file()
 
 
 def test_failed_cli_is_loud_fail_open_and_leaves_no_stamp(tmp_path: Path) -> None:

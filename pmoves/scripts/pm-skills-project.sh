@@ -103,10 +103,21 @@ PM_SKILLS_CATALOG_REL="$PM_SKILLS_CATALOG_ROOT_REL/skills"
 PM_SKILLS_LOCAL_REL=".claude/skills"
 PM_SKILLS_OWNED_REL=".agents/.pmoves-skills-claude-owned"
 
+# git, aimed at ROOT and nowhere else: repository-location variables a caller
+# inherited (GIT_DIR from a hook, GIT_INDEX_FILE from a commit) would point
+# `git -C` at another repository or index (CodeRabbit on #3594).
+pm_skills_git() {
+  (
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+      GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_PREFIX
+    git "$@"
+  )
+}
+
 # 0 when git tracks anything under ROOT/REL (a native skill, never a copy).
 pm_skills_tracked() {
   command -v git >/dev/null 2>&1 || return 1
-  [ -n "$(git -C "$1" ls-files -- "$2" 2>/dev/null | head -n 1)" ]
+  [ -n "$(pm_skills_git -C "$1" ls-files -- "$2" 2>/dev/null | head -n 1)" ]
 }
 
 # Keep the clone-local ignore list in step with the Claude copies. No git, or
@@ -114,10 +125,10 @@ pm_skills_tracked() {
 pm_skills_exclude() {
   local root="$1" name="$2" ex prefix line
   command -v git >/dev/null 2>&1 || return 0
-  ex="$(git -C "$root" rev-parse --git-path info/exclude 2>/dev/null)" || return 0
+  ex="$(pm_skills_git -C "$root" rev-parse --git-path info/exclude 2>/dev/null)" || return 0
   [ -n "$ex" ] || return 0
   case "$ex" in /*|?:*) ;; *) ex="$root/$ex" ;; esac
-  prefix="$(git -C "$root" rev-parse --show-prefix 2>/dev/null)"
+  prefix="$(pm_skills_git -C "$root" rev-parse --show-prefix 2>/dev/null)"
   line="/${prefix}${PM_SKILLS_LOCAL_REL}/${name}/"
   mkdir -p "${ex%/*}" 2>/dev/null || return 0
   grep -qxF -- "$line" "$ex" 2>/dev/null || printf '%s\n' "$line" >>"$ex"
@@ -156,6 +167,61 @@ ${f##*/}
   done | LC_ALL=C sort
 }
 
+# Claude Code: copy every catalog-only skill into ROOT/.claude/skills. A name
+# the repo already has there is never touched; copies from an earlier run
+# (OWNED, one name per line) are refreshed, and dropped once the catalog no
+# longer has them. A copy or removal that fails is reported and keeps its
+# ownership, so the next launch retries it (CodeRabbit on #3594).
+# Sets PM_SKILLS_CLAUDE_N (copies made) and PM_SKILLS_CLAUDE_FAIL (0/1).
+pm_skills_claude_sync() {
+  local root="$1" owned="$2" owned_file="$1/$PM_SKILLS_OWNED_REL"
+  local name src_dir dest keep="" made="" all
+  PM_SKILLS_CLAUDE_N=0
+  PM_SKILLS_CLAUDE_FAIL=0
+  if [ -n "$owned" ]; then
+    while IFS= read -r name; do
+      [ -n "$name" ] || continue
+      dest="${root:?}/$PM_SKILLS_LOCAL_REL/$name"
+      [ -e "$dest" ] || continue
+      # now tracked: the repo made it its own skill, so it is not ours any more
+      pm_skills_tracked "$root" "$PM_SKILLS_LOCAL_REL/$name" && continue
+      rm -r -- "$dest" 2>/dev/null
+      if [ -e "$dest" ]; then
+        keep="${keep}${name}"$'\n'
+        PM_SKILLS_CLAUDE_FAIL=1
+      fi
+    done <<EOF
+$owned
+EOF
+  fi
+  if [ -d "$root/$PM_SKILLS_CATALOG_REL" ]; then
+    while IFS= read -r src_dir; do
+      [ -n "$src_dir" ] || continue
+      src_dir="${src_dir%/SKILL.md}"
+      name="${src_dir##*/}"
+      dest="${root:?}/$PM_SKILLS_LOCAL_REL/$name"
+      [ -e "$dest" ] && continue
+      if mkdir -p "$root/$PM_SKILLS_LOCAL_REL" 2>/dev/null && cp -R -- "$src_dir" "$dest" 2>/dev/null; then
+        pm_skills_exclude "$root" "$name"
+        made="${made}${name}"$'\n'
+      else
+        rm -rf -- "$dest" 2>/dev/null
+        PM_SKILLS_CLAUDE_FAIL=1
+      fi
+    done <<EOF
+$(find "$root/$PM_SKILLS_CATALOG_REL" -mindepth 2 -maxdepth 3 -name SKILL.md -print 2>/dev/null | LC_ALL=C sort)
+EOF
+  fi
+  all="$(printf '%s%s' "$made" "$keep" | grep . | LC_ALL=C sort -u)"
+  if [ -n "$all" ]; then
+    { mkdir -p "$root/.agents" && printf '%s\n' "$all" >"$owned_file"; } 2>/dev/null || PM_SKILLS_CLAUDE_FAIL=1
+  else
+    rm -f -- "$owned_file" 2>/dev/null || true
+  fi
+  PM_SKILLS_CLAUDE_N="$(printf '%s' "$made" | grep -c .)"
+  return 0
+}
+
 pm_skills_project() {
   local root="$1" force="${2:-0}"
   PM_SKILLS_OK=0
@@ -178,6 +244,14 @@ pm_skills_project() {
   if [ "${#srcs[@]}" -eq 0 ]; then
     PM_SKILLS_OK=3
     PM_SKILLS_LINE="skills=SKIP (no $PM_SKILLS_CATALOG_REL and no $PM_SKILLS_LOCAL_REL under $root)"
+    # Claude copies of skills the catalog has since dropped still go
+    # (CodeRabbit on #3594).
+    if [ -n "$owned" ]; then
+      pm_skills_claude_sync "$root" "$owned"
+      if [ "$PM_SKILLS_CLAUDE_FAIL" = 1 ]; then
+        PM_SKILLS_LINE="${PM_SKILLS_LINE}; WARN: stale claude-code copies not removed, retried next launch"
+      fi
+    fi
     return 0
   fi
   local srclabel="${srcs[*]}"
@@ -226,52 +300,16 @@ pm_skills_project() {
   fi
 
   local -a agents=()
-  local agent name src_dir
+  local agent
   for agent in $PM_SKILLS_AGENTS; do
     agents+=(-a "$agent")
   done
 
-  # Claude Code: copy every catalog-only skill into .claude/skills. A name
-  # the repo already has there is never touched; copies from an earlier run
-  # are refreshed, and dropped once the catalog no longer has them. This runs
-  # BEFORE the CLI: the CLI projects .claude/skills after the catalog, so a
-  # stale copy here would overwrite the fresh catalog projection in every
+  # Claude Code first: the CLI projects .claude/skills after the catalog, so a
+  # stale Claude copy would overwrite the fresh catalog projection in every
   # harness dir (Codex on #3594).
-  local new_owned=""
-  if [ -n "$owned" ]; then
-    while IFS= read -r name; do
-      [ -n "$name" ] || continue
-      if [ -d "$root/$PM_SKILLS_LOCAL_REL/$name" ] && ! pm_skills_tracked "$root" "$PM_SKILLS_LOCAL_REL/$name"; then
-        rm -r -- "${root:?}/$PM_SKILLS_LOCAL_REL/$name" 2>/dev/null || true
-      fi
-    done <<EOF
-$owned
-EOF
-  fi
-  if [ -d "$root/$PM_SKILLS_CATALOG_REL" ]; then
-    while IFS= read -r src_dir; do
-      [ -n "$src_dir" ] || continue
-      src_dir="${src_dir%/SKILL.md}"
-      name="${src_dir##*/}"
-      if [ -e "$root/$PM_SKILLS_LOCAL_REL/$name" ]; then
-        continue
-      fi
-      mkdir -p "$root/$PM_SKILLS_LOCAL_REL" 2>/dev/null \
-        && cp -R -- "$src_dir" "$root/$PM_SKILLS_LOCAL_REL/$name" 2>/dev/null || continue
-      pm_skills_exclude "$root" "$name"
-      new_owned="${new_owned}${name}
-"
-    done <<EOF
-$(find "$root/$PM_SKILLS_CATALOG_REL" -mindepth 2 -maxdepth 3 -name SKILL.md -print 2>/dev/null | LC_ALL=C sort)
-EOF
-  fi
-  local claude_n=0
-  if [ -n "$new_owned" ]; then
-    mkdir -p "$root/.agents" 2>/dev/null && printf '%s' "$new_owned" | LC_ALL=C sort -u >"$owned_file"
-    claude_n="$(printf '%s' "$new_owned" | grep -c .)"
-  else
-    rm -f -- "$owned_file" 2>/dev/null || true
-  fi
+  pm_skills_claude_sync "$root" "$owned"
+
 
   # One CLI call per source, catalog first; the run fails if any call fails.
   local log
@@ -303,13 +341,21 @@ $old_names
 EOF
     fi
 
-    mkdir -p "$root/.agents" 2>/dev/null && printf '%s\n%s\n' "$fp" "$names" >"$stamp"
+    # A Claude copy that failed leaves no stamp, so the next launch retries.
+    if [ "$PM_SKILLS_CLAUDE_FAIL" = 1 ]; then
+      rm -f -- "$stamp" 2>/dev/null || true
+    else
+      mkdir -p "$root/.agents" 2>/dev/null && printf '%s\n%s\n' "$fp" "$names" >"$stamp"
+    fi
     local n
     n="$(printf '%s\n' "$names" | grep -c . | tr -d ' ')"
     PM_SKILLS_OK=1
     PM_SKILLS_LINE="skills=projected (${n} skills from ${srclabel} -> ${PM_SKILLS_AGENTS// /, }"
-    if [ "$claude_n" -gt 0 ]; then
-      PM_SKILLS_LINE="${PM_SKILLS_LINE}; ${claude_n} catalog-only to claude-code"
+    if [ "$PM_SKILLS_CLAUDE_N" -gt 0 ]; then
+      PM_SKILLS_LINE="${PM_SKILLS_LINE}; ${PM_SKILLS_CLAUDE_N} catalog-only to claude-code"
+    fi
+    if [ "$PM_SKILLS_CLAUDE_FAIL" = 1 ]; then
+      PM_SKILLS_LINE="${PM_SKILLS_LINE}; WARN: claude-code copies incomplete, retried next launch"
     fi
     if [ "$removed" -gt 0 ]; then
       PM_SKILLS_LINE="${PM_SKILLS_LINE}; ${removed} stale copies removed"
