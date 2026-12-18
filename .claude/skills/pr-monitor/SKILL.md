@@ -29,18 +29,21 @@ description: >
    flow run, 5th attempt clean, per that PR's skill commit. No run ID was
    recorded.)
 
+   Set the target repo explicitly: without `PR_MONITOR_REPO` the tool reads
+   the checkout's `origin`, which in a fork is the fork, not the repo the PR
+   targets. Scope the run to the PR you are working on with `--pr` (repeatable):
+   without it the tool lists only open PRs on `PR_MONITOR_BASE` (default
+   `main`), so a PR based on a feature branch is left out.
+
    Run from the PMOVES.AI checkout root. Each block stands alone, so it works
    when every block runs in a fresh shell:
 
-   Set the target repo explicitly: without `PR_MONITOR_REPO` the tool reads
-   the checkout's `origin`, which in a fork is the fork, not the repo the PR
-   targets. To look at one PR, add `ARGS="--pr=<N>"` (repeatable).
-
    ```bash
    export PR_MONITOR_REPO=POWERFULMOVES/PMOVES.AI
+   N=<N>
    ok=0
    for i in 1 2 3 4 5; do
-     make -C pmoves pr-monitor && { ok=1; break; }
+     make -C pmoves pr-monitor ARGS="--pr=$N" && { ok=1; break; }
      echo "[pr-monitor-skill] attempt $i failed"
      [ "$i" -lt 5 ] && { echo "backing off 20s"; sleep 20; }
    done
