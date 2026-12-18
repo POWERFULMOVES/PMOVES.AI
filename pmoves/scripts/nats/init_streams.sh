@@ -14,6 +14,7 @@
 #   ROOMS                  room.>        limits 7d  500MB   (P7 room presence/directory/manifest)
 #   HELPDESK               helpdesk.>    limits 30d 1GB    (PMOVES-helpdesk intake/routed/suggested)
 #   COMPUTE                mesh.node.announce.>,compute.nodes.>  limits 7d 1GB (node registry announce plane)
+#   CHIT                   chit.>        limits  30d  64MB  (signed CHIT events; sovereign-node spec)
 #
 # FLAGGED, NOT CHANGED: CONTENT_PROVENANCE still uses `interest` retention and
 # also has 0 bound consumers, so it has the same silent-discard hazard described
@@ -258,6 +259,28 @@ add_stream COMPUTE \
   --max-bytes 1073741824 \
   --discard old \
   --replicas 1
+
+# ---------- CHIT (signed CHIT events) ----------
+# WHY: `chit.signed.v1` (published by `make -C pmoves sign-trail`) and the rest
+# of the chit.* family had NO backing stream, so every signed event was core
+# NATS fire-and-forget: a subscriber that was down when it was published (the
+# agent inbox, a trail writer) lost it for good. The sovereign-node spec
+# (pmoves/docs/specs/nats-sovereign-node-hub-leaf-2026-12-01.md) makes CHIT the
+# mesh's coordination language, so the node that hears it must keep it.
+#
+# Same shape as GEOMETRY_CGP (file, `limits`, 30d, discard old, R1), with ONE
+# deliberate difference: --max-bytes is 64 MiB, not 1 GiB. JetStream reserves
+# each stream's max-bytes against the server's max_storage, and the comment on
+# add_stream above records a node whose streams already filled that ceiling.
+# A new stream that does not fit fails with `insufficient storage resources`,
+# FAIL_COUNT goes up, this one-shot exits 1, and everything gated on
+# nats-init (agent-zero, p7-room-orchestrator, botz-gateway) stops starting.
+# Signed CHIT events are small JSON envelopes; 64 MiB is many months of them.
+#
+# NOT `claw.>`: the durable per-identity inbox owns that retention (PR #3505).
+# No subject overlap: nothing else here, and no service-created stream (A2UI
+# owns `a2ui.>`), captures `chit.>`.
+add_stream CHIT   --subjects "chit.>"   --storage file   --retention limits   --max-age 720h   --max-bytes 67108864   --discard old   --replicas 1
 
 if [ "$FAIL_COUNT" -gt 0 ]; then
   echo "ERROR: $FAIL_COUNT stream(s) failed to create" >&2
