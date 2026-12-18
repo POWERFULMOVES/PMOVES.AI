@@ -58,8 +58,10 @@ gh api repos/POWERFULMOVES/PMOVES.AI/pulls/<N>/files --jq '.[] | "\(.status) +\(
 gh pr checks <N> --repo POWERFULMOVES/PMOVES.AI
 
 # Existing bot reviews
-gh api repos/POWERFULMOVES/PMOVES.AI/pulls/<N>/reviews --jq '.[] | "\(.user.login): [\(.state)]"'
-gh api repos/POWERFULMOVES/PMOVES.AI/pulls/<N>/comments --jq '.[] | "\(.user.login) @ \(.path):\(.line // .original_line)\n\(.body[:200])"'
+# --paginate: GitHub returns 30 items per page, so long reviews span pages.
+# Print the full comment body; a truncated body can hide the actual ask.
+gh api --paginate repos/POWERFULMOVES/PMOVES.AI/pulls/<N>/reviews --jq '.[] | "\(.user.login): [\(.state)]"'
+gh api --paginate repos/POWERFULMOVES/PMOVES.AI/pulls/<N>/comments --jq '.[] | "\(.user.login) @ \(.path):\(.line // .original_line)\n\(.body)\n"'
 ```
 
 ### Phase 2: Review the Diff
@@ -149,20 +151,37 @@ audits every Actions check. Full reference:
 N=<N>
 HEAD=$(gh pr view "$N" --repo POWERFULMOVES/PMOVES.AI --json headRefOid --jq .headRefOid)
 
-# Audit first — fail-closed; safe any time. For an owner-authored PR with no
-# approving review yet, pass the restricted review bypass (dispatch actor and
-# PR author must both be POWERFULMOVES), exactly as pr-closeout-merge does:
-ADMIN_REVIEW_BYPASS=1 PR_ADMIN_AUTHOR=POWERFULMOVES \
-  make -C pmoves pr-closeout-audit PR="$N" EXPECTED_HEAD="$HEAD"
+AUTHOR=$(gh pr view "$N" --repo POWERFULMOVES/PMOVES.AI --json author --jq .author.login)
 
-# If BEHIND (strict mode): update the branch, re-read the head, re-audit
-# (use the same ADMIN_REVIEW_BYPASS/PR_ADMIN_AUTHOR flags when applicable)
+# Audit first — fail-closed; safe any time.
+audit() {
+  if [ "$AUTHOR" = "POWERFULMOVES" ]; then
+    # Owner-authored PR with no approving review yet: the restricted review
+    # bypass. The local audit checks only the PR author; it does NOT verify
+    # who is running it. Confirm the operator yourself before using it:
+    #   gh api user --jq .login   # must print POWERFULMOVES
+    ADMIN_REVIEW_BYPASS=1 PR_ADMIN_AUTHOR=POWERFULMOVES \
+      make -C pmoves pr-closeout-audit PR="$N" EXPECTED_HEAD="$HEAD"
+  else
+    # Any other author: normal audit, no bypass. A bypass request for a
+    # non-owner author is itself a blocker, so an approving review is required.
+    make -C pmoves pr-closeout-audit PR="$N" EXPECTED_HEAD="$HEAD"
+  fi
+}
+audit
+
+# If BEHIND (strict mode): update the branch, re-read the head, then review
+# the new commits before trusting it -- the merge pins whatever head you pass.
 gh pr update-branch "$N" --repo POWERFULMOVES/PMOVES.AI
 HEAD=$(gh pr view "$N" --repo POWERFULMOVES/PMOVES.AI --json headRefOid --jq .headRefOid)
-ADMIN_REVIEW_BYPASS=1 PR_ADMIN_AUTHOR=POWERFULMOVES \
-  make -C pmoves pr-closeout-audit PR="$N" EXPECTED_HEAD="$HEAD"
+gh api "repos/POWERFULMOVES/PMOVES.AI/compare/<reviewed-sha>...$HEAD" \
+  --jq '.commits[] | .sha[0:8] + " " + (.commit.message | split("\n")[0])'   # expect only the base-branch merge
+audit
 
-# Merge through the guarded closeout target
+# Strict PR monitor for this PR only, then merge through the guarded closeout
+# target. The && stops the merge if the strict monitor fails.
+PR_MONITOR_REPO=POWERFULMOVES/PMOVES.AI \
+  make -C pmoves pr-monitor-strict ARGS="--pr=$N" && \
 make -C pmoves pr-closeout-merge PR="$N" EXPECTED_HEAD="$HEAD" \
   CONFIRM="MERGE #$N @ $HEAD"
 

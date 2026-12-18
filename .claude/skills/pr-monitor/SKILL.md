@@ -32,7 +32,12 @@ description: >
    Run from the PMOVES.AI checkout root. Each block stands alone, so it works
    when every block runs in a fresh shell:
 
+   Set the target repo explicitly: without `PR_MONITOR_REPO` the tool reads
+   the checkout's `origin`, which in a fork is the fork, not the repo the PR
+   targets. To look at one PR, add `ARGS="--pr=<N>"` (repeatable).
+
    ```bash
+   export PR_MONITOR_REPO=POWERFULMOVES/PMOVES.AI
    ok=0
    for i in 1 2 3 4 5; do
      make -C pmoves pr-monitor && { ok=1; break; }
@@ -47,9 +52,24 @@ description: >
    - `pmoves/docs/logs/pr_monitor_latest.json` — machine record
    - `pmoves/docs/logs/pr_monitor_learnings_latest.md` — review learnings
 
-3. **Classify** every thread into the four buckets (see
+   If the run printed `No PRs found for repo=... base=...`, it exited 0
+   **without writing either file**, so whatever is on disk is from an earlier
+   run. Check the repo, `PR_MONITOR_BASE` (default `main`) and `--pr`, and do
+   not read stale artifacts as this run's result.
+
+3. **Classify** every unresolved thread into the four buckets (see
    `pmoves/docs/templates/PR_LEARNINGS.template.md` for the full taxonomy):
    missed-signal / fix-pattern / wrong-suggestion / already-addressed.
+   The monitor artifacts skip resolved threads and summarize the rest, so
+   fetch the per-thread list for each PR you classify:
+
+   ```bash
+   PR_TRIM_REPO=POWERFULMOVES/PMOVES.AI make -C pmoves pr-trim-analyze PR=<N>
+   # → pmoves/docs/logs/pr_trim_<N>_threads.json
+   ```
+
+   Resolved threads are not in either output; read them on the PR if a
+   learning depends on one.
    Route other lanes' actionables to their authors — do not widen your own
    lane to absorb them.
 
@@ -61,14 +81,31 @@ description: >
 
    → `pmoves/docs/logs/pr_monitor_learnings_latest.cgp.json`
 
-5. **Gate** before merge:
+   This target re-runs `pr-monitor` and encodes the monitor's own
+   `pr_monitor_learnings_latest.md`, not the classification you wrote in
+   step 3. To carry your classified notes, encode that file directly
+   (from `pmoves/`):
 
    ```bash
-   make -C pmoves chit-flow-pr-monitor-strict
+   cat <your-classified-learnings>.md | python tools/chit_encode_hook.py --pretty \
+     > docs/logs/<name>.cgp.json
    ```
 
-   Strict RED is correct behavior while other lanes' actionables remain —
-   the gate reports them; it is not yours to force green.
+5. **Gate** before merge, scoped to the PR you are merging:
+
+   ```bash
+   PR_MONITOR_REPO=POWERFULMOVES/PMOVES.AI \
+     make -C pmoves pr-monitor-strict ARGS="--pr=<N>"
+   ```
+
+   Non-zero means that PR still has blockers: do not merge.
+
+   The full FlOO$ flow (`make -C pmoves chit-flow-pr-monitor-strict`) checks
+   every open PR on the base, plus the pairing's dependencies. Do not pass
+   `ARGS` to it: make forwards `ARGS` to the `floos-pr-monitor-*` steps too,
+   and they reject `--pr`. Strict RED there is correct behavior while other
+   lanes' actionables remain — the gate reports them; it is not yours to
+   force green.
 
 ## Artifacts and subjects
 
@@ -77,7 +114,7 @@ description: >
 | Monitor report | `pmoves/docs/logs/pr_monitor_latest.json` |
 | Learnings | `pmoves/docs/logs/pr_monitor_learnings_latest.md` |
 | CHIT packet | `pmoves/docs/logs/pr_monitor_learnings_latest.cgp.json` |
-| NATS completion | `skills.pipeline.pr-monitor-graphiti-chit.v1` |
+| NATS completion | `skills.pipeline.pr-monitor-graphiti-chit.v1` (defined in `services/graphiti/nats_subject_registry.py`; not emitted by this dry-run flow) |
 
 ## Provenance
 
