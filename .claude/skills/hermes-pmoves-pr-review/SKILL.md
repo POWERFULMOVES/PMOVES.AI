@@ -6,9 +6,8 @@ author: Hermes Agent
 license: MIT
 platforms: [linux, macos, windows]
 metadata:
-  hermes:
-    tags: [github, code-review, pull-requests, pmoves, hermes]
-    related_skills: [github-code-review, github-pr-workflow]
+  hermes-tags: "github, code-review, pull-requests, pmoves, hermes"
+  hermes-related-skills: "github-code-review, github-pr-workflow"
 ---
 
 # PMOVES Hermes PR Review Workflow
