@@ -59,6 +59,28 @@
 #
 #   PM_SKILLS_NPX    npm spec for the npx fallback (default skills@1.6.0)
 #
+# CLAUDE CODE GETS THE CATALOG TOO
+# --------------------------------
+# Review finding on #3594 (CodeRabbit, 2026-12-18): Claude Code is not in
+# PM_SKILLS_AGENTS, because .claude/skills is the repo's own source, so a
+# skill that lives only in the catalog (pr-monitor, for one) never reached
+# Claude. After the CLI runs, every catalog skill whose name has no directory
+# under .claude/skills is copied there. A name that already has one is never
+# touched, so the repo's own Claude skills are not overwritten. The copied
+# names are listed in .agents/.pmoves-skills-claude-owned and added to this
+# clone's .git/info/exclude (node-local, never committed); they are refreshed
+# on every projection, left out of the .claude/skills fingerprint and names
+# (they are catalog content), and removed when the catalog drops them.
+#
+# ONLY PROJECTED COPIES ARE EVER REMOVED
+# --------------------------------------
+# Review finding on #3594 (CodeRabbit, 2026-12-18): the catalog now carries
+# Kilo's own tracked skills (kilocode-*, minimax-*), so a pin rolled back to a
+# catalog without them would have made the stale-name sweep delete
+# .kilocode/skills/kilocode-agent-trails and the rest. Projections are
+# gitignored copies; anything git tracks is a native skill and the sweep
+# skips it, whatever the stamp says.
+#
 # CLI RESOLUTION, in order: PM_SKILLS_CLI; the built local fork
 # (skills/PMOVES-skills/bin/cli.mjs and the dist/cli.mjs it loads, run with
 # node); `npx -y $PM_SKILLS_NPX`, PINNED to the upstream release the fork is
@@ -79,14 +101,42 @@ PM_SKILLS_STAMP_REL=".agents/.pmoves-skills-stamp"
 PM_SKILLS_CATALOG_ROOT_REL="skills/PMOVES-skills"
 PM_SKILLS_CATALOG_REL="$PM_SKILLS_CATALOG_ROOT_REL/skills"
 PM_SKILLS_LOCAL_REL=".claude/skills"
+PM_SKILLS_OWNED_REL=".agents/.pmoves-skills-claude-owned"
+
+# 0 when git tracks anything under ROOT/REL (a native skill, never a copy).
+pm_skills_tracked() {
+  command -v git >/dev/null 2>&1 || return 1
+  [ -n "$(git -C "$1" ls-files -- "$2" 2>/dev/null | head -n 1)" ]
+}
+
+# Keep the clone-local ignore list in step with the Claude copies. No git, or
+# a ROOT that is not a work tree: nothing to do.
+pm_skills_exclude() {
+  local root="$1" name="$2" ex prefix line
+  command -v git >/dev/null 2>&1 || return 0
+  ex="$(git -C "$root" rev-parse --git-path info/exclude 2>/dev/null)" || return 0
+  [ -n "$ex" ] || return 0
+  case "$ex" in /*|?:*) ;; *) ex="$root/$ex" ;; esac
+  prefix="$(git -C "$root" rev-parse --show-prefix 2>/dev/null)"
+  line="/${prefix}${PM_SKILLS_LOCAL_REL}/${name}/"
+  mkdir -p "${ex%/*}" 2>/dev/null || return 0
+  grep -qxF -- "$line" "$ex" 2>/dev/null || printf '%s\n' "$line" >>"$ex"
+}
 
 # Checksum over every file under the source tree: "relative-path crc size" per
 # file, sorted, then one cksum over that listing. cksum is POSIX, so this runs
 # wherever the launchers do (Git Bash, Linux, macOS).
+# A second argument lists top-level names (one per line) to leave out.
 pm_skills_fingerprint() {
-  local src="$1" f
+  local src="$1" skip="
+${2:-}
+" f rel
   find "$src" -type f -print 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do
-    printf '%s %s\n' "${f#"$src"/}" "$(cksum < "$f")"
+    rel="${f#"$src"/}"
+    case "$skip" in *"
+${rel%%/*}
+"*) continue ;; esac
+    printf '%s %s\n' "$rel" "$(cksum < "$f")"
   done | cksum | tr -d ' \t'
 }
 
@@ -94,9 +144,14 @@ pm_skills_fingerprint() {
 # catalog nests skills one level deeper (skills/<category>/<name>/SKILL.md),
 # so both depths count.
 pm_skills_names() {
-  local src="$1" f
+  local src="$1" skip="
+${2:-}
+" f
   find "$src" -mindepth 2 -maxdepth 3 -name SKILL.md -print 2>/dev/null | while IFS= read -r f; do
     f="${f%/SKILL.md}"
+    case "$skip" in *"
+${f##*/}
+"*) continue ;; esac
     printf '%s\n' "${f##*/}"
   done | LC_ALL=C sort
 }
@@ -106,10 +161,17 @@ pm_skills_project() {
   PM_SKILLS_OK=0
   PM_SKILLS_LINE=""
 
-  local stamp="$root/$PM_SKILLS_STAMP_REL" rel
+  local stamp="$root/$PM_SKILLS_STAMP_REL" owned_file="$root/$PM_SKILLS_OWNED_REL" rel
+  # Claude copies made from the catalog by an earlier run: catalog content,
+  # so they are not part of the .claude/skills source.
+  local owned=""
+  [ -f "$owned_file" ] && owned="$(cat "$owned_file" 2>/dev/null)"
   local -a srcs=()
+  local skip
   for rel in "$PM_SKILLS_CATALOG_REL" "$PM_SKILLS_LOCAL_REL"; do
-    if [ -d "$root/$rel" ] && [ -n "$(pm_skills_names "$root/$rel")" ]; then
+    skip=""
+    [ "$rel" = "$PM_SKILLS_LOCAL_REL" ] && skip="$owned"
+    if [ -d "$root/$rel" ] && [ -n "$(pm_skills_names "$root/$rel" "$skip")" ]; then
       srcs+=("$rel")
     fi
   done
@@ -125,10 +187,18 @@ pm_skills_project() {
   # The harness list is part of the fingerprint, so adding a harness re-projects.
   fp="$(
     printf 'agents %s\n' "$PM_SKILLS_AGENTS"
-    for rel in "${srcs[@]}"; do printf '%s %s\n' "$rel" "$(pm_skills_fingerprint "$root/$rel")"; done
+    for rel in "${srcs[@]}"; do
+      skip=""
+      [ "$rel" = "$PM_SKILLS_LOCAL_REL" ] && skip="$owned"
+      printf '%s %s\n' "$rel" "$(pm_skills_fingerprint "$root/$rel" "$skip")"
+    done
   )"
   fp="$(printf '%s\n' "$fp" | cksum | tr -d ' \t')"
-  names="$(for rel in "${srcs[@]}"; do pm_skills_names "$root/$rel"; done | LC_ALL=C sort -u)"
+  names="$(for rel in "${srcs[@]}"; do
+    skip=""
+    [ "$rel" = "$PM_SKILLS_LOCAL_REL" ] && skip="$owned"
+    pm_skills_names "$root/$rel" "$skip"
+  done | LC_ALL=C sort -u)"
 
   local old_fp="" old_names=""
   if [ -f "$stamp" ]; then
@@ -172,8 +242,9 @@ pm_skills_project() {
     done
   ) >"$log" 2>&1; then
     # Sync removals: a name we projected last time that is gone from the
-    # source loses its copy in every projection dir. Nothing else is touched.
-    local removed=0 name dir
+    # source loses its copy in every projection dir. Anything git tracks is a
+    # native skill and stays. Nothing else is touched.
+    local removed=0 name dir src_dir
     if [ -n "$old_names" ]; then
       while IFS= read -r name; do
         [ -n "$name" ] || continue
@@ -181,7 +252,7 @@ pm_skills_project() {
           continue
         fi
         for dir in $PM_SKILLS_DIRS; do
-          if [ -d "$root/$dir/$name" ]; then
+          if [ -d "$root/$dir/$name" ] && ! pm_skills_tracked "$root" "$dir/$name"; then
             rm -r -- "$root/$dir/$name" 2>/dev/null && removed=$((removed + 1))
           fi
         done
@@ -189,11 +260,53 @@ pm_skills_project() {
 $old_names
 EOF
     fi
+
+    # Claude Code: copy every catalog-only skill into .claude/skills. A name
+    # the repo already has there is never touched; copies from an earlier run
+    # are refreshed, and dropped once the catalog no longer has them.
+    local new_owned=""
+    if [ -n "$owned" ]; then
+      while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        if [ -d "$root/$PM_SKILLS_LOCAL_REL/$name" ] && ! pm_skills_tracked "$root" "$PM_SKILLS_LOCAL_REL/$name"; then
+          rm -r -- "${root:?}/$PM_SKILLS_LOCAL_REL/$name" 2>/dev/null || true
+        fi
+      done <<EOF
+$owned
+EOF
+    fi
+    if [ -d "$root/$PM_SKILLS_CATALOG_REL" ]; then
+      while IFS= read -r src_dir; do
+        [ -n "$src_dir" ] || continue
+        src_dir="${src_dir%/SKILL.md}"
+        name="${src_dir##*/}"
+        if [ -e "$root/$PM_SKILLS_LOCAL_REL/$name" ]; then
+          continue
+        fi
+        mkdir -p "$root/$PM_SKILLS_LOCAL_REL" 2>/dev/null \
+          && cp -R -- "$src_dir" "$root/$PM_SKILLS_LOCAL_REL/$name" 2>/dev/null || continue
+        pm_skills_exclude "$root" "$name"
+        new_owned="${new_owned}${name}
+"
+      done <<EOF
+$(find "$root/$PM_SKILLS_CATALOG_REL" -mindepth 2 -maxdepth 3 -name SKILL.md -print 2>/dev/null | LC_ALL=C sort)
+EOF
+    fi
+    local claude_n=0
+    if [ -n "$new_owned" ]; then
+      mkdir -p "$root/.agents" 2>/dev/null && printf '%s' "$new_owned" | LC_ALL=C sort -u >"$owned_file"
+      claude_n="$(printf '%s' "$new_owned" | grep -c .)"
+    else
+      rm -f -- "$owned_file" 2>/dev/null || true
+    fi
     mkdir -p "$root/.agents" 2>/dev/null && printf '%s\n%s\n' "$fp" "$names" >"$stamp"
     local n
     n="$(printf '%s\n' "$names" | grep -c . | tr -d ' ')"
     PM_SKILLS_OK=1
     PM_SKILLS_LINE="skills=projected (${n} skills from ${srclabel} -> ${PM_SKILLS_AGENTS// /, }"
+    if [ "$claude_n" -gt 0 ]; then
+      PM_SKILLS_LINE="${PM_SKILLS_LINE}; ${claude_n} catalog-only to claude-code"
+    fi
     if [ "$removed" -gt 0 ]; then
       PM_SKILLS_LINE="${PM_SKILLS_LINE}; ${removed} stale copies removed"
     fi

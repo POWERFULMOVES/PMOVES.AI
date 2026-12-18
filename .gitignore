@@ -317,6 +317,7 @@ NUL
 !.kilocode/skills/minimax-*/
 .agents/skills/
 .agents/.pmoves-skills-stamp
+.agents/.pmoves-skills-claude-owned
 .crush/skills/
 .hermes/skills/
 skills-lock.json

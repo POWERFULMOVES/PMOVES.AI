@@ -237,6 +237,68 @@ def test_deleted_skill_reruns_and_removes_only_its_own_projected_copies(tmp_path
     assert _run(tmp_path, root, stub)["OK"] == "2"
 
 
+def test_catalog_only_skills_reach_claude_without_overwriting_its_own(tmp_path: Path) -> None:
+    """CodeRabbit on #3594: Claude Code is not a projection target, so a skill
+    that lives only in the catalog never reached it."""
+    root = _repo(tmp_path)
+    _catalog(root, "pr-monitor", "beta")
+    stub = _stub(tmp_path)
+    out = _run(tmp_path, root, stub)
+    assert out["OK"] == "1", out["LINE"]
+    assert "; 1 catalog-only to claude-code" in out["LINE"], out["LINE"]
+    claude = root / ".claude" / "skills"
+    assert (claude / "pr-monitor" / "SKILL.md").read_text(encoding="utf-8") == "x"
+    assert (claude / "beta" / "SKILL.md").read_text(encoding="utf-8") == "x", "the repo's own beta stays"
+    owned = root / ".agents" / ".pmoves-skills-claude-owned"
+    assert owned.read_text(encoding="utf-8").splitlines() == ["pr-monitor"]
+    # the copy is catalog content: it does not change the .claude/skills fingerprint
+    (tmp_path / "argv").unlink()
+    assert _run(tmp_path, root, stub)["OK"] == "2"
+    # a catalog edit refreshes the copy
+    cat_skill = root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md"
+    cat_skill.write_text("v2", encoding="utf-8")
+    assert _run(tmp_path, root, stub)["OK"] == "1"
+    assert (claude / "pr-monitor" / "SKILL.md").read_text(encoding="utf-8") == "v2"
+    # and a skill the catalog drops leaves .claude/skills too
+    shutil.rmtree(cat_skill.parent)
+    out = _run(tmp_path, root, stub)
+    assert out["OK"] == "1", out["LINE"]
+    assert not (claude / "pr-monitor").exists()
+    assert (claude / "alpha").is_dir() and (claude / "beta").is_dir()
+    assert not owned.exists()
+
+
+def test_tracked_native_skills_survive_a_catalog_rollback(tmp_path: Path) -> None:
+    """CodeRabbit on #3594: rolling the pin back to a catalog without
+    kilocode-agent-trails must not delete Kilo's own tracked copy."""
+    bash = find_bash()
+    git = shutil.which("git", path=str(Path(bash).parent)) if bash else None
+    if not git:
+        pytest.skip("git must share a directory with bash for the hermetic PATH")
+    root = _repo(tmp_path)
+    native = root / ".kilocode" / "skills" / "kilocode-agent-trails"
+    native.mkdir(parents=True)
+    (native / "SKILL.md").write_text("kilo's own", encoding="utf-8")
+    genv = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    subprocess.run([git, "init", "-q", str(root)], check=True, env=genv)
+    subprocess.run([git, "-C", str(root), "add", ".kilocode"], check=True, env=genv)
+    _catalog(root, "kilocode-agent-trails")
+    stub = _stub(tmp_path)
+    assert _run(tmp_path, root, stub)["OK"] == "1"
+    # what the real CLI leaves: an untracked projection of the same name elsewhere
+    copy = root / ".agents" / "skills" / "kilocode-agent-trails"
+    copy.mkdir(parents=True)
+    (copy / "SKILL.md").write_text("copy", encoding="utf-8")
+    # roll the pin back: the catalog no longer has the skill
+    shutil.rmtree(root / "skills" / "PMOVES-skills" / "skills" / "github" / "kilocode-agent-trails")
+    out = _run(tmp_path, root, stub)
+    assert out["OK"] == "1", out["LINE"]
+    assert (native / "SKILL.md").read_text(encoding="utf-8") == "kilo's own", "tracked native skill deleted"
+    assert not copy.exists(), "the untracked projection is still swept"
+    exclude = (root / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+    assert "/.claude/skills/kilocode-agent-trails/" in exclude, "the Claude copy was ignored for this clone"
+
+
 def test_failed_cli_is_loud_fail_open_and_leaves_no_stamp(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     out = _run(tmp_path, root, _stub(tmp_path, fail=True))
