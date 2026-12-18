@@ -6,8 +6,8 @@
           {
             "type": "command",
             "name": "PMOVES node identity (minimax-code)",
-            "command": "python3 pmoves/tools/mcode_identity_context.py",
-            "commandWindows": "python pmoves/tools/mcode_identity_context.py",
+            "command": "bash pmoves/scripts/mcode-identity-context.sh",
+            "commandWindows": "powershell -NoProfile -ExecutionPolicy Bypass -File pmoves\\scripts\\mcode-identity-context.ps1",
             "timeout": 10
           }
         ]

@@ -13,8 +13,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+from pmoves.tools.bash_resolver import find_bash, resolve_bash
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WRAPPER = REPO_ROOT / "pmoves" / "tools" / "mcode_identity_context.py"
+SH_RUNNER = REPO_ROOT / "pmoves" / "scripts" / "mcode-identity-context.sh"
+PS1_RUNNER = REPO_ROOT / "pmoves" / "scripts" / "mcode-identity-context.ps1"
 HOOKS = REPO_ROOT / ".minimax" / "hooks.json"
 
 sys.path.insert(0, str(REPO_ROOT / "pmoves" / "tools"))
@@ -60,15 +66,67 @@ def test_project_hook_runs_the_wrapper_with_a_windows_command():
     ]
     matching = [
         h for h in handlers
-        if "mcode_identity_context.py" in (h.get("commandWindows") or "")
+        if "mcode-identity-context" in (h.get("command") or "")
+        and "mcode-identity-context" in (h.get("commandWindows") or "")
     ]
     assert matching, handlers
     handler = matching[0]
     assert handler["type"] == "command"
-    assert "mcode_identity_context.py" in handler["command"]
+    assert "mcode-identity-context.sh" in handler["command"]
+    assert "mcode-identity-context.ps1" in handler["commandWindows"]
     assert 1 <= int(handler["timeout"]) <= 10
     # The hook must remain fail-open: the wrapper itself always exits 0.
     assert "||" not in handler["commandWindows"]
+
+
+def test_hook_runners_use_shared_dependency_aware_python_discovery():
+    sh = SH_RUNNER.read_text(encoding="utf-8")
+    ps1 = PS1_RUNNER.read_text(encoding="utf-8")
+    assert "pm-python.sh" in sh
+    assert "pm_pick_python yaml" in sh
+    assert "pm-python.ps1" in ps1
+    assert "Get-PmovesPythonArgv" in ps1
+    assert "-Probe 'yaml'" in ps1
+    assert "mcode_identity_context.py" in sh
+    assert "mcode_identity_context.py" in ps1
+
+
+@pytest.mark.skipif(find_bash() is None, reason="bash required")
+def test_shell_hook_runner_resolves_the_5090_passport_via_discovery():
+    env = dict(os.environ)
+    env.pop("PMOVES_NODE_ID", None)
+    env["PMOVES_NODE_ID"] = "5090"
+    env["PMOVES_PYTHON"] = Path(sys.executable).as_posix()
+    proc = subprocess.run(
+        [resolve_bash(), str(SH_RUNNER)],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=REPO_ROOT,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "node: 5090" in proc.stdout
+    assert "identity: mavis" in proc.stdout
+    assert "cipher_agent_id: mavis" in proc.stdout
+
+
+@pytest.mark.skipif(find_bash() is None, reason="bash required")
+def test_shell_hook_runner_fails_open_when_no_python_has_yaml():
+    env = dict(os.environ)
+    env["PMOVES_NODE_ID"] = "5090"
+    env["PMOVES_PYTHON"] = "pmoves-no-such-python-xyz"
+    proc = subprocess.run(
+        [resolve_bash(), str(SH_RUNNER)],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=REPO_ROOT,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "unresolved" in proc.stdout
+    assert "no Python with PyYAML found" in proc.stdout
 
 
 def test_generated_minimax_launchers_carry_identity_block_only_for_minimax():
