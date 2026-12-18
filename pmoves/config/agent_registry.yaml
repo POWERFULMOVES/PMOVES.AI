@@ -3998,12 +3998,13 @@ agents:
     health: null
     layers: [L0, L2, L4]
     # Orchestrator identity of the MiniMax Edition KiloCode claw
-    # (agent-profiles/minimax_edition.yaml, signature `minimax` / glyph ⬡).
+    # (agent-profiles/minimax_edition.yaml, signature `mavis` / glyph ⬡;
+    # `minimax` stays the model/provider signature).
     # Sessions to date ran on 4090; SPARK affinity added 2026-08-22 so the
     # GB10 node can serve as a dispatch target once a pmoves.agent.task.v1
     # subscriber is stood up there (the wire is the gate, not this entry).
     evolution_stage: stage_1
-    signature: "minimax"
+    signature: "mavis"
     profile: "minimax_edition"
     nats:
       publishes:
