@@ -79,12 +79,14 @@ description: >
 4. **Encode the CHIT packet** (only when learnings are worth carrying):
 
    ```bash
-   make -C pmoves pr-monitor-chit-packet
+   PR_MONITOR_REPO=POWERFULMOVES/PMOVES.AI \
+     make -C pmoves pr-monitor-chit-packet ARGS="--pr=<N>"
    ```
 
    → `pmoves/docs/logs/pr_monitor_learnings_latest.cgp.json`
 
-   This target re-runs `pr-monitor` and encodes the monitor's own
+   This target re-runs `pr-monitor` (so it needs the same repo and PR scope
+   as step 1, even in a fresh shell) and encodes the monitor's own
    `pr_monitor_learnings_latest.md`, not the classification you wrote in
    step 3. To carry your classified notes, encode that file directly
    (from `pmoves/`):
