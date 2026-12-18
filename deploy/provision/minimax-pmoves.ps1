@@ -114,6 +114,84 @@ if (Test-Path $envf) {
 
 # --- NAME BRIDGES (mirror bash twin) ----------------------------------------
 # (no name bridges for this CLI)
+# --- NODE IDENTITY + CIPHER TOKEN BIND (PowerShell twin) -------------------
+# The session wakes as the node identity declared in
+# pmoves/configs/node-vocabulary.yaml under the `minimax-code` harness key.
+# Mirrors the bash block: fail-open, always loud, AFTER env.shared (so the
+# per-agent token is not overwritten by the bootstrap bearer) and BEFORE the
+# MCP roster render (so the roster expands the bound token).
+$identTool = Join-Path $root 'pmoves\tools\node_identity.py'
+if (Test-Path -LiteralPath $identTool) {
+    $pyHelper = Join-Path $root 'pmoves\scripts\pm-python.ps1'
+    if (Test-Path -LiteralPath $pyHelper) {
+        . $pyHelper
+        $identArgv = Get-PmovesPythonArgv -Root $root -Probe 'yaml'
+        if (-not $identArgv) {
+            Write-Warning "[minimax-pmoves] node identity: no python with yaml; launching without it."
+        } else {
+            if (-not $env:PMOVES_NODE_ID) {
+                $slPath = Join-Path $root '.claude\settings.local.json'
+                if (Test-Path -LiteralPath $slPath) {
+                    try {
+                        $sid = (Get-Content -LiteralPath $slPath -Raw | ConvertFrom-Json).env.PMOVES_NODE_ID
+                        if ($sid) { $env:PMOVES_NODE_ID = $sid }
+                    } catch { }
+                }
+            }
+            $identPre = @(if ($identArgv.Count -gt 1) { $identArgv[1..($identArgv.Count - 1)] })
+            $prevErr = $ErrorActionPreference; $ErrorActionPreference = 'SilentlyContinue'
+            $recRaw = & $identArgv[0] @identPre $identTool --harness minimax-code --format json 2>$null
+            $ErrorActionPreference = $prevErr
+            $rec = $null
+            if ($LASTEXITCODE -eq 0 -and $recRaw) {
+                try { $rec = (($recRaw | Out-String) | ConvertFrom-Json) } catch { $rec = $null }
+            }
+            if ($rec) {
+                $nodeName = "$($rec.node)"
+                $identId = "$($rec.identity)"
+                if ($rec.ok -and $identId) {
+                    $identName = "$($rec.identity_name)"
+                    $identForm = "$($rec.register_form)"
+                    $identCipher = "$($rec.cipher_agent_id)"
+                    foreach ($pair in @(
+                        @('PMOVES_NODE', $nodeName),
+                        @('PMOVES_NODE_IDENTITY', $identId),
+                        @('PMOVES_RESOLVED_IDENTITY', $identId),
+                        @('PMOVES_IDENTITY_NAME', $identName),
+                        @('PMOVES_REGISTER_FORM', $identForm),
+                        @('PMOVES_REGISTER_WHY', "$($rec.why.register_form)"),
+                        @('PMOVES_IDENTITY_WHY', "$($rec.why.identity)"),
+                        @('PMOVES_CIPHER_AGENT_ID', $identCipher),
+                        @('PMOVES_CIPHER_AGENT_WHY', "$($rec.why.cipher_agent_id)"),
+                        @('PMOVES_HOST_ROOTS', (@($rec.host_roots) -join '|')),
+                        @('PMOVES_HOST_WHY', "$($rec.why.host_roots)")
+                    )) {
+                        [Environment]::SetEnvironmentVariable($pair[0], $pair[1], 'Process')
+                    }
+                    $cipherPart = if ($identCipher) { $identCipher } else { 'none' }
+                    $namePart = if ($identName) { $identName } else { 'unresolved' }
+                    Write-Host "[minimax-pmoves] node=$nodeName identity=$identId cipher_agent=$cipherPart name=$namePart"
+                    $bindHelper = Join-Path $root 'pmoves\scripts\pm-cipher-token-bind.ps1'
+                    if (Test-Path -LiteralPath $bindHelper) {
+                        . $bindHelper
+                        if (Get-Command Invoke-PmCipherTokenBind -ErrorAction SilentlyContinue) {
+                            $bind = Invoke-PmCipherTokenBind -Root $root -Agent $identCipher
+                            Write-Host "[minimax-pmoves] $($bind.Line)"
+                        }
+                    }
+                } else {
+                    Write-Warning "[minimax-pmoves] node=$nodeName identity=unresolved: $($rec.why.identity)"
+                }
+            } else {
+                Write-Warning "[minimax-pmoves] node identity: resolver failed; launching without it."
+            }
+        }
+    } else {
+        Write-Warning "[minimax-pmoves] node identity: pm-python.ps1 missing; launching without it."
+    }
+} else {
+    Write-Warning "[minimax-pmoves] node identity: resolver missing; launching without it."
+}
 
 # --- MCP ROSTER GENERATION ------------------------------------------------
 # WHY THIS BLOCK EXISTS. minimax-pmoves does NOT read the tracked
