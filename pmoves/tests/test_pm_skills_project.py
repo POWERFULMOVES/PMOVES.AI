@@ -400,6 +400,38 @@ def test_catalog_only_checkout_drops_claude_copies_when_the_catalog_empties(tmp_
     assert out["OK"] == "3", out["LINE"]
     assert not copy.exists()
     assert not (root / ".agents" / ".pmoves-skills-claude-owned").exists()
+    # CodeRabbit on #3594: the same catalog coming back must not read as fresh
+    _catalog(root, "pr-monitor")
+    out = _run(tmp_path, root, stub)
+    assert out["OK"] == "1", out["LINE"]
+    assert copy.is_dir(), "the returning skill never reached Claude"
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="needs directory permissions that root ignores",
+)
+def test_a_stale_copy_that_will_not_go_is_loud_and_retried(tmp_path: Path) -> None:
+    """CodeRabbit on #3594: a failed harness removal must keep its name and
+    leave the stamp unfresh, so the sweep tries again."""
+    root = _repo(tmp_path)
+    stub = _stub(tmp_path)
+    assert _run(tmp_path, root, stub)["OK"] == "1"
+    crush = root / ".crush" / "skills"
+    (crush / "beta").mkdir(parents=True)
+    (crush / "beta" / "SKILL.md").write_text("copy", encoding="utf-8")
+    shutil.rmtree(root / ".claude" / "skills" / "beta")
+    crush.chmod(0o555)
+    try:
+        out = _run(tmp_path, root, stub)
+    finally:
+        crush.chmod(0o755)
+    assert "WARN: stale copies not removed (beta)" in out["LINE"], out["LINE"]
+    stamp = (root / ".agents" / ".pmoves-skills-stamp").read_text(encoding="utf-8").splitlines()
+    assert stamp[0] == "incomplete" and "beta" in stamp[1:]
+    out = _run(tmp_path, root, stub)
+    assert out["OK"] == "1" and "1 stale copies removed" in out["LINE"], out["LINE"]
+    assert not (crush / "beta").exists()
 
 
 @pytest.mark.skipif(
@@ -419,7 +451,8 @@ def test_failed_claude_copy_is_loud_and_retried(tmp_path: Path) -> None:
         claude.chmod(0o755)
     assert out["OK"] == "1", out["LINE"]
     assert "WARN: claude-code copies incomplete" in out["LINE"], out["LINE"]
-    assert not (root / ".agents" / ".pmoves-skills-stamp").exists(), "a failed copy must stay retryable"
+    stamp = (root / ".agents" / ".pmoves-skills-stamp").read_text(encoding="utf-8").splitlines()
+    assert stamp[0] == "incomplete", "a failed copy must stay retryable"
     out = _run(tmp_path, root, stub)
     assert "1 catalog-only to claude-code" in out["LINE"], out["LINE"]
     assert (claude / "pr-monitor" / "SKILL.md").is_file()

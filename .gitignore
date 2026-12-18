@@ -318,6 +318,7 @@ NUL
 .agents/skills/
 .agents/.pmoves-skills-stamp
 .agents/.pmoves-skills-claude-owned
+.agents/.pmoves-skills-claude-unexclude
 .crush/skills/
 .hermes/skills/
 skills-lock.json

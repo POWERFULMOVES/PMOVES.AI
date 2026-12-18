@@ -102,6 +102,8 @@ PM_SKILLS_CATALOG_ROOT_REL="skills/PMOVES-skills"
 PM_SKILLS_CATALOG_REL="$PM_SKILLS_CATALOG_ROOT_REL/skills"
 PM_SKILLS_LOCAL_REL=".claude/skills"
 PM_SKILLS_OWNED_REL=".agents/.pmoves-skills-claude-owned"
+# Names whose ignore line could not be taken out yet; retried every launch.
+PM_SKILLS_UNEXCLUDE_REL=".agents/.pmoves-skills-claude-unexclude"
 
 # git, aimed at ROOT and nowhere else: repository-location variables a caller
 # inherited (GIT_DIR from a hook, GIT_INDEX_FILE from a commit) would point
@@ -148,13 +150,32 @@ pm_skills_unexclude() {
   line="/${prefix}${PM_SKILLS_LOCAL_REL}/${name}/"
   grep -qxF -- "$line" "$ex" 2>/dev/null || return 0
   # grep exits 1 when no line is left; an empty exclude file is still the
-  # right result (Codex on #3594). Only 2 and above are errors.
+  # right result (Codex on #3594). Only 2 and above are errors. A failed
+  # rewrite returns 1 so the caller keeps the name for a retry.
   local rc=0
-  grep -vxF -- "$line" "$ex" >"$ex.pmoves-tmp" 2>/dev/null || rc=$?
-  if [ "$rc" -le 1 ]; then
-    mv -f -- "$ex.pmoves-tmp" "$ex" 2>/dev/null
+  { grep -vxF -- "$line" "$ex" >"$ex.pmoves-tmp"; } 2>/dev/null || rc=$?
+  if [ "$rc" -le 1 ] && mv -f -- "$ex.pmoves-tmp" "$ex" 2>/dev/null; then
+    return 0
   fi
   rm -f -- "$ex.pmoves-tmp" 2>/dev/null || true
+  return 1
+}
+
+# Retry ignore lines that an earlier launch could not take out. Runs before
+# the freshness check, so it does not wait for a source change.
+pm_skills_unexclude_pending() {
+  local root="$1" file="$1/$PM_SKILLS_UNEXCLUDE_REL" name left=""
+  [ -f "$file" ] || return 0
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    pm_skills_unexclude "$root" "$name" || left="${left}${name}"$'\n'
+  done <"$file"
+  if [ -n "$left" ]; then
+    { printf '%s' "$left" | LC_ALL=C sort -u >"$file"; } 2>/dev/null || true
+    return 1
+  fi
+  rm -f -- "$file" 2>/dev/null || true
+  return 0
 }
 
 # Names (one per line) git tracks directly under ROOT/.claude/skills: the
@@ -265,7 +286,12 @@ EOF
   if [ -n "$ledger" ]; then
     while IFS= read -r name; do
       [ -n "$name" ] || continue
-      printf '%s\n' "$all" | grep -qxF -- "$name" || pm_skills_unexclude "$root" "$name"
+      printf '%s\n' "$all" | grep -qxF -- "$name" && continue
+      if ! pm_skills_unexclude "$root" "$name"; then
+        # kept apart from the ledger: a ledger name's directory gets deleted
+        { mkdir -p "$root/.agents" && printf '%s\n' "$name" >>"$root/$PM_SKILLS_UNEXCLUDE_REL"; } 2>/dev/null
+        PM_SKILLS_CLAUDE_FAIL=1
+      fi
     done <<EOF
 $ledger
 EOF
@@ -280,6 +306,8 @@ pm_skills_project() {
   PM_SKILLS_LINE=""
 
   local stamp="$root/$PM_SKILLS_STAMP_REL" owned_file="$root/$PM_SKILLS_OWNED_REL" rel
+  local pending_warn=""
+  pm_skills_unexclude_pending "$root" || pending_warn="; WARN: .git/info/exclude still lists removed claude-code copies, retried next launch"
   # Claude copies made from the catalog by an earlier run: catalog content,
   # so they are not part of the .claude/skills source.
   local owned="" ledger="" tracked
@@ -315,7 +343,15 @@ pm_skills_project() {
       if [ "$PM_SKILLS_CLAUDE_FAIL" = 1 ]; then
         PM_SKILLS_LINE="${PM_SKILLS_LINE}; WARN: stale claude-code copies not removed, retried next launch"
       fi
+      # Copies changed, so the stamp no longer describes the tree: keep its
+      # names for the harness sweep, drop its fingerprint (CodeRabbit on #3594).
+      if [ -f "$stamp" ]; then
+        { { printf 'incomplete\n'; tail -n +2 "$stamp"; } >"$stamp.pmoves-tmp"; } 2>/dev/null \
+          && mv -f -- "$stamp.pmoves-tmp" "$stamp" 2>/dev/null
+        rm -f -- "$stamp.pmoves-tmp" 2>/dev/null || true
+      fi
     fi
+    PM_SKILLS_LINE="${PM_SKILLS_LINE}${pending_warn}"
     return 0
   fi
   local srclabel="${srcs[*]}"
@@ -346,7 +382,7 @@ pm_skills_project() {
 
   if [ "$force" != "1" ] && [ -n "$old_fp" ] && [ "$old_fp" = "$fp" ]; then
     PM_SKILLS_OK=2
-    PM_SKILLS_LINE="skills=fresh ($srclabel unchanged since the last projection, $PM_SKILLS_STAMP_REL)"
+    PM_SKILLS_LINE="skills=fresh ($srclabel unchanged since the last projection, $PM_SKILLS_STAMP_REL)${pending_warn}"
     return 0
   fi
 
@@ -388,7 +424,7 @@ pm_skills_project() {
     # Sync removals: a name we projected last time that is gone from the
     # source loses its copy in every projection dir. Anything git tracks is a
     # native skill and stays. Nothing else is touched.
-    local removed=0 name dir
+    local removed=0 name dir unremoved=""
     if [ -n "$old_names" ]; then
       while IFS= read -r name; do
         [ -n "$name" ] || continue
@@ -397,7 +433,12 @@ pm_skills_project() {
         fi
         for dir in $PM_SKILLS_DIRS; do
           if [ -d "$root/$dir/$name" ] && ! pm_skills_tracked "$root" "$dir/$name"; then
-            rm -r -- "$root/$dir/$name" 2>/dev/null && removed=$((removed + 1))
+            rm -r -- "$root/$dir/$name" 2>/dev/null
+            if [ -e "$root/$dir/$name" ]; then
+              unremoved="${unremoved}${name}"$'\n'
+            else
+              removed=$((removed + 1))
+            fi
           fi
         done
       done <<EOF
@@ -405,12 +446,15 @@ $old_names
 EOF
     fi
 
-    # A Claude copy that failed leaves no stamp, so the next launch retries.
-    if [ "$PM_SKILLS_CLAUDE_FAIL" = 1 ]; then
-      rm -f -- "$stamp" 2>/dev/null || true
-    else
-      mkdir -p "$root/.agents" 2>/dev/null && printf '%s\n%s\n' "$fp" "$names" >"$stamp"
+    # Unfinished work (a Claude copy, or a stale harness copy that would not
+    # go) stamps "incomplete" so the next launch retries, and keeps the
+    # unremoved names so the sweep can find them again (CodeRabbit on #3594).
+    local stamp_fp="$fp" stamp_names="$names"
+    if [ "$PM_SKILLS_CLAUDE_FAIL" = 1 ] || [ -n "$unremoved" ]; then
+      stamp_fp="incomplete"
+      stamp_names="$(printf '%s\n%s' "$names" "$unremoved" | grep . | LC_ALL=C sort -u)"
     fi
+    mkdir -p "$root/.agents" 2>/dev/null && printf '%s\n%s\n' "$stamp_fp" "$stamp_names" >"$stamp"
     local n
     n="$(printf '%s\n' "$names" | grep -c . | tr -d ' ')"
     PM_SKILLS_OK=1
@@ -424,7 +468,10 @@ EOF
     if [ "$removed" -gt 0 ]; then
       PM_SKILLS_LINE="${PM_SKILLS_LINE}; ${removed} stale copies removed"
     fi
-    PM_SKILLS_LINE="${PM_SKILLS_LINE})"
+    if [ -n "$unremoved" ]; then
+      PM_SKILLS_LINE="${PM_SKILLS_LINE}; WARN: stale copies not removed ($(printf '%s' "$unremoved" | LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ $//')), retried next launch"
+    fi
+    PM_SKILLS_LINE="${PM_SKILLS_LINE}${pending_warn})"
     rm "$log" 2>/dev/null || true
   else
     PM_SKILLS_LINE="WARN: skills=FAILED -- projection did not complete; the other harnesses keep their last projection (log: $log)"
