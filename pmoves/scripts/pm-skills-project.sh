@@ -225,16 +225,6 @@ ${f##*/}
   done | LC_ALL=C sort
 }
 
-# Claude Code: copy every catalog-only skill into ROOT/.claude/skills. A name
-# the repo already has there is never touched; copies from an earlier run
-# (OWNED, one name per line) are refreshed, and dropped once the catalog no
-# longer has them. A copy or removal that fails is reported and keeps its
-# ownership, so the next launch retries it (CodeRabbit on #3594).
-# The ledger gains a name BEFORE its copy is made, so an interrupted run never
-# leaves a copy nobody owns. LEDGER (third argument) is the ledger as read,
-# names the repo has since started tracking included: every one of them that
-# is no longer owned comes out of the ignore list.
-# Sets PM_SKILLS_CLAUDE_N (copies made) and PM_SKILLS_CLAUDE_FAIL (0/1).
 # Mark the stamp "incomplete" (keeping its names for the sweep) so the
 # freshness shortcut cannot skip the next launch.
 pm_skills_stamp_incomplete() {
@@ -252,11 +242,23 @@ pm_skills_stamp_incomplete() {
 # could not be marked incomplete first (CodeRabbit on #3594).
 PM_SKILLS_STAMP_STUCK_LINE="WARN: skills=NOT-PROJECTED -- could not mark the projection stamp incomplete; skill copies left as they were"
 
+# Claude Code: copy every catalog-only skill into ROOT/.claude/skills. A name
+# the repo already has there is never touched; copies from an earlier run
+# (OWNED, one name per line) are refreshed, and dropped once the catalog no
+# longer has them. A copy or removal that fails is reported and keeps its
+# ownership, so the next launch retries it (CodeRabbit on #3594).
+# The ledger gains a name BEFORE its copy is made, so an interrupted run never
+# leaves a copy nobody owns. LEDGER (third argument) is the ledger as read,
+# names the repo has since started tracking included: every one of them that
+# is no longer owned comes out of the ignore list.
+# Sets PM_SKILLS_CLAUDE_N (copies made), PM_SKILLS_CLAUDE_FAIL (0/1) and
+# PM_SKILLS_CLAUDE_STALE (1 when an old copy would not go).
 pm_skills_claude_sync() {
   local root="$1" owned="$2" ledger="${3:-$2}" owned_file="$1/$PM_SKILLS_OWNED_REL"
   local name src_dir dest keep="" made="" all
   PM_SKILLS_CLAUDE_N=0
   PM_SKILLS_CLAUDE_FAIL=0
+  PM_SKILLS_CLAUDE_STALE=0
   if [ -n "$owned" ]; then
     while IFS= read -r name; do
       [ -n "$name" ] || continue
@@ -268,6 +270,7 @@ pm_skills_claude_sync() {
       if [ -e "$dest" ]; then
         keep="${keep}${name}"$'\n'
         PM_SKILLS_CLAUDE_FAIL=1
+        PM_SKILLS_CLAUDE_STALE=1
       fi
     done <<EOF
 $owned
@@ -319,7 +322,13 @@ EOF
     all="$(printf '%s%s' "$made" "$keep" | grep . | LC_ALL=C sort -u)"
   fi
   if [ -n "$all" ]; then
-    { mkdir -p "$root/.agents" && printf '%s\n' "$all" >"$owned_file"; } 2>/dev/null || PM_SKILLS_CLAUDE_FAIL=1
+    # temp file and rename: an interrupted launch keeps the old ledger whole
+    # (CodeRabbit on #3594)
+    if ! { mkdir -p "$root/.agents" && printf '%s\n' "$all" >"$owned_file.pmoves-tmp" \
+      && mv -f -- "$owned_file.pmoves-tmp" "$owned_file"; } 2>/dev/null; then
+      rm -f -- "$owned_file.pmoves-tmp" 2>/dev/null || true
+      PM_SKILLS_CLAUDE_FAIL=1
+    fi
   else
     rm -f -- "$owned_file" 2>/dev/null || true
   fi
@@ -441,7 +450,13 @@ pm_skills_project() {
     return 0
   fi
   pm_skills_claude_sync "$root" "$owned" "$ledger"
-
+  # An old Claude copy that would not go would reach every harness through the
+  # CLI, over the catalog version. Skip the CLI this launch; the stamp is
+  # already "incomplete", so the next launch retries (CodeRabbit on #3594).
+  if [ "$PM_SKILLS_CLAUDE_STALE" = 1 ]; then
+    PM_SKILLS_LINE="WARN: skills=NOT-PROJECTED -- an old claude-code copy could not be removed; the other harnesses keep their last projection, retried next launch${pending_warn}"
+    return 0
+  fi
 
   # One CLI call per source, catalog first; the run fails if any call fails.
   local log

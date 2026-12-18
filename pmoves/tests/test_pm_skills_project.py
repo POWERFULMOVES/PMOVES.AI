@@ -527,6 +527,37 @@ def test_a_queued_ignore_removal_is_dropped_when_the_skill_returns(tmp_path: Pat
     not hasattr(os, "geteuid") or os.geteuid() == 0,
     reason="needs directory permissions that root ignores",
 )
+def test_an_old_claude_copy_that_will_not_go_never_reaches_the_harnesses(tmp_path: Path) -> None:
+    """CodeRabbit on #3594: the CLI reads .claude/skills after the catalog, so
+    an old copy that could not be refreshed would replace the new version in
+    every harness. That launch skips the CLI and the next one retries."""
+    root = _repo(tmp_path)
+    _catalog(root, "pr-monitor")
+    stub = _stub(tmp_path)
+    assert _run(tmp_path, root, stub)["OK"] == "1"
+    calls = len(_calls(tmp_path))
+    (root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md").write_text(
+        "v2", encoding="utf-8"
+    )
+    copy = root / ".claude" / "skills" / "pr-monitor"
+    copy.chmod(0o555)
+    try:
+        out = _run(tmp_path, root, stub)
+    finally:
+        copy.chmod(0o755)
+    assert out["OK"] != "1" and "NOT-PROJECTED" in out["LINE"], out["LINE"]
+    assert len(_calls(tmp_path)) == calls, "the CLI ran with a stale Claude copy in place"
+    stamp = (root / ".agents" / ".pmoves-skills-stamp").read_text(encoding="utf-8").splitlines()
+    assert stamp[0] == "incomplete"
+    out = _run(tmp_path, root, stub)
+    assert out["OK"] == "1", out["LINE"]
+    assert (copy / "SKILL.md").read_text(encoding="utf-8") == "v2"
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="needs directory permissions that root ignores",
+)
 def test_failed_claude_copy_is_loud_and_retried(tmp_path: Path) -> None:
     """CodeRabbit on #3594: a Claude copy that fails must not be stamped as done."""
     root = _repo(tmp_path)
