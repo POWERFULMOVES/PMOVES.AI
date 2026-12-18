@@ -8,14 +8,18 @@
 #   - `gh pr merge --auto` respects branch protection: the PR only merges after
 #     all required status checks (merge-gate, python-tests, hardening, etc.) pass.
 #     Repo setting "Allow auto-merge" is already enabled.
-#   - Uses `pull_request_target` because Dependabot's `pull_request` GITHUB_TOKEN
-#     is READ-ONLY (so `gh pr merge --auto` would silently no-op). pull_request_target
-#     runs in the BASE-repo context with a writable token. This is safe here ONLY
-#     because the job never checks out or executes the PR's code — it just reads
+#   - Trigger is `pull_request`, NOT `pull_request_target`. Since 2026-12-02 GitHub
+#     blocks pull_request_target by default in public repositories, and every run
+#     of this workflow ended in startup_failure from 2026-12-03 00:25Z with no job
+#     started. For Dependabot-authored `pull_request` events the `permissions:`
+#     block below is honoured (GitHub's documented auto-merge pattern), so the
+#     token can enable auto-merge without pull_request_target. Dependabot PRs come
+#     from branches in this repo, never from forks.
+#   - The job still never checks out or executes the PR's code — it only reads
 #     metadata and enables auto-merge. Do NOT add an actions/checkout of the PR head.
 name: Dependabot auto-merge
 
-on: pull_request_target
+on: pull_request
 
 permissions:
   contents: write
