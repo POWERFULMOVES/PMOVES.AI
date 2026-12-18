@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "PMOVES node identity (minimax-code)",
+            "command": "python3 pmoves/tools/mcode_identity_context.py",
+            "commandWindows": "python pmoves/tools/mcode_identity_context.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
