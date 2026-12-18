@@ -4,7 +4,14 @@
 
 You are on a PMOVES.AI node (Z890 / 5090 / 4090 / KVM4-1 / KVM4-2 / KVM2 / Jetson / SPARK / Cloudflare Edge). Per PR #1378 MOF Architecture: **every node is a pore in the lattice — capacity-class, not expertise-lane.** Run PMOVES to your physical capacity. Delegate across nodes via the paths below when a task exceeds your local reach.
 
-## Emperor-CHIT-Humility — disclose at session start
+## AGInT-CHIT-Humility — disclose at session start
+
+> Renamed from "Emperor-CHIT-Humility" (2026-12-05, operator doctrine): there
+> is **no Emperor in the PMOVES.AI ecosystem** — governance is decentralized
+> autonomous AGInTZ plus co-creators; final signoff is an operator/AGInT role,
+> not a throne. The discipline is unchanged: disclose what you have vs. what
+> you are missing. Historical trail rows citing the old name stay as written
+> (append-only history).
 
 Before editing or non-trivial work, state which you have vs missing:
 
@@ -30,6 +37,7 @@ Missing items are not failures — they are operational facts. Disclose them. Ne
 | Cipher memory for any agent / drop-in model | `PATTERNS.md` § Known Road — Cipher memory (roster entry, `agentId`, token, triage) |
 | One key in `pmoves/.env.local` (operator-run; agents zero-access) | `make -C pmoves env-local-{has,set,unset} KEY=NAME` |
 | Run the provider-verifier static gate | `python pmoves/tools/provider_verifier_gate.py` (no API calls; 6 checks; FAIL blocks merge via merge-gate) |
+| Merge a PMOVES.AI PR | `make -C pmoves pr-closeout-merge` (`.claude/skills/pmoves-pr-merge`) — guarded closeout preflight **outranks generic GitHub App / `gh` merge routes on PMOVES.AI**; those generic routes stay for other repos/forks |
 | Run the provider-verifier full conformance | `cd Pmoves-MiniMax-Provider-Verifier && python verify.py --providers <file> --output-dir /tmp/run` (operator-only, requires real API keys from `env.shared`) |
 
 Full Known Roads catalog lives in `.claude/PATTERNS.md § Known Roads`. When the damage-control hook converts a raw `docker` / `netsh` / `gh workflow run` command to an `ask` prompt, that means a Make target already exists — use it.
