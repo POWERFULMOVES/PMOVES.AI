@@ -232,6 +232,16 @@ ${f##*/}
 # names the repo has since started tracking included: every one of them that
 # is no longer owned comes out of the ignore list.
 # Sets PM_SKILLS_CLAUDE_N (copies made) and PM_SKILLS_CLAUDE_FAIL (0/1).
+# Mark the stamp "incomplete" (keeping its names for the sweep) so the
+# freshness shortcut cannot skip the next launch.
+pm_skills_stamp_incomplete() {
+  local stamp="$1"
+  [ -f "$stamp" ] || return 0
+  { { printf 'incomplete\n'; tail -n +2 "$stamp"; } >"$stamp.pmoves-tmp"; } 2>/dev/null \
+    && mv -f -- "$stamp.pmoves-tmp" "$stamp" 2>/dev/null
+  rm -f -- "$stamp.pmoves-tmp" 2>/dev/null || true
+}
+
 pm_skills_claude_sync() {
   local root="$1" owned="$2" ledger="${3:-$2}" owned_file="$1/$PM_SKILLS_OWNED_REL"
   local name src_dir dest keep="" made="" all
@@ -345,11 +355,7 @@ pm_skills_project() {
       fi
       # Copies changed, so the stamp no longer describes the tree: keep its
       # names for the harness sweep, drop its fingerprint (CodeRabbit on #3594).
-      if [ -f "$stamp" ]; then
-        { { printf 'incomplete\n'; tail -n +2 "$stamp"; } >"$stamp.pmoves-tmp"; } 2>/dev/null \
-          && mv -f -- "$stamp.pmoves-tmp" "$stamp" 2>/dev/null
-        rm -f -- "$stamp.pmoves-tmp" 2>/dev/null || true
-      fi
+      pm_skills_stamp_incomplete "$stamp"
     fi
     PM_SKILLS_LINE="${PM_SKILLS_LINE}${pending_warn}"
     return 0
@@ -407,7 +413,10 @@ pm_skills_project() {
 
   # Claude Code first: the CLI projects .claude/skills after the catalog, so a
   # stale Claude copy would overwrite the fresh catalog projection in every
-  # harness dir (Codex on #3594).
+  # harness dir (Codex on #3594). The stamp goes "incomplete" first, so a CLI
+  # failure after the copies changed cannot leave the old fingerprint fresh
+  # (Codex on #3594).
+  pm_skills_stamp_incomplete "$stamp"
   pm_skills_claude_sync "$root" "$owned" "$ledger"
 
 

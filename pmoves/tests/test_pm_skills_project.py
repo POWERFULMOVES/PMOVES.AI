@@ -308,6 +308,29 @@ def test_catalog_edit_reaches_every_harness_through_the_claude_copy(tmp_path: Pa
     assert _run(tmp_path, root, stub)["OK"] == "2"
 
 
+def test_a_failed_cli_after_a_claude_refresh_does_not_leave_the_old_stamp_fresh(tmp_path: Path) -> None:
+    """Codex on #3594: the Claude copies change before the CLI runs, so a CLI
+    failure must not leave the previous fingerprint eligible for skills=fresh
+    once the catalog goes back to the content it had."""
+    root = _repo(tmp_path)
+    _catalog(root, "pr-monitor")
+    ok = _stub(tmp_path)
+    assert _run(tmp_path, root, ok)["OK"] == "1"
+    claude = root / ".claude" / "skills" / "pr-monitor" / "SKILL.md"
+    assert claude.read_text(encoding="utf-8") == "x"
+    cat_skill = root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md"
+    cat_skill.write_text("v2", encoding="utf-8")
+    failing = tmp_path / "failing-cli"
+    failing.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+    failing.chmod(0o755)
+    assert _run(tmp_path, root, failing)["OK"] != "1"
+    assert claude.read_text(encoding="utf-8") == "v2"
+    cat_skill.write_text("x", encoding="utf-8")
+    out = _run(tmp_path, root, ok)
+    assert out["OK"] == "1", f"old stamp reused after a failed projection: {out['LINE']}"
+    assert claude.read_text(encoding="utf-8") == "x"
+
+
 def test_tracked_native_skills_survive_a_catalog_rollback(tmp_path: Path) -> None:
     """CodeRabbit on #3594: rolling the pin back to a catalog without
     kilocode-agent-trails must not delete Kilo's own tracked copy."""
