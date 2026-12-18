@@ -12,6 +12,7 @@
     },
     "pmoves-hirag-mcp": {
       "_purpose": "Hi-RAG v2 MCP bridge \u2014 hybrid vector (Qdrant) + graph (Neo4j) + full-text (Meilisearch) retrieval with cross-encoder reranking, over the existing PMOVES retrieval APIs. STDIO, per the submodule's own README (\"Thin stdio MCP bridge\") and the invocation it documents. It was first registered here as SSE against http://pmoves-hirag-mcp:8080/sse \u2014 no compose service by that name exists, the submodule ships no Dockerfile and no SSE server, so the endpoint was unreachable. If an SSE container is built later, switch this back and add the compose service in the same change. Source of truth for the active flag: pmoves/config/agent_registry.yaml `pmoves_hirag_mcp.status`.",
+      "description": "Hi-RAG v2 MCP bridge (hybrid vector + graph + full-text retrieval with cross-encoder reranking)",
       "command": "uv",
       "args": [
         "--directory",
@@ -28,23 +29,8 @@
       "url": "http://${TS_Z890}:8081/mcp/t-${AGENT_ZERO_MCP_TOKEN}/sse",
       "description": "Agent Zero orchestrator (SSE with MCP token auth)"
     },
-    "_pmoves-cipher-legacy-python-wrapper": {
-      "_disabled": "Replaced 2026-05-15 with direct SSE to Cipher's native MCP endpoint. The Python wrapper called non-existent /api/memory routes. Kept here commented for rollback; remove in follow-up after SSE validated for 2 weeks.",
-      "command": "uv",
-      "args": [
-        "--directory",
-        "./pmoves-cipher-mcp",
-        "run",
-        "python",
-        "-m",
-        "cipher_mcp.server"
-      ],
-      "env": {
-        "CIPHER_URL": "http://localhost:8105",
-        "NATS_URL": "${NATS_URL}"
-      }
-    },
     "docker": {
+      "description": "Docker Engine MCP via local Docker socket (mcp/docker)",
       "command": "docker",
       "args": [
         "run",
@@ -56,18 +42,6 @@
       ],
       "env": {
         "MSYS_NO_PATHCONV": "1"
-      }
-    },
-    "hostinger-mcp": {
-      "_note": "POWERFULMOVES fork (hostinger-api-mcp v1.35.7, 320 tools, per-service binaries) pinned to commit 094e38c \u2014 interim local wiring until the PMOVES MCP-gateway hub hosts it as an adapter. The fork reads HOSTINGER_API_TOKEN (or API_TOKEN); both are fed from the established env.shared var HOSTINGER_API_KEY so the launcher's existing sourcing resolves them. Source GH secret is HOSTINGER_API_KEY (Prod env); HOSTINGER_API_TOKEN is the consumer var only.",
-      "command": "npx",
-      "args": [
-        "-y",
-        "github:POWERFULMOVES/pmoves-hostinger-api-mcp-server#094e38c"
-      ],
-      "env": {
-        "HOSTINGER_API_TOKEN": "${HOSTINGER_API_KEY}",
-        "API_TOKEN": "${HOSTINGER_API_KEY}"
       }
     },
     "tailscale": {
@@ -100,24 +74,15 @@
       },
       "description": "NATS fleet messaging bridge"
     },
-    "cloudflare": {
-      "_purpose": "Cloudflare MCP for Pages deploy + DNS zone management (cataclysmstudios.com). Requires CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID in env. Added Layer 2.1 of COMBINER pipeline (2026-05-26).",
-      "command": "npx",
-      "args": [
-        "@cloudflare/mcp-server-cloudflare@0.2.0"
-      ],
-      "env": {
-        "CLOUDFLARE_API_TOKEN": "${CLOUDFLARE_API_TOKEN}",
-        "CLOUDFLARE_ACCOUNT_ID": "${CLOUDFLARE_ACCOUNT_ID}"
-      }
-    },
     "cloudflare-api": {
       "_purpose": "Cloudflare's official REMOTE API MCP (https://mcp.cloudflare.com/mcp) \u2014 the ENTIRE Cloudflare API (2,500+ endpoints incl. all of DNS) exposed via two Code-Mode tools search()/execute(), ~1k tokens instead of ~1M for native schemas. OAuth on first connect uses the operator's admin-scoped Cloudflare account. Use this (not the stdio 'cloudflare' entry, which needs a CLOUDFLARE_API_TOKEN that is currently empty in env.shared) to list/manage pmoves.ai DNS records and to mint/verify a Zone:DNS:Edit token for Traefik ACME (CLOUDFLARE_DNS_API_TOKEN). Ref: Cloudflare docs /agents/model-context-protocol/cloudflare/servers-for-cloudflare/ (verified 2026-08-18).",
+      "description": "Cloudflare official remote API MCP (OAuth; search()/execute() over the full Cloudflare API)",
       "type": "http",
       "url": "https://mcp.cloudflare.com/mcp"
     },
     "pmoves-4090-web": {
       "_note": "D-Proxy SSE gateway for pmoves_4090_web profile. Requires `make mcp-4090-gateway-start` first. Claude Code skips gracefully if gateway is not running.",
+      "description": "D-Proxy SSE gateway for the pmoves_4090_web Docker MCP profile (localhost:8090)",
       "type": "sse",
       "url": "http://localhost:8090/sse",
       "headers": {
@@ -154,6 +119,7 @@
     "comfy": {
       "_purpose": "Official ComfyUI MCP (comfy.org) \u2014 exposes the ComfyUI engine over MCP: build/edit/run + save/re-run workflows, search models/nodes/templates, generate image/video/audio/3D. Lets the creator-operator computer-use agent drive workflows via MCP instead of clicking the UI.",
       "_note": "This is the HOSTED CLOUD endpoint (drives Comfy's cloud). OAuth sign-in on first use in Claude Code (no key needed). For the SELF-HOSTED fleet ComfyUI (project_creator_comfyui_selfhost), a local ComfyUI-API MCP (community, via ComfyUI /prompt) is a separate follow-up to drive the operator's own instance. Claude Code skips gracefully if not signed in.",
+      "description": "Official ComfyUI MCP (hosted cloud endpoint; workflows, model/node search, generation)",
       "type": "http",
       "url": "https://cloud.comfy.org/mcp"
     },
@@ -194,9 +160,6 @@
       "env": {
         "HOSTINGER_API_TOKEN": "${HOSTINGER_API_TOKEN}"
       }
-    },
-    "_pmoves-docker-gateway": {
-      "_disabled": "REMOVED from the fleet roster 2026-09-13. This entry hardcoded `--profile pmoves_5090_web` \u2014 one node's profile in the file deploy/provision/claude-pmoves.sh reads from `git show origin/main:.claude/mcp.json` on EVERY node, whatever branch that node sits on. So every node launched a gateway serving the 5090's server set. It failed silently: measured on the 4090, `docker mcp profile ls` lists BOTH pmoves_4090_web and pmoves_5090_web, so the wrong-profile gateway starts fine. WHY REMOVED RATHER THAN PARAMETERIZED: the profile lives in `args`, and mcp_roster_normalize.py expands ${VAR} in url/headers/env and deliberately NOT in args (its own docstring: widening a drop rule over the nested-alias form is a separate, riskier call). Nothing needs to be widened, because the gateway entry was never supposed to come from the fleet roster \u2014 the launcher omits --strict-mcp-config precisely so the PER-NODE .mcp.json written by `make -C pmoves mcp-toolkit-connect` stays live alongside this file. Keeping it here duplicated that entry under a second key, so both loaded: MEASURED 2026-09-13, `MCP_DOCKER` (per-node) and `pmoves-docker-gateway` (this entry) BOTH appear in one session's failed-server list. The per-node file is now the single writer, and mcp-toolkit-connect.sh resolves the profile via pmoves/tools/node_gateway_profile.py instead of defaulting to a node name. If you have no gateway, run `make -C pmoves mcp-toolkit-connect`. Key is underscore-prefixed so the normalizer's P2 rule drops it \u2014 it is a record, not a server."
     },
     "pmoves-cipher-local": {
       "description": "Local agent memory on this node (cipher is published on loopback, so the fleet URL is unreachable cross-node)",
