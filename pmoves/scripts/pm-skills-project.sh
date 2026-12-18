@@ -160,6 +160,17 @@ pm_skills_unexclude() {
   grep -qxF -- "$line" "$ex" 2>/dev/null || found=$?
   [ "$found" -eq 1 ] && return 0
   [ "$found" -eq 0 ] || return 1
+  # Linked worktrees share this file but each keeps its own ledger: leave the
+  # line while another worktree still owns a copy at that name (Codex on #3594).
+  local top wt
+  top="$(pm_skills_git -C "$root" rev-parse --show-toplevel 2>/dev/null)"
+  while IFS= read -r wt; do
+    case "$wt" in "worktree "*) wt="${wt#worktree }" ;; *) continue ;; esac
+    [ -n "$top" ] && [ "$wt" -ef "$top" ] && continue
+    grep -qxF -- "$name" "$wt/${prefix}$PM_SKILLS_OWNED_REL" 2>/dev/null && return 0
+  done <<EOF
+$(pm_skills_git -C "$root" worktree list --porcelain 2>/dev/null)
+EOF
   # grep exits 1 when no line is left; an empty exclude file is still the
   # right result (Codex on #3594). Only 2 and above are errors. A failed
   # rewrite returns 1 so the caller keeps the name for a retry.

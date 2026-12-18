@@ -331,6 +331,38 @@ def test_a_failed_cli_after_a_claude_refresh_does_not_leave_the_old_stamp_fresh(
     assert claude.read_text(encoding="utf-8") == "x"
 
 
+def test_a_shared_ignore_line_stays_while_another_worktree_owns_the_copy(tmp_path: Path) -> None:
+    """Codex on #3594: linked worktrees share .git/info/exclude, so dropping a
+    skill in one must not expose the other's generated Claude copy."""
+    bash = find_bash()
+    git = shutil.which("git", path=str(Path(bash).parent)) if bash else None
+    if not git:
+        pytest.skip("git must share a directory with bash for the hermetic PATH")
+    genv = _git_env()
+    ident = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+    root = _repo(tmp_path)
+    subprocess.run([git, "init", "-q", str(root)], check=True, env=genv)
+    (root / "README").write_text("x", encoding="utf-8")
+    subprocess.run([git, "-C", str(root), "add", "README"], check=True, env=genv)
+    subprocess.run([git, *ident, "-C", str(root), "commit", "-q", "-m", "init"], check=True, env=genv)
+    other = tmp_path / "other"
+    subprocess.run([git, "-C", str(root), "worktree", "add", "-q", str(other)], check=True, env=genv)
+    stub = _stub(tmp_path)
+    for tree in (root, other):
+        _catalog(tree, "pr-monitor")
+        assert _run(tmp_path, tree, stub)["OK"] == "1"
+    exclude = root / ".git" / "info" / "exclude"
+    line = "/.claude/skills/pr-monitor/"
+    assert line in exclude.read_text(encoding="utf-8").splitlines()
+    shutil.rmtree(root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
+    _run(tmp_path, root, stub)
+    assert not (root / ".claude" / "skills" / "pr-monitor").exists()
+    assert line in exclude.read_text(encoding="utf-8").splitlines(), "the other worktree's copy lost its ignore line"
+    shutil.rmtree(other / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
+    _run(tmp_path, other, stub)
+    assert line not in exclude.read_text(encoding="utf-8").splitlines(), "the last owner takes the line out"
+
+
 def test_tracked_native_skills_survive_a_catalog_rollback(tmp_path: Path) -> None:
     """CodeRabbit on #3594: rolling the pin back to a catalog without
     kilocode-agent-trails must not delete Kilo's own tracked copy."""
