@@ -600,7 +600,8 @@ def test_failed_claude_copy_is_loud_and_retried(tmp_path: Path) -> None:
         out = _run(tmp_path, root, stub)
     finally:
         claude.chmod(0o755)
-    assert out["OK"] == "1", out["LINE"]
+    assert out["OK"] == "0", "an incomplete projection is not a success (CodeRabbit on #3594)"
+    assert out["LINE"].startswith("WARN: skills=incomplete ("), out["LINE"]
     assert "WARN: claude-code copies incomplete" in out["LINE"], out["LINE"]
     stamp = (root / ".agents" / ".pmoves-skills-stamp").read_text(encoding="utf-8").splitlines()
     assert stamp[0] == "incomplete", "a failed copy must stay retryable"

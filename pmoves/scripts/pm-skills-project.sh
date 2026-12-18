@@ -523,8 +523,15 @@ EOF
     mkdir -p "$root/.agents" 2>/dev/null && printf '%s\n%s\n' "$stamp_fp" "$stamp_names" >"$stamp"
     local n
     n="$(printf '%s\n' "$names" | grep -c . | tr -d ' ')"
-    PM_SKILLS_OK=1
-    PM_SKILLS_LINE="skills=projected (${n} skills from ${srclabel} -> ${PM_SKILLS_AGENTS// /, }"
+    # Unfinished work is not a success: `make skills-project` fails on it
+    # (CodeRabbit on #3594). The launchers only print the line.
+    if [ "$stamp_fp" = "incomplete" ]; then
+      PM_SKILLS_OK=0
+      PM_SKILLS_LINE="WARN: skills=incomplete (${n} skills from ${srclabel} -> ${PM_SKILLS_AGENTS// /, }"
+    else
+      PM_SKILLS_OK=1
+      PM_SKILLS_LINE="skills=projected (${n} skills from ${srclabel} -> ${PM_SKILLS_AGENTS// /, }"
+    fi
     if [ "$PM_SKILLS_CLAUDE_N" -gt 0 ]; then
       PM_SKILLS_LINE="${PM_SKILLS_LINE}; ${PM_SKILLS_CLAUDE_N} catalog-only to claude-code"
     fi
