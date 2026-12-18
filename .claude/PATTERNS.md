@@ -735,7 +735,7 @@ Worked examples (2026-06-02 Lane-A Trivy pass): **wger** (`extras/docker/product
 | 3 | `/chit:review-sweep` | `make -C pmoves pr-monitor-chit-packet` |
 | 4 | `/chit:sign-trail` | `make -C pmoves sign-trail` |
 
-**Before merging:** `/pr-monitor --strict` (exit 0 = merge ready); `/test:pr` (tests + Testing section).
+**Before merging:** `/pr-monitor --strict` (exit 0 = merge ready); `/test:pr` (tests + Testing section). For `POWERFULMOVES/PMOVES.AI` PRs the guarded closeout preflight (`make -C pmoves pr-closeout-merge`, `.claude/skills/pmoves-pr-merge`, `MERGE_MECHANICS.md`) **outranks every generic merge route** — raw `gh pr merge`, admin REST, GitHub App/auto-merge, `fleet-fork-sync`, generic Hermes/GitHub PR workflows. Generic routes stay valid for other repos/forks.
 
 **After merging:** `/docs:reconcile --update`; `/chit:review-sweep --trail`.
 
