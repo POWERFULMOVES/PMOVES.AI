@@ -328,6 +328,9 @@ def test_tracked_native_skills_survive_a_catalog_rollback(tmp_path: Path) -> Non
     exclude = root / ".git" / "info" / "exclude"
     line = "/.claude/skills/kilocode-agent-trails/"
     assert line in exclude.read_text(encoding="utf-8").splitlines(), "the Claude copy is ignored in this clone"
+    # Codex on #3594: the generated line can be the file's only line, and
+    # removing it must still empty the file
+    exclude.write_text(line + "\n", encoding="utf-8")
     # what the real CLI leaves: an untracked projection of the same name elsewhere
     copy = root / ".agents" / "skills" / "kilocode-agent-trails"
     copy.mkdir(parents=True)

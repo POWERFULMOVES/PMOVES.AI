@@ -147,7 +147,13 @@ pm_skills_unexclude() {
   prefix="$(pm_skills_git -C "$root" rev-parse --show-prefix 2>/dev/null)"
   line="/${prefix}${PM_SKILLS_LOCAL_REL}/${name}/"
   grep -qxF -- "$line" "$ex" 2>/dev/null || return 0
-  grep -vxF -- "$line" "$ex" >"$ex.pmoves-tmp" 2>/dev/null && mv -f -- "$ex.pmoves-tmp" "$ex" 2>/dev/null
+  # grep exits 1 when no line is left; an empty exclude file is still the
+  # right result (Codex on #3594). Only 2 and above are errors.
+  local rc=0
+  grep -vxF -- "$line" "$ex" >"$ex.pmoves-tmp" 2>/dev/null || rc=$?
+  if [ "$rc" -le 1 ]; then
+    mv -f -- "$ex.pmoves-tmp" "$ex" 2>/dev/null
+  fi
   rm -f -- "$ex.pmoves-tmp" 2>/dev/null || true
 }
 
