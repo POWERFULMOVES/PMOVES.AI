@@ -558,6 +558,37 @@ def test_an_old_claude_copy_that_will_not_go_never_reaches_the_harnesses(tmp_pat
     not hasattr(os, "geteuid") or os.geteuid() == 0,
     reason="needs directory permissions that root ignores",
 )
+def test_an_ignore_line_that_cannot_be_written_is_retried(tmp_path: Path) -> None:
+    """CodeRabbit on #3594: a Claude copy whose clone-local ignore line could
+    not be written is not done, so the next launch must not be fresh."""
+    bash = find_bash()
+    git = shutil.which("git", path=str(Path(bash).parent)) if bash else None
+    if not git:
+        pytest.skip("git must share a directory with bash for the hermetic PATH")
+    root = _repo(tmp_path)
+    subprocess.run([git, "init", "-q", str(root)], check=True, env=_git_env())
+    exclude = root / ".git" / "info" / "exclude"
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    exclude.write_text("", encoding="utf-8")
+    _catalog(root, "pr-monitor")
+    stub = _stub(tmp_path)
+    exclude.chmod(0o444)
+    try:
+        out = _run(tmp_path, root, stub)
+    finally:
+        exclude.chmod(0o644)
+    assert "claude-code copies incomplete" in out["LINE"], out["LINE"]
+    stamp = (root / ".agents" / ".pmoves-skills-stamp").read_text(encoding="utf-8").splitlines()
+    assert stamp[0] == "incomplete"
+    out = _run(tmp_path, root, stub)
+    assert out["OK"] == "1", out["LINE"]
+    assert "/.claude/skills/pr-monitor/" in exclude.read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="needs directory permissions that root ignores",
+)
 def test_failed_claude_copy_is_loud_and_retried(tmp_path: Path) -> None:
     """CodeRabbit on #3594: a Claude copy that fails must not be stamped as done."""
     root = _repo(tmp_path)

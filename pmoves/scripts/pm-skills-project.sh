@@ -132,8 +132,14 @@ pm_skills_exclude() {
   case "$ex" in /*|?:*) ;; *) ex="$root/$ex" ;; esac
   prefix="$(pm_skills_git -C "$root" rev-parse --show-prefix 2>/dev/null)"
   line="/${prefix}${PM_SKILLS_LOCAL_REL}/${name}/"
-  mkdir -p "${ex%/*}" 2>/dev/null || return 0
-  grep -qxF -- "$line" "$ex" 2>/dev/null || printf '%s\n' "$line" >>"$ex"
+  # A line that cannot be written returns 1, so the caller retries the copy
+  # (CodeRabbit on #3594).
+  mkdir -p "${ex%/*}" 2>/dev/null || return 1
+  local rc=0
+  grep -qxF -- "$line" "$ex" 2>/dev/null || rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  [ "$rc" -eq 1 ] || [ ! -e "$ex" ] || return 1
+  { printf '%s\n' "$line" >>"$ex"; } 2>/dev/null
 }
 
 # Take a Claude copy's line back out of the clone-local ignore list once the
@@ -148,7 +154,12 @@ pm_skills_unexclude() {
   [ -f "$ex" ] || return 0
   prefix="$(pm_skills_git -C "$root" rev-parse --show-prefix 2>/dev/null)"
   line="/${prefix}${PM_SKILLS_LOCAL_REL}/${name}/"
-  grep -qxF -- "$line" "$ex" 2>/dev/null || return 0
+  # 1 is a confirmed absent line; a file that cannot be read is a failure, so
+  # the name stays queued (CodeRabbit on #3594)
+  local found=0
+  grep -qxF -- "$line" "$ex" 2>/dev/null || found=$?
+  [ "$found" -eq 1 ] && return 0
+  [ "$found" -eq 0 ] || return 1
   # grep exits 1 when no line is left; an empty exclude file is still the
   # right result (Codex on #3594). Only 2 and above are errors. A failed
   # rewrite returns 1 so the caller keeps the name for a retry.
@@ -174,7 +185,11 @@ pm_skills_unexclude_pending() {
     pm_skills_unexclude "$root" "$name" || left="${left}${name}"$'\n'
   done <"$file"
   if [ -n "$left" ]; then
-    { printf '%s' "$left" | LC_ALL=C sort -u >"$file"; } 2>/dev/null || true
+    # temp file and rename: the old queue stays whole if this is interrupted
+    if ! { printf '%s' "$left" | LC_ALL=C sort -u >"$file.pmoves-tmp" \
+      && mv -f -- "$file.pmoves-tmp" "$file"; } 2>/dev/null; then
+      rm -f -- "$file.pmoves-tmp" 2>/dev/null || true
+    fi
     return 1
   fi
   rm -f -- "$file" 2>/dev/null || true
@@ -252,7 +267,7 @@ PM_SKILLS_STAMP_STUCK_LINE="WARN: skills=NOT-PROJECTED -- could not mark the pro
 # names the repo has since started tracking included: every one of them that
 # is no longer owned comes out of the ignore list.
 # Sets PM_SKILLS_CLAUDE_N (copies made), PM_SKILLS_CLAUDE_FAIL (0/1) and
-# PM_SKILLS_CLAUDE_STALE (1 when an old copy would not go).
+# PM_SKILLS_CLAUDE_STALE (1 when an old or partial copy would not go).
 pm_skills_claude_sync() {
   local root="$1" owned="$2" ledger="${3:-$2}" owned_file="$1/$PM_SKILLS_OWNED_REL"
   local name src_dir dest keep="" made="" all
@@ -290,12 +305,16 @@ EOF
         }
       fi
       if mkdir -p "$root/$PM_SKILLS_LOCAL_REL" 2>/dev/null && cp -R -- "$src_dir" "$dest" 2>/dev/null; then
-        pm_skills_exclude "$root" "$name"
+        pm_skills_exclude "$root" "$name" || PM_SKILLS_CLAUDE_FAIL=1
         made="${made}${name}"$'\n'
       else
         rm -rf -- "$dest" 2>/dev/null
-        # a partial copy that would not go stays ours (CodeRabbit on #3594)
-        [ -e "$dest" ] && keep="${keep}${name}"$'\n'
+        # a partial copy that would not go stays ours, and keeps the CLI from
+        # passing it to the other harnesses (CodeRabbit on #3594)
+        if [ -e "$dest" ]; then
+          keep="${keep}${name}"$'\n'
+          PM_SKILLS_CLAUDE_STALE=1
+        fi
         PM_SKILLS_CLAUDE_FAIL=1
       fi
     done <<EOF
@@ -454,7 +473,7 @@ pm_skills_project() {
   # CLI, over the catalog version. Skip the CLI this launch; the stamp is
   # already "incomplete", so the next launch retries (CodeRabbit on #3594).
   if [ "$PM_SKILLS_CLAUDE_STALE" = 1 ]; then
-    PM_SKILLS_LINE="WARN: skills=NOT-PROJECTED -- an old claude-code copy could not be removed; the other harnesses keep their last projection, retried next launch${pending_warn}"
+    PM_SKILLS_LINE="WARN: skills=NOT-PROJECTED -- an old or partial claude-code copy could not be removed; the other harnesses keep their last projection, retried next launch${pending_warn}"
     return 0
   fi
 
