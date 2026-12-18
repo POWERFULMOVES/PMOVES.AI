@@ -546,7 +546,8 @@ def test_a_queued_ignore_removal_is_dropped_when_the_skill_returns(tmp_path: Pat
         pending = root / ".agents" / ".pmoves-skills-claude-unexclude"
         assert "pr-monitor" in pending.read_text(encoding="utf-8").splitlines()
         shutil.move(str(saved), str(cat))
-        _run(tmp_path, root, stub)
+        out = _run(tmp_path, root, stub)
+        assert out["OK"] == "0", "a queued cleanup that cannot run is not a success (CodeRabbit on #3594)"
     finally:
         info.chmod(0o755)
     assert (root / ".claude" / "skills" / "pr-monitor").is_dir()
@@ -615,6 +616,28 @@ def test_an_ignore_line_that_cannot_be_written_is_retried(tmp_path: Path) -> Non
     out = _run(tmp_path, root, stub)
     assert out["OK"] == "1", out["LINE"]
     assert "/.claude/skills/pr-monitor/" in exclude.read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="needs directory permissions that root ignores",
+)
+def test_an_unreadable_ledger_leaves_the_copies_and_ledger_alone(tmp_path: Path) -> None:
+    """CodeRabbit on #3594: an unreadable ledger must not turn generated
+    copies into local source or delete the ledger."""
+    root = _repo(tmp_path)
+    _catalog(root, "pr-monitor")
+    stub = _stub(tmp_path)
+    assert _run(tmp_path, root, stub)["OK"] == "1"
+    ledger = root / ".agents" / ".pmoves-skills-claude-owned"
+    ledger.chmod(0o000)
+    try:
+        out = _run(tmp_path, root, stub, force="1")
+    finally:
+        ledger.chmod(0o644)
+    assert out["OK"] == "0" and "NOT-PROJECTED" in out["LINE"], out["LINE"]
+    assert ledger.read_text(encoding="utf-8").split() == ["pr-monitor"]
+    assert (root / ".claude" / "skills" / "pr-monitor" / "SKILL.md").exists()
 
 
 @pytest.mark.skipif(

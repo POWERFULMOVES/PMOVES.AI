@@ -188,6 +188,8 @@ EOF
 pm_skills_unexclude_pending() {
   local root="$1" file="$1/$PM_SKILLS_UNEXCLUDE_REL" name left=""
   [ -f "$file" ] || return 0
+  # a queue that cannot be read stays as it is (CodeRabbit on #3594)
+  [ -r "$file" ] || return 1
   while IFS= read -r name; do
     [ -n "$name" ] || continue
     # owned again (the skill came back): its copy still needs the ignore line
@@ -366,18 +368,39 @@ EOF
   return 0
 }
 
+# Unfinished cleanup is not a success on any path: `make skills-project`
+# fails on it, and the launchers only print the line (CodeRabbit on #3594).
 pm_skills_project() {
+  PM_SKILLS_UNFINISHED=0
+  pm_skills_project_run "$@"
+  if [ "$PM_SKILLS_UNFINISHED" = 1 ]; then
+    PM_SKILLS_OK=0
+  fi
+  return 0
+}
+
+pm_skills_project_run() {
   local root="$1" force="${2:-0}"
   PM_SKILLS_OK=0
   PM_SKILLS_LINE=""
 
   local stamp="$root/$PM_SKILLS_STAMP_REL" owned_file="$root/$PM_SKILLS_OWNED_REL" rel
   local pending_warn=""
-  pm_skills_unexclude_pending "$root" || pending_warn="; WARN: .git/info/exclude still lists removed claude-code copies, retried next launch"
+  if ! pm_skills_unexclude_pending "$root"; then
+    pending_warn="; WARN: .git/info/exclude still lists removed claude-code copies, retried next launch"
+    PM_SKILLS_UNFINISHED=1
+  fi
   # Claude copies made from the catalog by an earlier run: catalog content,
   # so they are not part of the .claude/skills source.
   local owned="" ledger="" tracked
-  [ -f "$owned_file" ] && ledger="$(cat "$owned_file" 2>/dev/null)"
+  if [ -f "$owned_file" ]; then
+    # An unreadable ledger would make every generated copy look like the
+    # repo's own: leave copies and ledger alone (CodeRabbit on #3594).
+    if ! ledger="$(cat "$owned_file" 2>/dev/null)"; then
+      PM_SKILLS_LINE="WARN: skills=NOT-PROJECTED -- $PM_SKILLS_OWNED_REL cannot be read; skill copies left as they were${pending_warn}"
+      return 0
+    fi
+  fi
   owned="$ledger"
   # A name the repo now tracks under .claude/skills is the repo's own skill:
   # it is local source again, not a copy (CodeRabbit on #3594).
@@ -410,10 +433,12 @@ pm_skills_project() {
       if pm_skills_stamp_incomplete "$stamp"; then
         pm_skills_claude_sync "$root" "$owned" "$ledger"
         if [ "$PM_SKILLS_CLAUDE_FAIL" = 1 ]; then
-          PM_SKILLS_LINE="${PM_SKILLS_LINE}; WARN: stale claude-code copies not removed, retried next launch"
+          PM_SKILLS_UNFINISHED=1
+          PM_SKILLS_LINE="WARN: skills=incomplete (no $PM_SKILLS_CATALOG_REL and no $PM_SKILLS_LOCAL_REL under $root); WARN: stale claude-code copies not removed, retried next launch"
         fi
       else
-        PM_SKILLS_LINE="${PM_SKILLS_LINE}; $PM_SKILLS_STAMP_STUCK_LINE"
+        PM_SKILLS_UNFINISHED=1
+        PM_SKILLS_LINE="WARN: skills=incomplete (no $PM_SKILLS_CATALOG_REL and no $PM_SKILLS_LOCAL_REL under $root); $PM_SKILLS_STAMP_STUCK_LINE"
       fi
     fi
     PM_SKILLS_LINE="${PM_SKILLS_LINE}${pending_warn}"
