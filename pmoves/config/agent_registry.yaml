@@ -299,6 +299,37 @@ agents:
       B850/Knuckles node Kimi Code CLI identity (PMOVES-KIMI-KNUCKLES-B850).
       Same affinity posture as claude_b850 -- a preference, not an exclusive
       claim. First harness wired to a per-node cipher_agent_id.
+  kimi_spark:
+    name: "Kimi Spark"
+    class: standard
+    # SPARK-KIMI in identity_vocabulary.yaml (canonical spark-kimi), the
+    # lineage kimi_knuckles descends from. Same shape as kimi_knuckles.
+    # Harness `kimi` (scripts/kimi-pmoves.sh), so node-vocabulary.yaml
+    # spark.default_identity.kimi binds here instead of launching unbound.
+    primary_type: ui
+    secondary_type: agent
+    # No listening socket. A CLI session, not a service.
+    port: null
+    health: null
+    layers:
+      - L0
+      - L2
+      - L4
+    evolution_stage: stage_1
+    # No signing card is minted for spark-kimi yet, so node-vocabulary.yaml
+    # declares no cipher_agent_id for it; the launcher reports that absence.
+    signature: spark-kimi
+    nats:
+      publishes: []
+      subscribes: []
+    topology:
+      node_affinity: [spark]
+      team: orchestration
+      ci_runner: null
+      compose_profile: null
+    description: >-
+      SPARK node Kimi Code CLI identity (SPARK-KIMI). A preference, not an
+      exclusive claim. Cipher carry waits on a minted card.
   claude_5090:
     name: "5090 Claude"
     class: standard
@@ -360,6 +391,16 @@ agents:
       ci_runner: null
       compose_profile: null
     description: "Z890 node CLI identity -- infrastructure coordinator, NATS hub"
+    # HOST SCOPE (operator direction 2026-11-08): the node identity holds the
+    # node, not just the repo. node_identity.resolve_host_roots emits these and
+    # the launchers add each as --add-dir ONLY for the main session (no --agent).
+    # Agents and teams it creates stay at max_subagent_scope: their own
+    # .claude/agents/*.md tool lists, inside the repo. Secret paths stay
+    # zero-access via damage-control whatever this says.
+    scope:
+      host_access: node
+      host_roots: ["C:/", "D:/", "I:/", "N:/"]
+      max_subagent_scope: repo
 
   crush_glm52:
     name: "Crush GLM-5.2 (Knuckles)"
@@ -394,6 +435,42 @@ agents:
       ci_runner: null
       compose_profile: null
     description: "B850/Knuckles Crush-on-GLM-5.2 identity -- the terminal companion harness on this node (Z.AI coding plan)"
+
+  crush_spark:
+    name: "Crush (SPARK)"
+    class: standard
+    # The crush-harness twin of claude_spark, same shape as crush_glm52 above:
+    # the generic `crush` entry claims z890/5090 and cannot answer for this
+    # node. node-vocabulary.yaml spark.default_identity.crush binds here.
+    primary_type: ui
+    secondary_type: agent
+    # No listening socket. A CLI session, not a service.
+    port: null
+    health: null
+    layers:
+      - L0
+      - L2
+      - L4
+    evolution_stage: stage_1
+    # Signs as ITS OWN identity, not the shared `crush` contributor
+    # (operator, 2026-10-11: "so Crush's trail is its own"). Register form
+    # PMOVES-SPARK-CRUSH (identity_vocabulary.yaml `spark-crush`, with the
+    # provenance of its earlier CRUSH-SPARK (KIMI) rows); H half in agent_signatures.yaml `spark-crush`; card
+    # 00000000-0000-4000-8000-000000000056 (interim); cipher agentId declared
+    # in node-vocabulary.yaml spark.cipher_agent_id.crush. This is the
+    # kimi_knuckles shape. crush_glm52 still signs as `crush`.
+    signature: spark-crush
+    # Same posture as crush_glm52: publishes nothing today; the generic `crush`
+    # entry carries the fleet-level subjects.
+    nats:
+      publishes: []
+      subscribes: []
+    topology:
+      node_affinity: [spark]
+      team: orchestration
+      ci_runner: null
+      compose_profile: null
+    description: "SPARK (DGX Spark, GB10, ARM64) Crush identity -- the terminal companion harness on this node, working alongside claude_spark"
 
   kilocode_glm:
     name: "KiloCode GLM"
@@ -478,6 +555,220 @@ agents:
       Node-agnostic Kilo CLI worker on the Z.AI coding plan, including the hosted KiloClaw
       VPS (runtime lane kilocode/zai-coding/glm-5.3). CLI harness source of truth:
       PMOVES-KeYlOkODe (fork of Kilo-Org/kilocode, @kilocode/cli); reads repo kilo.json natively.
+
+  # --- Harness rows bridged to the ACP registry (2026-10-11, #3347) ----------
+  # One entry per coding harness PMOVES overlays, so pmoves/tools/acp_registry_map.py
+  # can mark the ACP entry `linked` and so the overlay surface is DECLARED here
+  # rather than detected at launch (danger-room room `overlay-paper-over`).
+  # Signatures are harness names, not model lineage; node_affinity is empty on
+  # purpose so pmoves_launcher_generator.py emits no per-node pin file for them
+  # (the per-node identities claude_5090 / kimi_knuckles / ... already do that).
+  # Sources: skills dirs from skills/PMOVES-skills/src/agents.ts (vercel-labs
+  # fork, read 2026-10-11); settings surfaces from each harness's own docs,
+  # cited in the overlay map row.
+  claude_code:
+    name: "Claude Code"
+    class: standard
+    kind: harness
+    primary_type: agent
+    secondary_type: llm
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_2
+    role_class: worker
+    signature: "claude-code"
+    # overlay: the harness's OWN surfaces, read by the launchers and by
+    # pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md. PMOVES hydrates THROUGH these
+    # (identity, env.shared, MCP roster, routing) and never around them.
+    overlay:
+      acp: {registry_id: claude-acp, command: npx, args: ["@agentclientprotocol/claude-agent-acp"]}
+      settings: ["~/.claude/settings.json", ".claude/settings.json", ".claude/settings.local.json", "--settings <file>", "--mcp-config <file>"]
+      instructions: ["CLAUDE.md", ".claude/CLAUDE.md"]
+      skills_dir: ".claude/skills"
+      launcher: "deploy/provision/claude-pmoves.sh"
+      # native_seams: the four allowed layers mapped onto Claude Code's OWN
+      # surfaces (lane C, read 2026-12-10). Prose, launcher steps replaced and
+      # open questions: TAC_HARNESS_OVERLAY_MAP.md § Claude Code native seams.
+      # status: proposed = mapped, not built; built = on the lane C branch;
+      # held = waiting on an operator decision; unchanged = stays in the launcher.
+      native_seams:
+        read_date: "2026-12-10"
+        identity:
+          surface: ["SessionStart hookSpecificOutput.additionalContext", "SubagentStart additionalContext (input: agent_id, agent_type)"]
+          source: "https://code.claude.com/docs/en/hooks"
+          resolver: "pmoves/tools/node_identity.py"
+          replaces: ["pmoves/scripts/claude-pmoves.sh:145", "pmoves/scripts/claude-pmoves.sh:179-216"]
+          status: built
+        env:
+          surface: "$CLAUDE_ENV_FILE (SessionStart/Setup/CwdChanged/FileChanged hooks; reaches Bash tool commands only, not hooks, MCP servers or headersHelper)"
+          source: "https://code.claude.com/docs/en/hooks"
+          exports: [PMOVES_HARNESS]  # only values no resolver or launcher reads as input
+          never_exports: [PMOVES_AGENT_ID, AGENT_ID, PMOVES_REGISTER_IDENTITY, PM_IDENT_CIPHER_ID]  # opt-ins / identity inputs read by other launchers; identity goes via additionalContext
+          status: built
+        mcp_roster:
+          surface: "project-root .mcp.json (${VAR} / ${VAR:-default} expansion)"
+          source: "https://code.claude.com/docs/en/mcp"
+          generator: "pmoves/tools/mcp_config_generator.py <- pmoves/config/mcp_inventory.json"
+          replaces: ["deploy/provision/claude-pmoves.sh:487-628 (partly)"]
+          status: built
+          decided: "Q1 (a): per node, gitignored; make -C pmoves mcp-root-roster merges and keeps MCP_DOCKER"
+        cipher_auth:
+          surface: "headersHelper on pmoves-cipher-local only (project .mcp.json helpers get no TOKEN/SECRET/PASSWORD/KEY/AUTH env; read the per-identity key from a file)"
+          source: "https://code.claude.com/docs/en/mcp"
+          replaces: ["pmoves/scripts/claude-pmoves.sh:218-233", "deploy/provision/claude-pmoves.sh:231-237", "deploy/provision/claude-pmoves.sh:460-469"]
+          status: held
+        routing:
+          status: unchanged
+        subagent_identity: "acts FOR the spawning identity with a role tag, e.g. 'B850-CLAUDE (Knuckles) / delivery-agent'; parent's card and token"
+        acp_settings_sources:
+          verified: "0.117.0 dist/v1/acp-agent.js:8476, dist/v2/agent.js:1102 (source); 0.79.0 dist/acp-agent.js:6043 (source) + project SessionStart hook fired via PMOVES-registry protocol_matrix.py session/new (behaviour, 2026-12-10)"
+    nats:
+      publishes: []
+      subscribes: []
+    chit_toggles:
+      delta_sensitive: true
+      kappa_sensitive: true
+      hz_sensitive: false
+      swarm_participant: true
+      attribution_gated: true
+    resilience:
+      context_budget: large
+      checkpoint_frequency: per_wave
+      recovery_strategy: cipher_resumable
+      cipher_categories: [agent_checkpoint, agent_completion]
+    topology:
+      node_affinity: []
+      team: implementation
+      ci_runner: ai-lab
+      compose_profile: null
+    description: "Anthropic Claude Code CLI as a PMOVES harness. Settings precedence and --mcp-config are the seam; .claude/mcp.json is the roster it is handed."
+
+  codex_cli:
+    name: "Codex CLI"
+    class: standard
+    kind: harness
+    primary_type: agent
+    secondary_type: llm
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_2
+    role_class: worker
+    signature: "codex"
+    # overlay: the harness's OWN surfaces, read by the launchers and by
+    # pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md. PMOVES hydrates THROUGH these
+    # (identity, env.shared, MCP roster, routing) and never around them.
+    overlay:
+      acp: {registry_id: codex-acp, command: npx, args: ["@agentclientprotocol/codex-acp"]}
+      settings: ["~/.codex/config.toml", ".codex/config.toml (trusted projects only)", "--profile <name>", "-c key=value"]
+      instructions: ["AGENTS.md"]
+      skills_dir: ".agents/skills"
+      launcher: "pmoves/scripts/codex-pmoves.sh"
+    nats:
+      publishes: []
+      subscribes: []
+    chit_toggles:
+      delta_sensitive: true
+      kappa_sensitive: true
+      hz_sensitive: false
+      swarm_participant: true
+      attribution_gated: true
+    resilience:
+      context_budget: large
+      checkpoint_frequency: per_wave
+      recovery_strategy: cipher_resumable
+      cipher_categories: [agent_checkpoint, agent_completion]
+    topology:
+      node_affinity: []
+      team: implementation
+      ci_runner: ai-lab
+      compose_profile: null
+    description: "OpenAI Codex CLI as a PMOVES harness. Reads AGENTS.md natively; the MCP roster belongs in [mcp_servers.<id>] of config.toml, not in a wrapper."
+
+  kimi_code:
+    name: "Kimi Code CLI"
+    class: standard
+    kind: harness
+    primary_type: agent
+    secondary_type: llm
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_2
+    role_class: worker
+    signature: "kimi-code"
+    # overlay: the harness's OWN surfaces, read by the launchers and by
+    # pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md. PMOVES hydrates THROUGH these
+    # (identity, env.shared, MCP roster, routing) and never around them.
+    overlay:
+      acp: {registry_id: null, command: kimi, args: ["acp"], note: "registry entry kimi pins the archived Python kimi-cli; Kimi Code needs its own agent.json upstream"}
+      settings: ["${KIMI_CODE_HOME:-~/.kimi-code}/config.toml", "${KIMI_CODE_HOME:-~/.kimi-code}/mcp.json", "/mcp-config (in-session)"]
+      instructions: ["AGENTS.md"]
+      skills_dir: ".agents/skills"
+      launcher: "pmoves/scripts/kimi-pmoves.sh"
+    nats:
+      publishes: []
+      subscribes: []
+    chit_toggles:
+      delta_sensitive: true
+      kappa_sensitive: true
+      hz_sensitive: false
+      swarm_participant: true
+      attribution_gated: true
+    resilience:
+      context_budget: large
+      checkpoint_frequency: per_wave
+      recovery_strategy: cipher_resumable
+      cipher_categories: [agent_checkpoint, agent_completion]
+    topology:
+      node_affinity: []
+      team: implementation
+      ci_runner: ai-lab
+      compose_profile: null
+    description: "Moonshot Kimi Code CLI as a PMOVES harness. Not the archived kimi-cli (--config-file / .kimi/); the flavor on a node is declared, never sniffed from --help."
+
+  opencode:
+    name: "OpenCode"
+    class: standard
+    kind: harness
+    primary_type: agent
+    secondary_type: llm
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_2
+    role_class: worker
+    signature: "opencode"
+    # overlay: the harness's OWN surfaces, read by the launchers and by
+    # pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md. PMOVES hydrates THROUGH these
+    # (identity, env.shared, MCP roster, routing) and never around them.
+    overlay:
+      acp: {registry_id: opencode, command: opencode, args: ["acp"]}
+      settings: ["~/.config/opencode/opencode.json", "$OPENCODE_CONFIG", "opencode.json", ".opencode/", "$OPENCODE_CONFIG_CONTENT"]
+      instructions: ["AGENTS.md (via instructions)"]
+      skills_dir: ".agents/skills"
+      launcher: "pmoves/scripts/kilo-pmoves.sh (kilo.json is the Kilo fork surface)"
+    nats:
+      publishes: []
+      subscribes: []
+    chit_toggles:
+      delta_sensitive: true
+      kappa_sensitive: true
+      hz_sensitive: false
+      swarm_participant: true
+      attribution_gated: true
+    resilience:
+      context_budget: large
+      checkpoint_frequency: per_wave
+      recovery_strategy: cipher_resumable
+      cipher_categories: [agent_checkpoint, agent_completion]
+    topology:
+      node_affinity: []
+      team: implementation
+      ci_runner: ai-lab
+      compose_profile: null
+    description: "OpenCode as a PMOVES harness; Kilo (kilocode_glm) is its maintained fork with kilo.json and .kilocode/skills. Config sources MERGE in documented order; PMOVES sets OPENCODE_CONFIG, never a flag the binary lacks."
 
   darkxside_persona:
     name: "DARKXSIDE Persona"
@@ -716,6 +1007,98 @@ agents:
       AGNOTE4482 Memory Body. CHIT encoding, Cipher Memory store/search and
       signature trails across sessions; no file edits. Loads
       .claude/agents/memory-agent.md.
+
+  harness_scope_auditor:
+    name: "Harness Scope Auditor"
+    class: specialized
+    primary_type: agent
+    secondary_type: worker
+    # No listening socket. A subagent session role (Agent tool), never a service.
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_1
+    role_class: reviewer
+    agent_definition: .claude/agents/harness-scope-auditor.md
+    # Subagent of a node identity: capped at that identity's
+    # scope.max_subagent_scope. Withholds Write/Edit/Agent.
+    scope:
+      host_access: repo
+    nats:
+      publishes: []
+      subscribes: []
+    topology:
+      node_affinity: [any]
+      team: harness_scope
+      ci_runner: null
+      compose_profile: null
+    description: >-
+      Read-only audit of how every harness on a node is scoped vs the registry;
+      platform-aware (Windows/Git Bash/WSL/Linux, Docker linux vs windows
+      containers). Reports drift to harness_provisioner.
+      Loads .claude/agents/harness-scope-auditor.md. See
+      pmoves/docs/handoffs/IDENTITY_TEAM_SCOPE_CLARIFICATION.md.
+
+  harness_provisioner:
+    name: "Harness Provisioner"
+    class: specialized
+    primary_type: agent
+    secondary_type: worker
+    # No listening socket. A subagent session role (Agent tool), never a service.
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_1
+    role_class: worker
+    agent_definition: .claude/agents/harness-provisioner.md
+    # Subagent of a node identity: capped at that identity's
+    # scope.max_subagent_scope. Writes only sources of truth, under Known Roads.
+    scope:
+      host_access: repo
+    nats:
+      publishes: []
+      subscribes: []
+    topology:
+      node_affinity: [any]
+      team: harness_scope
+      ci_runner: null
+      compose_profile: null
+    description: >-
+      Applies scope, MCP and launcher configuration from the registry to each
+      harness (Claude Code/Desktop, Hermes, A0, crush, minimax, kimi, kilo,
+      codex) per node capability and affinity; both launcher twins.
+      Loads .claude/agents/harness-provisioner.md. See
+      pmoves/docs/handoffs/IDENTITY_TEAM_SCOPE_CLARIFICATION.md.
+
+  skills_plugin_curator:
+    name: "Skills & Plugin Curator"
+    class: specialized
+    primary_type: agent
+    secondary_type: worker
+    # No listening socket. A subagent session role (Agent tool), never a service.
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_1
+    role_class: worker
+    agent_definition: .claude/agents/skills-plugin-curator.md
+    # Subagent of a node identity: capped at that identity's
+    # scope.max_subagent_scope. Writes only sources of truth, under Known Roads.
+    scope:
+      host_access: repo
+    nats:
+      publishes: []
+      subscribes: []
+    topology:
+      node_affinity: [any]
+      team: harness_scope
+      ci_runner: null
+      compose_profile: null
+    description: >-
+      Keeps skills, plugin packs and MCP rosters in parity across harnesses and
+      nodes (skills_parity.py); CHIT-aware; never widens permission scope.
+      Loads .claude/agents/skills-plugin-curator.md. See
+      pmoves/docs/handoffs/IDENTITY_TEAM_SCOPE_CLARIFICATION.md.
 
   space_agent:
     name: "PMOVES Space-Agent"
@@ -3508,6 +3891,104 @@ agents:
       compose_profile: agents
     description: "Model Context Protocol server for HuggingFace Hub — model discovery, download, metadata, GGUF conversion; exposes SSE MCP and REST API"
 
+  ollama_agent:
+    name: "Ollama Agent"
+    class: specialized
+    primary_type: agent
+    secondary_type: worker
+    port: 8204
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_1
+    # CLI-fluent model steward for the local Ollama fleet: executes
+    # list/pull/rm/show via container dispatch (docker exec <ollama> ollama …),
+    # never via web scraping. Joins the HF agent + researcher patrol: consumes
+    # evaluated-model events, records pull decisions in cipher memory.
+    nats:
+      publishes: ["ollama.model.pulled.v1", "ollama.model.pruned.v1"]
+      subscribes: ["hf.model.evaluated.v1"]
+    chit_toggles:
+      delta_sensitive: false
+      kappa_sensitive: false
+      hz_sensitive: false
+      swarm_participant: false
+      attribution_gated: true
+    resilience:
+      context_budget: small
+      checkpoint_frequency: per_operation
+      recovery_strategy: idempotent_replay
+      cipher_categories: [decision, context]
+    topology:
+      node_affinity: [spark, 5090, b850, z890, jetson]
+      team: research
+      ci_runner: ai-lab
+      compose_profile: null
+    description: "Ollama CLI dispatch agent — local model lifecycle (pull/list/rm/show) for GPU/edge nodes; pairs with hf_agent/hf_research_agent as the local-hosting leg of model patrol; pull decisions memorialized in cipher"
+
+  ca_agent:
+    name: "Container Authority Agent"
+    class: specialized
+    primary_type: agent
+    secondary_type: worker
+    port: 8205
+    health: null
+    layers: [L0, L2]
+    evolution_stage: stage_1
+    # Docker/CA steward: image builds, registry pushes (GHCR), container
+    # lifecycle through Known Road make targets — raw docker is hook-gated.
+    nats:
+      publishes: ["ops.container.lifecycle.v1"]
+      subscribes: []
+    chit_toggles:
+      delta_sensitive: false
+      kappa_sensitive: false
+      hz_sensitive: false
+      swarm_participant: false
+      attribution_gated: true
+    resilience:
+      context_budget: small
+      checkpoint_frequency: per_operation
+      recovery_strategy: idempotent_replay
+      cipher_categories: [decision]
+    topology:
+      node_affinity: [any]
+      team: infra
+      ci_runner: vps
+      compose_profile: null
+    description: "Container authority agent — docker image build/push/lifecycle via Known Road targets (up-*/build-local-*/ghcr-*); joins the CA (docker) + VPS agent pair for fleet container ops"
+
+  vps_agent:
+    name: "VPS Fleet Agent"
+    class: specialized
+    primary_type: agent
+    secondary_type: worker
+    port: 8206
+    health: null
+    layers: [L0, L2]
+    evolution_stage: stage_1
+    # KVM node ops: kvm4-1 (gateway/runner), kvm4-2 (storage), kvm2 (exit
+    # proxy) — deploy, runner health, storage tier, briefs over NATS.
+    nats:
+      publishes: ["ops.vps.node.status.v1"]
+      subscribes: ["agent.handoff.request.v1"]
+    chit_toggles:
+      delta_sensitive: false
+      kappa_sensitive: false
+      hz_sensitive: false
+      swarm_participant: false
+      attribution_gated: true
+    resilience:
+      context_budget: small
+      checkpoint_frequency: per_operation
+      recovery_strategy: idempotent_replay
+      cipher_categories: [context]
+    topology:
+      node_affinity: [kvm4-1, kvm4-2, kvm2]
+      team: infra
+      ci_runner: vps
+      compose_profile: null
+    description: "VPS fleet agent — KVM node operations (kvm4-1 gateway, kvm4-2 storage, kvm2 exit proxy); accepts handoff briefs on agent.handoff.request.v1; pairs with ca_agent for container ops on the VPS tier"
+
   mavis:
     name: "Mavis"
     class: standard
@@ -3553,6 +4034,67 @@ agents:
       pmoves.agent.task.v1 (kiloclaw / hermes / pinokio targets per the
       pmoves-bootstrap/v1 CGP routing block) and runs the BPM phase cron.
       Long-context and creative-pipeline lanes; Token Plan backed.
+
+  bunny_mcode:
+    name: "Bunny (MiniMax Code)"
+    class: standard
+    # The MiniMax Code (MCode) desktop coordinator identity -- the operator's
+    # collaboration steward. A DISTINCT slot from `mavis` above: `mavis` is the
+    # MiniMax Edition KiloCode claw that dispatches on the NATS bus from a
+    # fleet node; `bunny_mcode` coordinates from the MCode desktop runtime on
+    # the operator's Windows host. Same client surface -- the pmoves.bootstrap/v1
+    # profile at pmoves/configs/mavis_collection/clients/minimax-code.yaml --
+    # different identity slot, so the two never share a signing name.
+    primary_type: agent
+    secondary_type: ui
+    # No listening socket. A desktop session identity, not a service.
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_1
+    # Deliberately NO `signature:` in this PR, for two reasons that are about
+    # THIS repository's surfaces, not about who may act:
+    #   (1) there is no signing card for this identity yet, and a top-level
+    #       signature with no active card behind it signs a trail with no
+    #       `signing_card_id` stamp (`sign_trail.py` warns and continues --
+    #       advisory today, Owner-Decision D);
+    #   (2) `agent_signatures.yaml` is release surface: the
+    #       `check-suit-release-notes` gate fails a PR that changes it without
+    #       a release note.
+    # PR #3573 (LEDGE) split it the same way. The Village Rule bodies take
+    # the same posture (node_steward, delivery_agent, ...) -- one signer, one
+    # resolvable name.
+    # Deliberately empty: this identity publishes nothing to NATS today.
+    # Declaring subjects it does not publish is the defect #2734 exists to catch.
+    nats:
+      publishes: []
+      subscribes: []
+    chit_toggles:
+      delta_sensitive: false
+      kappa_sensitive: false
+      hz_sensitive: false
+      swarm_participant: false
+      attribution_gated: true
+    resilience:
+      context_budget: large
+      checkpoint_frequency: per_action
+      recovery_strategy: cipher_resumable
+      cipher_categories: [agent_plan, agent_checkpoint]
+    topology:
+      # Empty on purpose: the MCode desktop runtime is host-local (the
+      # operator's Windows host), not pinned to a fleet node, so
+      # pmoves_launcher_generator.py emits no per-node pin file for it --
+      # the same posture as the harness rows above.
+      node_affinity: []
+      team: orchestration
+      ci_runner: null
+      compose_profile: null
+    description: >-
+      MiniMax Code coordinator identity. Works the operator's lanes from the
+      MCode desktop client, files the Village Rule claim register through
+      pmoves/tools/register_append.py, and hands off to the fleet agents named
+      in the client's pmoves.bootstrap/v1 routing block. Bootstrap profile:
+      pmoves/configs/mavis_collection/clients/minimax-code.yaml.
 
 
 # ── MCP Server Registry ─────────────────────────────────────────────────────

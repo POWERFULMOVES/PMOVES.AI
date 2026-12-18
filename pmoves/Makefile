@@ -22,6 +22,49 @@ unexport KEY
 # (KEY="${KEY:-...}"), is not a victim: line 46 resets KEY="" first, and no make
 # target invokes it. Sub-makes still get KEY via MAKEFLAGS, unexpanded.
 
+# THE REGISTER ROADS PIN THEIR SHELL AND INTERPRETER (review of #3574, rounds
+# 2 and 4). Placed HERE, above every include and every parse-time $(shell),
+# because a command-line SHELL= is the shell those run under. Applies only when
+# a register-* target is the goal, so every other target keeps the bash it
+# relies on.
+#   * SHELL / .SHELLFLAGS pinned with `override`: a command-line SHELL=<prog>
+#     ran <prog> as the recipe shell (measured with a marker).
+#   * MAKEFILES in the environment is an error for register goals. This STOPS
+#     AN ACCIDENTAL MAKEFILES -- one left exported by some other tool. It is
+#     NOT a control against a hostile environment: make reads a MAKEFILES file
+#     before this line, so anything that file does at parse time has already
+#     happened by the time this check runs.
+# OUT OF SCOPE, stated rather than half-defended: an environment set up
+# OUTSIDE the command -- MAKEFILES, MAKEFLAGS (including `--eval`, which make
+# also reads before any Makefile), PATH (which decides what `make`, `python3`
+# and `/bin/sh` resolve to), a shell profile. No Makefile line can win that
+# fight. The collision hook refuses the in-command shapes (`export
+# MAKEFILES=...; make ...` and friends); see its THREAT MODEL paragraph.
+# WINDOWS IS PINNED MORE WEAKLY, disclosed rather than hidden: the Git bash
+# path is an 8.3 short name (C:/PROGRA~1/...) and falls back to a
+# PATH-resolved `bash`; .SHELLFLAGS stays `-lc`, so a login profile runs; and
+# REGISTER_PY_BASE is a PATH-resolved `python` with no cpython check.
+REGISTER_TARGETS := register-claim register-release register-note register-amend \
+	register-docs register-sync register-status
+ifneq ($(filter $(REGISTER_TARGETS),$(MAKECMDGOALS)),)
+  ifneq ($(strip $(MAKEFILES)),)
+    $(error register targets refuse to run with MAKEFILES set in the environment (it is read before this Makefile and can change what the register recipe runs). Unset MAKEFILES and re-run)
+  endif
+  ifeq ($(OS),Windows_NT)
+    ifneq ("$(wildcard C:/PROGRA~1/Git/bin/bash.exe)","")
+      override SHELL := C:/PROGRA~1/Git/bin/bash.exe
+    else ifneq ("$(wildcard C:/PROGRA~1/Git/usr/bin/bash.exe)","")
+      override SHELL := C:/PROGRA~1/Git/usr/bin/bash.exe
+    else
+      override SHELL := bash
+    endif
+    override .SHELLFLAGS := -lc
+  else
+    override SHELL := /bin/sh
+    override .SHELLFLAGS := -c
+  endif
+endif
+
 # Many targets rely on bashisms (heredocs, arrays, $'...' quoting).
 # On Windows, force Git Bash to avoid cmd.exe fallback for bash-style recipes.
 ifeq ($(OS),Windows_NT)
@@ -240,6 +283,8 @@ include mk/preflight.mk
 include mk/infra.mk
 include mk/worktree.mk
 include mk/build-gate.mk
+include mk/image-staleness.mk
+include mk/node-registry.mk
 include mk/nvidia-5090.mk
 include mk/nvidia-dgx-spark.mk
 include mk/amd-rdna4.mk
@@ -258,6 +303,7 @@ include mk/kilo.mk
 include mk/voice.mk
 include mk/kong.mk
 include mk/review.mk
+include mk/mike.mk
 
 # ----------------------------------------------------------------------------
 # venv + bringup-toolchain prereqs
@@ -379,8 +425,9 @@ docs-quickstart: ## Open the quick start guide
 #
 # A correct row is not the whole test. The command ran. OWNER, BRANCH, TTL,
 # ANCHOR and TEXT_FILE were interpolated outright, with no environment door at
-# all. ARGS is deliberately still expanded: it carries FLAGS (--dry-run), not
-# content, and it is the caller's own text.
+# all. ARGS WAS deliberately still expanded ("it carries FLAGS") until review
+# of #3574 measured `ARGS='--dry-run ; <cmd>'` running <cmd>: it now travels as
+# REGISTER_ARGS too (see below), and the tools accept only their own flags.
 #
 # `:=` and a separate name for the owner, because `register-claim: export
 # REGISTER_OWNER = $(or $(OWNER),$(REGISTER_OWNER))` is a target-specific
@@ -413,10 +460,30 @@ docs-quickstart: ## Open the quick start guide
 # `register_append.py` needs both: PyYAML for the identity vocabulary above,
 # pydantic for the RegisterProse model that is the DECLARED prose contract.
 # A probe that checks one of two dependencies reports on the half it looked at.
-REGISTER_PYTHON = $(shell if $(PYTHON) -c 'import yaml, pydantic' >/dev/null 2>&1; then \
-	echo '$(PYTHON)'; \
+# REGISTER_PY_BASE: THE REGISTER INTERPRETER IS NOT DERIVED FROM $(PYTHON) (review round 2, P1-e). PYTHON honours the
+# environment and MAKEFLAGS by design, so `PYTHON=<prog> make register-note`
+# ran <prog> -- in the very probe that picks the interpreter, before the
+# recipe even started (measured with a marker). The register roads resolve
+# their OWN base: the repo's bring-up venv when present, else python3/python
+# from PATH. And it must be a real Python: a base that is not one makes the
+# recipe print why and exit 3 instead of running whatever the path holds.
+ifeq ($(OS),Windows_NT)
+override REGISTER_PY_BASE := python
+else
+override REGISTER_PY_BASE = $(shell c='$(CURDIR)/.venv-pmoves/bin/python'; \
+	[ -x "$$c" ] || c=$$(command -v python3 || command -v python); \
+	[ -n "$$c" ] && [ "$$("$$c" -c 'import sys; print(sys.implementation.name)' 2>/dev/null)" = cpython ] \
+	&& echo "$$c")
+endif
+
+# OVERRIDE, so a command-line `REGISTER_PYTHON=...` cannot replace the
+# interpreter a register recipe runs (review of #3574, P1-c: measured, the
+# override ran an arbitrary command under the register-note target name).
+#
+override REGISTER_PYTHON = $(if $(REGISTER_PY_BASE),$(shell if '$(REGISTER_PY_BASE)' -c 'import yaml, pydantic' >/dev/null 2>&1; then \
+	echo '$(REGISTER_PY_BASE)'; \
 	elif command -v uv >/dev/null 2>&1; then echo 'uv run --script'; \
-	else echo '$(PYTHON)'; fi)
+	else echo '$(REGISTER_PY_BASE)'; fi),echo 'register: no real Python interpreter for the register tools (the venv python, python3 and python each failed the cpython check); refusing.' >&2; exit 3;)
 
 # THE PATTERN, stated once so it can be reused instead of re-derived.
 #
@@ -440,12 +507,26 @@ PYTHON_YAML = $(shell if $(PYTHON) -c 'import yaml' >/dev/null 2>&1; then \
 
 REGISTER_OWNER_VALUE := $(if $(OWNER),$(OWNER),$(REGISTER_OWNER))
 
+# ARGS IS DATA, NOT SHELL (review of #3574, P1-c). It used to be spliced into
+# every register recipe as `tools/register_append.py claim $(ARGS)`, so
+# `ARGS='--dry-run ; <anything>'` ran <anything> under a sanctioned target
+# name. It now travels by ENVIRONMENT, like every field, as `$(value ARGS)`,
+# and the tools shlex-split it and accept only their own flags. That closes
+# the RECIPE splice and nothing more. A command-line variable is EXPORTED by
+# default and make EXPANDS it while building each child environment (see the
+# `unexport KEY` note at the top), so `ARGS='$(shell ...)'` or
+# `BRANCH='$(shell ...)'` still runs at make time, before any tool sees it.
+# The guard for that is the collision hook, which refuses `$` in any value on
+# a register line; tests/hooks/test_claim_collision_substitution.py pins it and
+# test_register_append.py measures the hazard it guards.
+$(REGISTER_TARGETS): export REGISTER_ARGS = $(value ARGS)
+
 .PHONY: register-claim
 register-claim: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
 register-claim: export REGISTER_BRANCH = $(BRANCH)
 register-claim: export REGISTER_TTL = $(if $(TTL),$(TTL),72h)
 register-claim: export REGISTER_SCOPE = $(SCOPE)
-register-claim: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(ARGS))
+register-claim: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(value ARGS))
 register-claim: export REGISTER_CO_OWNERS = $(CO_OWNER)
 register-claim: ## Open a lane in the claim register (OWNER= BRANCH= SCOPE= [TTL=72h] [CO_OWNER=])
 	@if [ -z "$$REGISTER_BRANCH" ] || { [ -z "$$REGISTER_SCOPE" ] && [ -z "$$REGISTER_SCOPE_VIA_FILE" ]; }; then \
@@ -455,13 +536,13 @@ register-claim: ## Open a lane in the claim register (OWNER= BRANCH= SCOPE= [TTL
 		echo "  long prose: write it to a file and pass ARGS='--scope-file=path' so it never joins a command string."; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py claim $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py claim
 
 .PHONY: register-release
 register-release: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
 register-release: export REGISTER_BRANCH = $(BRANCH)
 register-release: export REGISTER_SCOPE = $(SCOPE)
-register-release: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(ARGS))
+register-release: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(value ARGS))
 register-release: export REGISTER_CO_OWNERS = $(CO_OWNER)
 # THE BATON. Lanes are shared, not locked (AGNOTE4482.md:1709-1713): a RELEASE
 # closes the named lane for every PARTICIPANT -- the signer's own rows, rows
@@ -487,7 +568,7 @@ register-release: ## Close a lane in the claim register (OWNER= BRANCH= SCOPE= [
 		echo "       BRANCH= is required. To close EVERY lane you hold, say so: ARGS=--all-lanes"; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py release $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py release
 
 .PHONY: register-note
 # THE FACT ROAD. Without it the only non-CLAIM kind this tool accepted was
@@ -498,13 +579,19 @@ register-release: ## Close a lane in the claim register (OWNER= BRANCH= SCOPE= [
 register-note: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
 register-note: export REGISTER_BRANCH = $(BRANCH)
 register-note: export REGISTER_SCOPE = $(SCOPE)
+# THE SCOPE FILE COUNTS, as it does on register-claim and register-release.
+# This guard tested REGISTER_SCOPE alone, so `ARGS='--scope-file=x'` -- the
+# road every refusal recommends for long prose -- printed usage and exited 2
+# before the tool that reads the file ever ran.
+register-note: export REGISTER_SCOPE_VIA_FILE = $(findstring --scope-file,$(value ARGS))
 register-note: export REGISTER_CO_OWNERS = $(CO_OWNER)
-register-note: ## Record a fact in the register WITHOUT opening or closing a lane (OWNER= SCOPE= [BRANCH=])
-	@if [ -z "$$REGISTER_SCOPE" ]; then \
+register-note: ## Record a fact in the register WITHOUT opening or closing a lane (OWNER= SCOPE= [BRANCH=]; ARGS=--scope-file=path for long prose)
+	@if [ -z "$$REGISTER_SCOPE" ] && [ -z "$$REGISTER_SCOPE_VIA_FILE" ]; then \
 		echo "usage: make register-note OWNER='B850-CLAUDE (Knuckles)' SCOPE='the fact being recorded'"; \
+		echo "  long prose: ARGS='--scope-file=path' so it never joins a command string."; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py note $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py note
 
 .PHONY: register-amend
 # THE AMEND ROAD. #2858's co-owner workflow needs the INCUMBENT to add
@@ -522,7 +609,7 @@ register-amend: ## Add co-owners to YOUR OWN open claim row (OWNER= BRANCH= CO_O
 		echo "usage: make register-amend OWNER='B850-CLAUDE (Knuckles)' BRANCH=fix/x CO_OWNER='4090-CLAUDE:filed the blocker'"; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py amend $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py amend
 
 .PHONY: register-docs
 register-docs: export REGISTER_ANCHOR = $(ANCHOR)
@@ -532,7 +619,7 @@ register-docs: ## Insert prose into the register without touching ledger rows (A
 		echo "usage: make register-docs ANCHOR='## Some unique heading' TEXT_FILE=section.md"; \
 		exit 2; \
 	fi
-	@$(REGISTER_PYTHON) tools/register_append.py docs $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py docs
 
 .PHONY: register-sync
 # THE RECOVERY ROAD. A checkout whose register carries uncommitted appended rows
@@ -565,7 +652,7 @@ register-sync: export REGISTER_SYNC_REPO =
 register-sync: export REGISTER_SYNC_REAPPLY = $(REAPPLY)
 register-sync: export REGISTER_SYNC_REF = $(REF)
 register-sync: ## Drop uncommitted register rows main already has, keep the rest ([APPLY=1] [HOLD=1] [REAPPLY=sidecar] [REF=origin/main]) -- 0 done / 3 refused
-	@$(REGISTER_PYTHON) tools/register_append.py sync $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_append.py sync
 
 .PHONY: register-status
 # THE SANCTIONED READ PATH. #2879 closed the shell write-hole correctly and left
@@ -583,7 +670,7 @@ register-sync: ## Drop uncommitted register rows main already has, keep the rest
 register-status: export REGISTER_OWNER = $(REGISTER_OWNER_VALUE)
 register-status: export REGISTER_BRANCH = $(BRANCH)
 register-status: ## Read open lanes / whether a lane is free ([BRANCH=] [OWNER=]) -- 0 clean / 1 findings / 3 could not measure
-	@$(REGISTER_PYTHON) tools/register_status.py $(ARGS)
+	@$(REGISTER_PYTHON) tools/register_status.py
 
 .PHONY: register-postdate-check
 register-postdate-check: ## Assert rows added on this branch are not postdated (0 clean / 1 findings / 3 could not measure)
@@ -1299,7 +1386,7 @@ supabase-bootstrap-no-start: ## Apply migrations+seeds against already-running D
 	if [ -z "$$db" ]; then echo "❌ Supabase DB container not found — start it first"; exit 1; fi; \
 	pg_user=$$(docker exec "$$db" sh -c 'echo $${POSTGRES_USER:-postgres}'); \
 	echo "   DB container: $$db | pg_user: $$pg_user"; \
-	_psql() { docker exec -i "$$db" psql -U "$$pg_user" -h 127.0.0.1 -d ${POSTGRES_DB:-pmoves} "$$@"; }; \
+	_psql() { docker exec -i "$$db" psql -U "$$pg_user" -h 127.0.0.1 -d "$${POSTGRES_DB:-pmoves}" "$$@"; }; \
 	_psql -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS public.pmoves_bootstrap_history (kind text NOT NULL, filename text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (kind, filename));"; \
 	if [ -d "supabase/migrations" ]; then \
 		for migration in $$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | LC_ALL=C sort); do \
@@ -1341,17 +1428,17 @@ supabase-bootstrap-mark-applied: ## Mark all migration/seed files as applied in 
 	@set -euo pipefail; \
 	db=$$(bash "$(SUPABASE_DB_HELPER)" running); \
 	if [ -z "$$db" ]; then echo "❌ Supabase DB container not found"; exit 1; fi; \
-	docker exec -i "$$db" psql -v ON_ERROR_STOP=1 -U ${POSTGRES_USER:-pmoves} -d ${POSTGRES_DB:-pmoves} -c "CREATE TABLE IF NOT EXISTS public.pmoves_bootstrap_history (kind text NOT NULL, filename text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (kind, filename));"; \
+	docker exec -i "$$db" psql -v ON_ERROR_STOP=1 -U "$${POSTGRES_USER:-pmoves}" -d "$${POSTGRES_DB:-pmoves}" -c "CREATE TABLE IF NOT EXISTS public.pmoves_bootstrap_history (kind text NOT NULL, filename text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (kind, filename));"; \
 	if [ -d "supabase/migrations" ]; then \
 		for migration in $$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | LC_ALL=C sort); do \
 			name=$$(basename "$$migration"); \
-			docker exec -i "$$db" psql -v ON_ERROR_STOP=1 -U ${POSTGRES_USER:-pmoves} -d ${POSTGRES_DB:-pmoves} -c "INSERT INTO public.pmoves_bootstrap_history(kind, filename) VALUES ('migration', '$$name') ON CONFLICT DO NOTHING;"; \
+			docker exec -i "$$db" psql -v ON_ERROR_STOP=1 -U "$${POSTGRES_USER:-pmoves}" -d "$${POSTGRES_DB:-pmoves}" -c "INSERT INTO public.pmoves_bootstrap_history(kind, filename) VALUES ('migration', '$$name') ON CONFLICT DO NOTHING;"; \
 		done; \
 	fi; \
 	if [ -d "supabase/initdb" ]; then \
 		for seed in $$(find supabase/initdb -maxdepth 1 -type f -name '*.sql' | LC_ALL=C sort); do \
 			name=$$(basename "$$seed"); \
-			docker exec -i "$$db" psql -v ON_ERROR_STOP=1 -U ${POSTGRES_USER:-pmoves} -d ${POSTGRES_DB:-pmoves} -c "INSERT INTO public.pmoves_bootstrap_history(kind, filename) VALUES ('seed', '$$name') ON CONFLICT DO NOTHING;"; \
+			docker exec -i "$$db" psql -v ON_ERROR_STOP=1 -U "$${POSTGRES_USER:-pmoves}" -d "$${POSTGRES_DB:-pmoves}" -c "INSERT INTO public.pmoves_bootstrap_history(kind, filename) VALUES ('seed', '$$name') ON CONFLICT DO NOTHING;"; \
 		done; \
 	fi
 	@echo "✅ Bootstrap history updated"
@@ -1697,14 +1784,20 @@ NATS_BOX_IMAGE ?= natsio/nats-box:0.14.5
 NATS_DOCKER_NETWORK ?= pmoves_bus
 
 .PHONY: nats-pub
+# SUBJECT/PAYLOAD reach the shell as env vars, never as recipe text: make pastes
+# $(PAYLOAD) in verbatim, so a JSON payload's double quotes split the `test -n`
+# word ("test: too many arguments") and an apostrophe closed the old '...'
+# quoting. $(value ...) also stops make expanding a literal $ inside the JSON.
+nats-pub: export NATS_PUB_SUBJECT = $(value SUBJECT)
+nats-pub: export NATS_PUB_PAYLOAD = $(value PAYLOAD)
 nats-pub: ## Publish a NATS message via the nats-box toolbox container (Known Road — run on the NATS node)
-## Usage: make nats-pub SUBJECT=claw.task.assign.v1 PAYLOAD='{"from":"pmoves-4090","to":"pmoves-spark"}'
+## Usage: make nats-pub SUBJECT=claw.task.assign.v1 PAYLOAD='{"from":"pmoves-4090","to":"pmoves-spark","task":"cascade-wave-B"}'
 ## From a remote node: connect to nats://nats:pmoves@pmoves-kvm4-2:4222 via Tailscale hostname
-	@test -n "$(SUBJECT)" || (echo "ERROR: SUBJECT is required" && exit 1)
-	@test -n "$(PAYLOAD)" || (echo "ERROR: PAYLOAD is required" && exit 1)
+	@test -n "$$NATS_PUB_SUBJECT" || (echo "ERROR: SUBJECT is required" && exit 1)
+	@test -n "$$NATS_PUB_PAYLOAD" || (echo "ERROR: PAYLOAD is required" && exit 1)
 	@. ./scripts/with-env.sh 2>/dev/null || true; \
 	  NATS_URL="$${NATS_URL:-nats://nats:pmoves@nats:4222}"; \
-	  docker run --rm --network "$(NATS_DOCKER_NETWORK)" "$(NATS_BOX_IMAGE)" nats -s "$$NATS_URL" pub "$(SUBJECT)" '$(PAYLOAD)'
+	  docker run --rm --network "$(NATS_DOCKER_NETWORK)" "$(NATS_BOX_IMAGE)" nats -s "$$NATS_URL" pub "$$NATS_PUB_SUBJECT" "$$NATS_PUB_PAYLOAD"
 
 .PHONY: nats-agent-inbox
 nats-agent-inbox: ## Run a persistent agent inbox subscriber; visible in NATS connz?subs=1
@@ -1721,14 +1814,15 @@ nats-streams-init: ## Idempotently create JetStream streams via the nats-init si
 	@bash scripts/nats/init_streams.sh
 	@echo "✅ NATS stream init complete"
 
-nats-streams-validate: ## Assert the 8 expected streams exist (CI-runnable)
+nats-streams-validate: ## Assert the expected streams exist with the expected subjects + retention (CI-runnable)
 	@echo "🔍 Validating NATS JetStream streams..."
 	@. ./scripts/with-env.sh 2>/dev/null || true; \
 	  NATS_URL="$${NATS_URL:-nats://nats:pmoves@nats:4222}"; \
-	  docker run --rm --network "$(NATS_DOCKER_NETWORK)" --entrypoint /bin/sh "$(NATS_BOX_IMAGE)" \
-	    -c "nats -s \"$$NATS_URL\" stream ls -n" > /tmp/nats_streams_actual.txt 2>&1
-	@uv run --script scripts/nats/validate_streams.py /tmp/nats_streams_actual.txt
-	@rm -f /tmp/nats_streams_actual.txt
+	  docker run --rm --network "$(NATS_DOCKER_NETWORK)" -e NATS_URL="$$NATS_URL" --entrypoint /bin/sh "$(NATS_BOX_IMAGE)" \
+	    -c 'for name in $$(nats -s "$$NATS_URL" stream ls -n); do nats -s "$$NATS_URL" stream info "$$name" -j; done' \
+	    > /tmp/nats_streams_actual.json
+	@uv run --script scripts/nats/validate_streams.py /tmp/nats_streams_actual.json
+	@rm -f /tmp/nats_streams_actual.json
 
 nats-streams-list: ## List current JetStream streams (ad-hoc)
 	@. ./scripts/with-env.sh 2>/dev/null || true; \
@@ -3026,7 +3120,7 @@ smoke-qwen-rerank: ## Enforce Qwen reranker selection on v2-gpu then run strict 
 smoke-new-models: ## Smoke test new model providers (NIM, Qwen3-Coder-Next, Gemma 3n)
 	@echo "=== New Model Providers Smoke Test ==="
 	@echo "1) NVIDIA NIM health:"
-	@curl -sf http://localhost:$${NIM_HOST_PORT:-8000}/v1/health/ready >/dev/null 2>&1 \
+	@curl -sf http://localhost:$${NIM_HOST_PORT:-8206}/v1/health/ready >/dev/null 2>&1 \
 	  && echo "   NIM: ready" \
 	  || echo "   NIM: not available (skipped)"
 	@echo "2) TensorZero model catalog:"
@@ -4115,6 +4209,24 @@ cipher-build-pin-check: ## Refuse to build cipher from a submodule worktree that
 
 .PHONY: up-cipher
 up-cipher: cipher-build-pin-check ## Start Cipher Memory (knowledge-graph memory for Claude Code / agents)
+	@# Before (re)creating cipher-api: the static verdict PLUS the RUNNING
+	@# supabase-kong's consumer keys (digests compared in-process; no probe).
+	@# Refuses ONLY on kong_stale_for_env: Kong holds a key this env no longer
+	@# delivers (funnel refresh without a Kong recreate), so a cipher-api started
+	@# now is refused on every lookup. Every other verdict only WARNs. A tool
+	@# crash (exit 1) never refuses; the gate's own exit is 4.
+	@rc=0; $(PYTHON) tools/cipher_service_key_check.py $(CIPHER_AUTH_CHECK_ARGS) --container --gate kong_stale_for_env || rc=$$?; \
+	if [ $$rc -eq 4 ]; then \
+		if [ "$${CIPHER_KONG_GATE}" = "warn" ]; then \
+			echo "CIPHER_KONG_GATE=warn - starting cipher-api against a stale supabase-kong anyway"; \
+		else \
+			echo "Refusing to (re)create cipher-api: the running supabase-kong is stale for this env."; \
+			echo "    Recreate Kong first:  make -C pmoves up-supabase   (override: CIPHER_KONG_GATE=warn)"; \
+			exit 1; \
+		fi; \
+	elif [ $$rc -ne 0 ]; then \
+		echo "WARN: cipher-auth-check could not run (exit $$rc) - per-agent token lookups may 503 after this start"; \
+	fi
 	@$(DC) --profile agents up -d --build cipher-api
 	@# Idempotent. ONLY the schema-mismatch exit 2 is tolerated (the smoke
 	@# gate fails loudly on it); every other failure — bad Qdrant creds,
@@ -4125,6 +4237,24 @@ up-cipher: cipher-build-pin-check ## Start Cipher Memory (knowledge-graph memory
 
 .PHONY: up-cipher-nobuild
 up-cipher-nobuild: ## Recreate Cipher from the EXISTING image (no rebuild) — applies env/port changes when the Pmoves-cipher submodule build is unavailable (gitlink drift). Honors COMPOSE_ENV_FILES via $(DC).
+	@# Before (re)creating cipher-api: the static verdict PLUS the RUNNING
+	@# supabase-kong's consumer keys (digests compared in-process; no probe).
+	@# Refuses ONLY on kong_stale_for_env: Kong holds a key this env no longer
+	@# delivers (funnel refresh without a Kong recreate), so a cipher-api started
+	@# now is refused on every lookup. Every other verdict only WARNs. A tool
+	@# crash (exit 1) never refuses; the gate's own exit is 4.
+	@rc=0; $(PYTHON) tools/cipher_service_key_check.py $(CIPHER_AUTH_CHECK_ARGS) --container --gate kong_stale_for_env || rc=$$?; \
+	if [ $$rc -eq 4 ]; then \
+		if [ "$${CIPHER_KONG_GATE}" = "warn" ]; then \
+			echo "CIPHER_KONG_GATE=warn - starting cipher-api against a stale supabase-kong anyway"; \
+		else \
+			echo "Refusing to (re)create cipher-api: the running supabase-kong is stale for this env."; \
+			echo "    Recreate Kong first:  make -C pmoves up-supabase   (override: CIPHER_KONG_GATE=warn)"; \
+			exit 1; \
+		fi; \
+	elif [ $$rc -ne 0 ]; then \
+		echo "WARN: cipher-auth-check could not run (exit $$rc) - per-agent token lookups may 503 after this start"; \
+	fi
 	@$(DC) --profile agents up -d --no-build --force-recreate cipher-api
 	@# Provisioning on EVERY cipher-starting road (review P1): a fresh volume
 	@# recreated here is exactly as empty as a fresh build's.
@@ -4221,6 +4351,24 @@ up-cipher-full: cipher-build-pin-check ## Start Cipher Memory with full embeddin
 	@echo "Starting full Cipher embedding stack..."
 	@$(DC) up -d nats qdrant
 	@$(DC) --profile tensorzero up -d tensorzero-gateway pmoves-ollama
+	@# Before (re)creating cipher-api: the static verdict PLUS the RUNNING
+	@# supabase-kong's consumer keys (digests compared in-process; no probe).
+	@# Refuses ONLY on kong_stale_for_env: Kong holds a key this env no longer
+	@# delivers (funnel refresh without a Kong recreate), so a cipher-api started
+	@# now is refused on every lookup. Every other verdict only WARNs. A tool
+	@# crash (exit 1) never refuses; the gate's own exit is 4.
+	@rc=0; $(PYTHON) tools/cipher_service_key_check.py $(CIPHER_AUTH_CHECK_ARGS) --container --gate kong_stale_for_env || rc=$$?; \
+	if [ $$rc -eq 4 ]; then \
+		if [ "$${CIPHER_KONG_GATE}" = "warn" ]; then \
+			echo "CIPHER_KONG_GATE=warn - starting cipher-api against a stale supabase-kong anyway"; \
+		else \
+			echo "Refusing to (re)create cipher-api: the running supabase-kong is stale for this env."; \
+			echo "    Recreate Kong first:  make -C pmoves up-supabase   (override: CIPHER_KONG_GATE=warn)"; \
+			exit 1; \
+		fi; \
+	elif [ $$rc -ne 0 ]; then \
+		echo "WARN: cipher-auth-check could not run (exit $$rc) - per-agent token lookups may 503 after this start"; \
+	fi
 	@$(DC) --profile agents up -d --build cipher-api
 	@$(MAKE) --no-print-directory qdrant-provision-cipher
 	@echo "✔ Cipher Memory + embedding pipeline ready"
@@ -4230,7 +4378,7 @@ up-cipher-full: cipher-build-pin-check ## Start Cipher Memory with full embeddin
 
 .PHONY: cipher-memory-smoke
 cipher-memory-smoke: ## Smoke test cipher /api/memory POST + search — FAILS if the vector path is dead (requires up-cipher-full)
-	@# This target previously had two defects, both fixed here.
+	@# This target previously had three defects, all fixed here.
 	@#
 	@# 1. Its POST body omitted agentId, which memory-routes.ts requires
 	@#    ("agentId is required for per-agent scope" -> 400). Under `curl -sf`
@@ -4251,38 +4399,39 @@ cipher-memory-smoke: ## Smoke test cipher /api/memory POST + search — FAILS if
 	@#             (memory-routes.ts sets score from the vector hit; the lexical
 	@#             fallback has no score field at all)
 	@# A missing agentId is a 400, so the payload must carry one.
-	@echo "Testing cipher /api/memory POST..."
-	@resp=$$(curl -sf -X POST http://localhost:$${CIPHER_PORT:-8105}/api/memory \
-		-H 'Content-Type: application/json' \
-		-d '{"content":"PMOVES cipher smoke test","category":"test","tags":["smoke"],"agentId":"cipher-memory-smoke"}' 2>&1) \
-		&& echo "  POST OK: $$resp" \
-		|| (echo "  POST FAILED: $$resp" && exit 1); \
-	case "$$resp" in \
-		*'"embedding_id":null'*) \
-			echo "  ✗ POST stored NOTHING in Qdrant — embedding_id is null."; \
-			echo "    sidecar.embed() returned null, so storeVector() never ran and"; \
-			echo "    ensureCollection() never fired. Check that TENSORZERO_URL or"; \
-			echo "    OLLAMA_URL is reachable FROM the cipher container:"; \
-			echo "      docker exec pmoves-cipher-api-1 node -e 'fetch(process.env.TENSORZERO_URL+\"/health\").then(r=>console.log(r.status))'"; \
-			exit 1;; \
-	esac
-	@echo "Testing cipher /api/memory/search..."
-	@resp=$$(curl -sf "http://localhost:$${CIPHER_PORT:-8105}/api/memory/search?q=cipher&limit=1" 2>&1) \
-		&& echo "  SEARCH OK: $$resp" \
-		|| (echo "  SEARCH FAILED: $$resp" && exit 1); \
-	case "$$resp" in \
-		*'"score"'*) ;; \
-		*) \
-			echo "  ✗ SEARCH returned lexical-fallback results, not vector hits (no score field)."; \
-			echo "    Either the query embedding failed or Qdrant returned no points."; \
-			echo "    Provision the collection with: make -C pmoves qdrant-provision-cipher"; \
-			exit 1;; \
-	esac
-	@echo "✔ Cipher memory pipeline smoke passed (vector path live)"
+	@#
+	@# 3. Under token enforcement it could not pass at all: it sent no
+	@#    Authorization header (401), and agentId "cipher-memory-smoke" is an
+	@#    identity no bearer resolves to (403 from assertAgentId). Both read as
+	@#    `POST FAILED:` with an empty message, the same symptom as defect 1.
+	@#
+	@# The recipe is now tools/cipher_roundtrip_probe.py: it takes the bearer
+	@# from the env the session sees (cipher_preflight.layered_environ), writes
+	@# as the agentId auth.ts accepts for it, reads the record back by id, finds
+	@# it by search, deletes it, and --require-vector keeps checks 1 and 2.
+	@$(PYTHON) tools/cipher_roundtrip_probe.py --require-vector
 
 .PHONY: cipher-health
 cipher-health: ## Check Cipher Memory health
 	@curl -sf http://localhost:$${CIPHER_PORT:-8105}/health && echo " ✔ cipher-api healthy" || (echo "✗ cipher-api unhealthy" && exit 1)
+
+# Read-only: will the key cipher-api presents for per-agent token lookups pass
+# Kong key-auth AND PostgREST? Evaluates the compose expressions on disk against
+# the SAME --env-file list $(DC) uses, so it judges what the next up-cipher
+# delivers. Tells expired / wrong pair (gateway or signature) / missing / wrong
+# role apart, and WARNs on the retired CIPHER_DB_SERVICE_KEY paste (also read
+# from .env.local by presence only, since SUPABASE_RUNTIME=compose leaves the
+# overlay out of COMPOSE_ENV_FILES). Prints no key, digest or secret. The static
+# facets do NOT see the running Kong: CONTAINER=1 reads the running cipher-api
+# and supabase-kong (digests compared in-process); PROBE=1 runs cipher's own
+# lookup from inside cipher-api (GET ...?limit=0) and is the authority on what
+# the live gateway admits. make collapses exit
+# codes to 2, so read the CIPHER_AUTH_VERDICT= line (0 ok / 1 finding / 3
+# could-not-measure) or run the tool directly.
+CIPHER_AUTH_CHECK_ARGS = --compose docker-compose.yml --scan docker-compose.agents.yml --env-local .env.local $(COMPOSE_ENV_FILES)
+.PHONY: cipher-auth-check
+cipher-auth-check: ## Read-only: does cipher's service key pass Kong + PostgREST? (expired / wrong pair / missing; never prints a key) [CONTAINER=1 PROBE=1]
+	@$(PYTHON) tools/cipher_service_key_check.py $(CIPHER_AUTH_CHECK_ARGS) $(if $(CONTAINER),--container,) $(if $(PROBE),--probe,)
 
 .PHONY: spark-health
 spark-health: ## Check SPARK node (DGX Spark) health: Ollama, TensorZero, NATS, Cipher, Agent Zero SPARK
@@ -4331,9 +4480,26 @@ a0-mcp-show: ## Print Agent Zero runtime MCP server map
 	sed -E 's/(password=)[^&"]+/\1***REDACTED***/g; s/(key=)[^&"]+/\1***REDACTED***/g' "$$file"
 
 # Registry (not compose env) owns the Agent Zero model-config surface.
+# Per-node deployment pass-through: INSTANCE stamps header/manifest and picks
+# the instance's usr-dir var; OUT relocates output (default follows that var
+# like compose does). INSTANCE/OUT are generic names, so they are honoured ONLY
+# from the make command line: a stray exported OUT/INSTANCE in the invoking
+# shell must not relocate presets. The namespaced A0_MODEL_SYNC_INSTANCE /
+# A0_MODEL_SYNC_OUT may come from the environment. Empty INSTANCE= -> docked.
+A0_MODEL_SYNC_INSTANCE ?=
+A0_MODEL_SYNC_OUT ?=
+A0_SYNC_INSTANCE = $(or $(if $(filter command line,$(origin INSTANCE)),$(INSTANCE)),$(A0_MODEL_SYNC_INSTANCE),docked)
+A0_SYNC_OUT = $(or $(if $(filter command line,$(origin OUT)),$(OUT)),$(A0_MODEL_SYNC_OUT))
+
 .PHONY: a0-model-sync
 a0-model-sync: ensure-env-shared ## Generate Agent Zero presets.yaml from the live model registry (registry = config authority; T0 demoted to optional lane)
-	@$(LOAD_ENV_SHARED); PYTHONPATH="$(CURDIR)/.." $(PYTHON) tools/models/models_sync.py sync-dynamic --target agent-zero --apply-presets --tensorzero-base "$${TENSORZERO_BASE_URL:-http://tensorzero-gateway:3000}"
+	@$(LOAD_ENV_SHARED); PYTHONPATH="$(CURDIR)/.." $(PYTHON) tools/models/models_sync.py sync-dynamic --target agent-zero --apply-presets --tensorzero-base "$${TENSORZERO_BASE_URL:-http://tensorzero-gateway:3000}" --instance "$(A0_SYNC_INSTANCE)"$(if $(A0_SYNC_OUT), --out "$(A0_SYNC_OUT)",)
+
+# Variant 3 of the ownership plan: drift control. Clean rooms stay quiet;
+# drifted rooms exit 1 so fleet sweepers can score them.
+.PHONY: a0-model-sync-check
+a0-model-sync-check: ensure-env-shared ## Check Agent Zero presets.yaml against the live registry (writes nothing; exit 0 clean, 1 drift, 2 undecided)
+	@$(LOAD_ENV_SHARED); PYTHONPATH="$(CURDIR)/.." $(PYTHON) tools/models/models_sync.py sync-dynamic --target agent-zero --check --tensorzero-base "$${TENSORZERO_BASE_URL:-http://tensorzero-gateway:3000}" --instance "$(A0_SYNC_INSTANCE)"$(if $(A0_SYNC_OUT), --out "$(A0_SYNC_OUT)",)
 
 .PHONY: archon-ui-smoke
 archon-ui-smoke: ## Verify consolidated Archon service API/UI endpoints are reachable (200)
@@ -5680,9 +5846,13 @@ docs-reconcile-check: ## Check living document freshness (read-only, CI-safe)
 docs-reconcile-json: ## Living document freshness report (JSON output)
 	@$(PYTHON) tools/docs_reconcile.py --check --json $(ARGS)
 
+.PHONY: skills-parity
+skills-parity: ## Which harnesses see which skills (report; ARGS=--strict to gate, --json for machine output)
+	@$(PYTHON) tools/skills_parity.py $(ARGS)
+
 .PHONY: skills-project
-skills-project: ## Project .claude/skills into every harness's skills dir (copies, gitignored; FORCE=1 ignores the freshness stamp). Launchers call this fragment themselves.
-	@bash -c '. scripts/pm-skills-project.sh; pm_skills_project "$(CURDIR)/.." "$${FORCE:-0}"; echo "[skills-project] $$PM_SKILLS_LINE" >&2; [ "$$PM_SKILLS_OK" != "0" ] || exit 1'
+skills-project: ## Project the PMOVES-skills catalog and .claude/skills into every harness's skills dir (copies, gitignored; FORCE=1 ignores the freshness stamp). Launchers call this fragment themselves.
+	@bash -c '. "$(CURDIR)/scripts/pm-skills-project.sh"; pm_skills_project "$(CURDIR)/.." "$${FORCE:-0}"; echo "[skills-project] $$PM_SKILLS_LINE" >&2; [ "$$PM_SKILLS_OK" != "0" ] || exit 1'
 
 # Renamed from docs-render-living: it silently shadowed the Lane 2228
 # registry iterator (make keeps the LAST single-colon recipe) — same
@@ -6137,17 +6307,8 @@ stage-data-check: stage-data ## Fail if committed website/stage/data drifted fro
 	@echo "✅ website/stage/data matches room manifests"
 
 .PHONY: kimi
-kimi: ## Launch Kimi Code CLI with PMOVES project config and MCP set
-	@if [ ! -f "$(CURDIR)/../.kimi/config.toml" ]; then \
-	  echo "[!] Kimi config not found: $(CURDIR)/../.kimi/config.toml"; exit 1; \
-	fi
-	@if [ -f "$(CURDIR)/../.kimi/mcp.json" ]; then \
-	  kimi --config-file "$(CURDIR)/../.kimi/config.toml" --mcp-config-file "$(CURDIR)/../.kimi/mcp.json"; \
-	else \
-	  echo "[!] Warning: $(CURDIR)/../.kimi/mcp.json not found; launching Kimi without MCP config."; \
-	  echo "    Run 'make -C pmoves mcp-spark-connect' to generate it from Docker MCP Toolkit."; \
-	  kimi --config-file "$(CURDIR)/../.kimi/config.toml"; \
-	fi
+kimi: ## Launch Kimi with PMOVES project context (same as kimi-pmoves)
+	@bash $(CURDIR)/scripts/kimi-pmoves.sh
 
 .PHONY: claude-pmoves kimi-pmoves kilo-pmoves codex-pmoves cipher-mint-token cipher-identity
 claude-pmoves: ## Launch Claude Code with PMOVES delivery-agent context
@@ -6156,8 +6317,8 @@ claude-pmoves: ## Launch Claude Code with PMOVES delivery-agent context
 kimi-pmoves: ## Launch Kimi Code CLI with PMOVES project config and MCP
 	@bash $(CURDIR)/scripts/kimi-pmoves.sh
 
-kilo-pmoves: ## Launch KiloCode/OpenCode with PMOVES 5090 node config
-	@bash $(CURDIR)/scripts/kilo-pmoves.sh 5090
+kilo-pmoves: ## Launch the Kilo CLI with PMOVES project config (kilo.json)
+	@bash $(CURDIR)/scripts/kilo-pmoves.sh
 
 codex-pmoves: ## Launch Codex CLI with PMOVES context
 	@bash $(CURDIR)/scripts/codex-pmoves.sh
@@ -6177,6 +6338,29 @@ CIPHER_MINT_DEFAULT_SCOPES := memory:read,memory:write,reasoning:read,reasoning:
 cipher-mint-token: ## Mint a per-agent cipher token (requires an ACTIVE signing card): AGENT=z890-claude [SCOPES=...]
 	@if [ -z "$(AGENT)" ]; then echo "Usage: make -C pmoves cipher-mint-token AGENT=z890-claude [SCOPES='memory:read,memory:write']"; exit 1; fi
 	@$(PYTHON) $(CURDIR)/scripts/mint_cipher_token.py --agent "$(AGENT)" --scopes "$(or $(SCOPES),$(CIPHER_MINT_DEFAULT_SCOPES))"
+
+# ONE VALUE crosses from with-env.sh: the service key. with-env.sh is sourced
+# in a throwaway subshell that prints only that key into a shell variable, and
+# python receives it as SUPABASE_SERVICE_KEY in its environment -- never argv.
+# Sourcing it in python's own shell (the #3540 shape) also handed python
+# SUPABASE_REST_URL=http://supabase-kong:8000/rest/v1, which no host resolves,
+# plus every CIPHER_TOKEN_* in .env.local. The REST URL is the HOST form unless
+# REST_URL= names another (split/remote node).
+#
+# AGENT, SCOPES, REST_URL and PROBE_URL reach python through the ENVIRONMENT,
+# copied with $(value ...) so make never expands them and no recipe line
+# contains their text -- the #3540 recipe pasted $(AGENT) into a single-quoted
+# `bash -lc` string, so AGENT=x'$$(cmd)' ran cmd. python checks the shape before
+# anything else happens.
+cipher-token-provision: export CIPHER_PROVISION_AGENT = $(value AGENT)
+cipher-token-provision: export CIPHER_PROVISION_SCOPES = $(or $(value SCOPES),$(CIPHER_MINT_DEFAULT_SCOPES))
+cipher-token-provision: export CIPHER_PROVISION_REST_URL = $(value REST_URL)
+cipher-token-provision: export CIPHER_PROVISION_PROBE_URL = $(value PROBE_URL)
+cipher-token-provision: ## Mint AND bind THIS node's cipher token into pmoves/.env.local, never printed: AGENT=b850-claude [REPLACE=1] [REST_URL=...] [PROBE_URL=...]
+	@if [ -z "$$CIPHER_PROVISION_AGENT" ]; then echo "Usage: make -C pmoves cipher-token-provision AGENT=<this node's cipher_agent_id, e.g. b850-claude on knuckles> [REPLACE=1] [REST_URL=http://localhost:8000/rest/v1]"; exit 1; fi
+	@svc="$$(bash -c '. ./scripts/with-env.sh >/dev/null 2>&1 || exit 3; printf %s "$${SUPABASE_SERVICE_KEY:-$${SERVICE_ROLE_KEY:-}}"')" \
+	  || { echo "error: scripts/with-env.sh failed to load; nothing was minted" >&2; exit 3; }; \
+	SUPABASE_SERVICE_KEY="$$svc" exec $(PYTHON_YAML) scripts/cipher_token_provision.py $(if $(REPLACE),--replace,)
 
 cipher-revoke-token: ## Retire an agent's cipher tokens (sets revoked_at; auth.ts already rejects them): AGENT=z890-claude [TOKEN_UUID=... DRY_RUN=1]
 	@if [ -z "$(AGENT)" ]; then echo "Usage: make -C pmoves cipher-revoke-token AGENT=z890-claude [TOKEN_UUID=<one> DRY_RUN=1]"; exit 1; fi
