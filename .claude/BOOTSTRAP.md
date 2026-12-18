@@ -37,6 +37,7 @@ Missing items are not failures — they are operational facts. Disclose them. Ne
 | Cipher memory for any agent / drop-in model | `PATTERNS.md` § Known Road — Cipher memory (roster entry, `agentId`, token, triage) |
 | One key in `pmoves/.env.local` (operator-run; agents zero-access) | `make -C pmoves env-local-{has,set,unset} KEY=NAME` |
 | Run the provider-verifier static gate | `python pmoves/tools/provider_verifier_gate.py` (no API calls; 6 checks; FAIL blocks merge via merge-gate) |
+| Merge a PMOVES.AI PR | `make -C pmoves pr-closeout-merge` (`.claude/skills/pmoves-pr-merge`) — guarded closeout preflight **outranks generic GitHub App / `gh` merge routes on PMOVES.AI**; those generic routes stay for other repos/forks |
 | Run the provider-verifier full conformance | `cd Pmoves-MiniMax-Provider-Verifier && python verify.py --providers <file> --output-dir /tmp/run` (operator-only, requires real API keys from `env.shared`) |
 
 Full Known Roads catalog lives in `.claude/PATTERNS.md § Known Roads`. When the damage-control hook converts a raw `docker` / `netsh` / `gh workflow run` command to an `ask` prompt, that means a Make target already exists — use it.
