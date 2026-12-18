@@ -232,7 +232,7 @@ service_clis:
   minimax-cli:
     path: Pmoves-minimax-cli
     wrapper: null
-    purpose: "MiniMax MCP CLI bridge (sidecar lane; folded in 2026-08-17)"
+    purpose: "MiniMax standalone `mmx` CLI (model API client: text/image/video/speech/vision/search; no MCP code; sidecar lane; folded in 2026-08-17)"
   kilocode-project:
     path: kilo.json
     wrapper: kilo-pmoves
