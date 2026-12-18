@@ -325,6 +325,9 @@ def test_tracked_native_skills_survive_a_catalog_rollback(tmp_path: Path) -> Non
     _catalog(root, "kilocode-agent-trails")
     stub = _stub(tmp_path)
     assert _run(tmp_path, root, stub)["OK"] == "1"
+    exclude = root / ".git" / "info" / "exclude"
+    line = "/.claude/skills/kilocode-agent-trails/"
+    assert line in exclude.read_text(encoding="utf-8").splitlines(), "the Claude copy is ignored in this clone"
     # what the real CLI leaves: an untracked projection of the same name elsewhere
     copy = root / ".agents" / "skills" / "kilocode-agent-trails"
     copy.mkdir(parents=True)
@@ -335,8 +338,9 @@ def test_tracked_native_skills_survive_a_catalog_rollback(tmp_path: Path) -> Non
     assert out["OK"] == "1", out["LINE"]
     assert (native / "SKILL.md").read_text(encoding="utf-8") == "kilo's own", "tracked native skill deleted"
     assert not copy.exists(), "the untracked projection is still swept"
-    exclude = (root / ".git" / "info" / "exclude").read_text(encoding="utf-8")
-    assert "/.claude/skills/kilocode-agent-trails/" in exclude, "the Claude copy was ignored for this clone"
+    assert line not in exclude.read_text(encoding="utf-8").splitlines(), (
+        "a path the projector no longer owns must not stay ignored (CodeRabbit on #3594)"
+    )
 
     # CodeRabbit on #3594: an inherited GIT_DIR or GIT_INDEX_FILE must not
     # aim the tracked check at another repository. Put the skill back, then
@@ -349,6 +353,34 @@ def test_tracked_native_skills_survive_a_catalog_rollback(tmp_path: Path) -> Non
     elsewhere = {"GIT_DIR": str(other / ".git"), "GIT_INDEX_FILE": str(other / ".git" / "index")}
     assert _run(tmp_path, root, stub, extra_env=elsewhere)["OK"] == "1"
     assert (native / "SKILL.md").read_text(encoding="utf-8") == "kilo's own", "GIT_DIR aimed the check elsewhere"
+
+
+def test_a_claude_copy_the_repo_starts_tracking_becomes_local_source(tmp_path: Path) -> None:
+    """CodeRabbit on #3594: once the repo tracks a former copy under
+    .claude/skills, it is the repo's own skill, so it stays a projected name
+    even after the catalog drops it."""
+    bash = find_bash()
+    git = shutil.which("git", path=str(Path(bash).parent)) if bash else None
+    if not git:
+        pytest.skip("git must share a directory with bash for the hermetic PATH")
+    root = _repo(tmp_path)
+    genv = _git_env()
+    subprocess.run([git, "init", "-q", str(root)], check=True, env=genv)
+    _catalog(root, "pr-monitor")
+    stub = _stub(tmp_path)
+    assert _run(tmp_path, root, stub)["OK"] == "1"
+    subprocess.run([git, "-C", str(root), "add", "-f", ".claude/skills/pr-monitor"], check=True, env=genv)
+    shutil.rmtree(root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
+    copy = root / ".agents" / "skills" / "pr-monitor"
+    copy.mkdir(parents=True)
+    (copy / "SKILL.md").write_text("copy", encoding="utf-8")
+    out = _run(tmp_path, root, stub)
+    assert out["OK"] == "1", out["LINE"]
+    assert (root / ".claude" / "skills" / "pr-monitor" / "SKILL.md").is_file()
+    assert copy.is_dir(), "a now-native skill lost its harness copies"
+    stamp = root / ".agents" / ".pmoves-skills-stamp"
+    assert "pr-monitor" in stamp.read_text(encoding="utf-8").splitlines()[1:]
+    assert not (root / ".agents" / ".pmoves-skills-claude-owned").exists()
 
 
 def test_catalog_only_checkout_drops_claude_copies_when_the_catalog_empties(tmp_path: Path) -> None:

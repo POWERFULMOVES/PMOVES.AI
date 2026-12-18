@@ -134,6 +134,34 @@ pm_skills_exclude() {
   grep -qxF -- "$line" "$ex" 2>/dev/null || printf '%s\n' "$line" >>"$ex"
 }
 
+# Take a Claude copy's line back out of the clone-local ignore list once the
+# projector no longer owns that path, so a later native skill there shows in
+# git status (CodeRabbit on #3594).
+pm_skills_unexclude() {
+  local root="$1" name="$2" ex prefix line
+  command -v git >/dev/null 2>&1 || return 0
+  ex="$(pm_skills_git -C "$root" rev-parse --git-path info/exclude 2>/dev/null)" || return 0
+  [ -n "$ex" ] || return 0
+  case "$ex" in /*|?:*) ;; *) ex="$root/$ex" ;; esac
+  [ -f "$ex" ] || return 0
+  prefix="$(pm_skills_git -C "$root" rev-parse --show-prefix 2>/dev/null)"
+  line="/${prefix}${PM_SKILLS_LOCAL_REL}/${name}/"
+  grep -qxF -- "$line" "$ex" 2>/dev/null || return 0
+  grep -vxF -- "$line" "$ex" >"$ex.pmoves-tmp" 2>/dev/null && mv -f -- "$ex.pmoves-tmp" "$ex" 2>/dev/null
+  rm -f -- "$ex.pmoves-tmp" 2>/dev/null || true
+}
+
+# Names (one per line) git tracks directly under ROOT/.claude/skills: the
+# repo's own Claude skills. One git call.
+pm_skills_tracked_local() {
+  local f
+  command -v git >/dev/null 2>&1 || return 0
+  pm_skills_git -C "$1" ls-files -- "$PM_SKILLS_LOCAL_REL" 2>/dev/null | while IFS= read -r f; do
+    f="${f#*"$PM_SKILLS_LOCAL_REL"/}"
+    case "$f" in */*) printf '%s\n' "${f%%/*}" ;; esac
+  done | LC_ALL=C sort -u
+}
+
 # Checksum over every file under the source tree: "relative-path crc size" per
 # file, sorted, then one cksum over that listing. cksum is POSIX, so this runs
 # wherever the launchers do (Git Bash, Linux, macOS).
@@ -172,9 +200,13 @@ ${f##*/}
 # (OWNED, one name per line) are refreshed, and dropped once the catalog no
 # longer has them. A copy or removal that fails is reported and keeps its
 # ownership, so the next launch retries it (CodeRabbit on #3594).
+# The ledger gains a name BEFORE its copy is made, so an interrupted run never
+# leaves a copy nobody owns. LEDGER (third argument) is the ledger as read,
+# names the repo has since started tracking included: every one of them that
+# is no longer owned comes out of the ignore list.
 # Sets PM_SKILLS_CLAUDE_N (copies made) and PM_SKILLS_CLAUDE_FAIL (0/1).
 pm_skills_claude_sync() {
-  local root="$1" owned="$2" owned_file="$1/$PM_SKILLS_OWNED_REL"
+  local root="$1" owned="$2" ledger="${3:-$2}" owned_file="$1/$PM_SKILLS_OWNED_REL"
   local name src_dir dest keep="" made="" all
   PM_SKILLS_CLAUDE_N=0
   PM_SKILLS_CLAUDE_FAIL=0
@@ -201,6 +233,12 @@ EOF
       name="${src_dir##*/}"
       dest="${root:?}/$PM_SKILLS_LOCAL_REL/$name"
       [ -e "$dest" ] && continue
+      if ! grep -qxF -- "$name" "$owned_file" 2>/dev/null; then
+        { mkdir -p "$root/.agents" && printf '%s\n' "$name" >>"$owned_file"; } 2>/dev/null || {
+          PM_SKILLS_CLAUDE_FAIL=1
+          continue
+        }
+      fi
       if mkdir -p "$root/$PM_SKILLS_LOCAL_REL" 2>/dev/null && cp -R -- "$src_dir" "$dest" 2>/dev/null; then
         pm_skills_exclude "$root" "$name"
         made="${made}${name}"$'\n'
@@ -218,6 +256,14 @@ EOF
   else
     rm -f -- "$owned_file" 2>/dev/null || true
   fi
+  if [ -n "$ledger" ]; then
+    while IFS= read -r name; do
+      [ -n "$name" ] || continue
+      printf '%s\n' "$all" | grep -qxF -- "$name" || pm_skills_unexclude "$root" "$name"
+    done <<EOF
+$ledger
+EOF
+  fi
   PM_SKILLS_CLAUDE_N="$(printf '%s' "$made" | grep -c .)"
   return 0
 }
@@ -230,8 +276,20 @@ pm_skills_project() {
   local stamp="$root/$PM_SKILLS_STAMP_REL" owned_file="$root/$PM_SKILLS_OWNED_REL" rel
   # Claude copies made from the catalog by an earlier run: catalog content,
   # so they are not part of the .claude/skills source.
-  local owned=""
-  [ -f "$owned_file" ] && owned="$(cat "$owned_file" 2>/dev/null)"
+  local owned="" ledger="" tracked
+  [ -f "$owned_file" ] && ledger="$(cat "$owned_file" 2>/dev/null)"
+  owned="$ledger"
+  # A name the repo now tracks under .claude/skills is the repo's own skill:
+  # it is local source again, not a copy (CodeRabbit on #3594).
+  if [ -n "$ledger" ]; then
+    tracked="$(pm_skills_tracked_local "$root")"
+    if [ -n "$tracked" ]; then
+      owned="$(printf '%s\n' "$ledger" | while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        printf '%s\n' "$tracked" | grep -qxF -- "$name" || printf '%s\n' "$name"
+      done)"
+    fi
+  fi
   local -a srcs=()
   local skip
   for rel in "$PM_SKILLS_CATALOG_REL" "$PM_SKILLS_LOCAL_REL"; do
@@ -246,8 +304,8 @@ pm_skills_project() {
     PM_SKILLS_LINE="skills=SKIP (no $PM_SKILLS_CATALOG_REL and no $PM_SKILLS_LOCAL_REL under $root)"
     # Claude copies of skills the catalog has since dropped still go
     # (CodeRabbit on #3594).
-    if [ -n "$owned" ]; then
-      pm_skills_claude_sync "$root" "$owned"
+    if [ -n "$ledger" ]; then
+      pm_skills_claude_sync "$root" "$owned" "$ledger"
       if [ "$PM_SKILLS_CLAUDE_FAIL" = 1 ]; then
         PM_SKILLS_LINE="${PM_SKILLS_LINE}; WARN: stale claude-code copies not removed, retried next launch"
       fi
@@ -308,7 +366,7 @@ pm_skills_project() {
   # Claude Code first: the CLI projects .claude/skills after the catalog, so a
   # stale Claude copy would overwrite the fresh catalog projection in every
   # harness dir (Codex on #3594).
-  pm_skills_claude_sync "$root" "$owned"
+  pm_skills_claude_sync "$root" "$owned" "$ledger"
 
 
   # One CLI call per source, catalog first; the run fails if any call fails.
