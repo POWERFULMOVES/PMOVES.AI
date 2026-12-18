@@ -64,7 +64,7 @@ def _stub(tmp_path: Path, fail: bool = False) -> Path:
 def _calls(tmp_path: Path) -> list[list[str]]:
     """Each CLI invocation's argv, in call order."""
     calls: list[list[str]] = [[]]
-    for line in (tmp_path / "argv").read_text().splitlines():
+    for line in (tmp_path / "argv").read_text(encoding="utf-8").splitlines():
         if line == "--CALL--":
             calls.append([])
         else:
@@ -76,15 +76,15 @@ def _catalog(root: Path, *names: str) -> None:
     for name in names:
         d = root / "skills" / "PMOVES-skills" / "skills" / "github" / name
         d.mkdir(parents=True)
-        (d / "SKILL.md").write_text("x")
+        (d / "SKILL.md").write_text("x", encoding="utf-8")
 
 
 def _repo(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
     (root / ".claude" / "skills" / "alpha").mkdir(parents=True)
-    (root / ".claude" / "skills" / "alpha" / "SKILL.md").write_text("x")
+    (root / ".claude" / "skills" / "alpha" / "SKILL.md").write_text("x", encoding="utf-8")
     (root / ".claude" / "skills" / "beta").mkdir()
-    (root / ".claude" / "skills" / "beta" / "SKILL.md").write_text("x")
+    (root / ".claude" / "skills" / "beta" / "SKILL.md").write_text("x", encoding="utf-8")
     return root
 
 
@@ -128,8 +128,8 @@ def test_projects_with_one_agent_flag_per_harness_and_no_telemetry(tmp_path: Pat
     assert "--copy" in argv and "-y" in argv
     agents = [argv[i + 1] for i, a in enumerate(argv) if a == "-a"]
     assert agents == ["codex", "opencode", "kimi-code-cli", "kilo", "crush", "hermes-agent"]
-    assert (tmp_path / "cwd").read_text().strip().replace("\\", "/").endswith("/repo")
-    assert (tmp_path / "envrec").read_text().strip() == "1|1"
+    assert (tmp_path / "cwd").read_text(encoding="utf-8").strip().replace("\\", "/").endswith("/repo")
+    assert (tmp_path / "envrec").read_text(encoding="utf-8").strip() == "1|1"
     assert (root / ".agents" / ".pmoves-skills-stamp").is_file()
 
 
@@ -138,7 +138,7 @@ def test_unchanged_tree_skips_and_edit_or_force_reruns(tmp_path: Path) -> None:
     stub = _stub(tmp_path)
     assert _run(tmp_path, root, stub)["OK"] == "1"
     stamp = root / ".agents" / ".pmoves-skills-stamp"
-    assert stamp.read_text().splitlines()[1:] == ["alpha", "beta"], "stamp lists the projected names"
+    assert stamp.read_text(encoding="utf-8").splitlines()[1:] == ["alpha", "beta"], "stamp lists the projected names"
     (tmp_path / "argv").unlink()
     out = _run(tmp_path, root, stub)
     assert out["OK"] == "2", out["LINE"]
@@ -148,7 +148,7 @@ def test_unchanged_tree_skips_and_edit_or_force_reruns(tmp_path: Path) -> None:
     # an edited source file runs again, even with its mtime pushed into the past
     (tmp_path / "argv").unlink()
     skill = root / ".claude" / "skills" / "beta" / "SKILL.md"
-    skill.write_text("changed")
+    skill.write_text("changed", encoding="utf-8")
     past = time.time() - 3600
     os.utime(skill, (past, past))
     assert _run(tmp_path, root, stub)["OK"] == "1"
@@ -156,7 +156,7 @@ def test_unchanged_tree_skips_and_edit_or_force_reruns(tmp_path: Path) -> None:
     # a new skill runs again too
     (tmp_path / "argv").unlink()
     (root / ".claude" / "skills" / "gamma").mkdir()
-    (root / ".claude" / "skills" / "gamma" / "SKILL.md").write_text("x")
+    (root / ".claude" / "skills" / "gamma" / "SKILL.md").write_text("x", encoding="utf-8")
     out = _run(tmp_path, root, stub)
     assert out["OK"] == "1" and out["LINE"].startswith("skills=projected (3 skills"), out["LINE"]
 
@@ -180,7 +180,7 @@ def test_catalog_is_projected_first_and_names_are_merged(tmp_path: Path) -> None
             "codex", "opencode", "kimi-code-cli", "kilo", "crush", "hermes-agent",
         ]
     stamp = root / ".agents" / ".pmoves-skills-stamp"
-    assert stamp.read_text().splitlines()[1:] == ["alpha", "beta", "github-auth"]
+    assert stamp.read_text(encoding="utf-8").splitlines()[1:] == ["alpha", "beta", "github-auth"]
     # a change in the catalog alone re-runs the projection
     (tmp_path / "argv").unlink()
     assert _run(tmp_path, root, stub)["OK"] == "2"
@@ -212,9 +212,9 @@ def test_deleted_skill_reruns_and_removes_only_its_own_projected_copies(tmp_path
     for rel in (".agents/skills", ".kilocode/skills", ".crush/skills", ".hermes/skills"):
         for name in ("alpha", "beta"):
             (root / rel / name).mkdir(parents=True)
-            (root / rel / name / "SKILL.md").write_text("copy")
+            (root / rel / name / "SKILL.md").write_text("copy", encoding="utf-8")
     (root / ".kilocode" / "skills" / "kilocode-native").mkdir()
-    (root / ".kilocode" / "skills" / "kilocode-native" / "SKILL.md").write_text("kilo's own")
+    (root / ".kilocode" / "skills" / "kilocode-native" / "SKILL.md").write_text("kilo's own", encoding="utf-8")
     (root / ".agents" / "skills" / "beta-unrelated").mkdir()
 
     shutil.rmtree(root / ".claude" / "skills" / "beta")
@@ -231,7 +231,7 @@ def test_deleted_skill_reruns_and_removes_only_its_own_projected_copies(tmp_path
     assert (root / ".kilocode" / "skills" / "kilocode-native" / "SKILL.md").is_file()
     assert (root / ".agents" / "skills" / "beta-unrelated").is_dir()
     stamp = root / ".agents" / ".pmoves-skills-stamp"
-    assert stamp.read_text().splitlines()[1:] == ["alpha"]
+    assert stamp.read_text(encoding="utf-8").splitlines()[1:] == ["alpha"]
     # and the tree is fresh again afterwards
     (tmp_path / "argv").unlink()
     assert _run(tmp_path, root, stub)["OK"] == "2"
