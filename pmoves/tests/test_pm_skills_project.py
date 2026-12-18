@@ -268,6 +268,32 @@ def test_catalog_only_skills_reach_claude_without_overwriting_its_own(tmp_path: 
     assert not owned.exists()
 
 
+def test_catalog_edit_reaches_every_harness_through_the_claude_copy(tmp_path: Path) -> None:
+    """Codex on #3594: the CLI projects .claude/skills after the catalog, so a
+    Claude copy refreshed only afterwards overwrote the new catalog content in
+    every harness dir. The stub here copies like the real CLI does."""
+    root = _repo(tmp_path)
+    _catalog(root, "pr-monitor")
+    stub = tmp_path / "copying-cli"
+    stub.write_text(
+        "#!/usr/bin/env bash\n"
+        'src="$2"; [ "$src" = ./skills/PMOVES-skills ] && src=./skills/PMOVES-skills/skills/github\n'
+        'mkdir -p .agents/skills\n'
+        'for d in "$src"/*/; do d="${d%/}"; rm -rf ".agents/skills/${d##*/}"; cp -R "$d" ".agents/skills/${d##*/}"; done\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    assert _run(tmp_path, root, stub)["OK"] == "1"
+    projected = root / ".agents" / "skills" / "pr-monitor" / "SKILL.md"
+    assert projected.read_text(encoding="utf-8") == "x"
+    cat_skill = root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md"
+    cat_skill.write_text("v2", encoding="utf-8")
+    assert _run(tmp_path, root, stub)["OK"] == "1"
+    assert projected.read_text(encoding="utf-8") == "v2", "stale Claude copy overwrote the catalog projection"
+    assert (root / ".claude" / "skills" / "pr-monitor" / "SKILL.md").read_text(encoding="utf-8") == "v2"
+    assert _run(tmp_path, root, stub)["OK"] == "2"
+
+
 def test_tracked_native_skills_survive_a_catalog_rollback(tmp_path: Path) -> None:
     """CodeRabbit on #3594: rolling the pin back to a catalog without
     kilocode-agent-trails must not delete Kilo's own tracked copy."""

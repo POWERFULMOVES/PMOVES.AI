@@ -226,10 +226,52 @@ pm_skills_project() {
   fi
 
   local -a agents=()
-  local agent
+  local agent name src_dir
   for agent in $PM_SKILLS_AGENTS; do
     agents+=(-a "$agent")
   done
+
+  # Claude Code: copy every catalog-only skill into .claude/skills. A name
+  # the repo already has there is never touched; copies from an earlier run
+  # are refreshed, and dropped once the catalog no longer has them. This runs
+  # BEFORE the CLI: the CLI projects .claude/skills after the catalog, so a
+  # stale copy here would overwrite the fresh catalog projection in every
+  # harness dir (Codex on #3594).
+  local new_owned=""
+  if [ -n "$owned" ]; then
+    while IFS= read -r name; do
+      [ -n "$name" ] || continue
+      if [ -d "$root/$PM_SKILLS_LOCAL_REL/$name" ] && ! pm_skills_tracked "$root" "$PM_SKILLS_LOCAL_REL/$name"; then
+        rm -r -- "${root:?}/$PM_SKILLS_LOCAL_REL/$name" 2>/dev/null || true
+      fi
+    done <<EOF
+$owned
+EOF
+  fi
+  if [ -d "$root/$PM_SKILLS_CATALOG_REL" ]; then
+    while IFS= read -r src_dir; do
+      [ -n "$src_dir" ] || continue
+      src_dir="${src_dir%/SKILL.md}"
+      name="${src_dir##*/}"
+      if [ -e "$root/$PM_SKILLS_LOCAL_REL/$name" ]; then
+        continue
+      fi
+      mkdir -p "$root/$PM_SKILLS_LOCAL_REL" 2>/dev/null \
+        && cp -R -- "$src_dir" "$root/$PM_SKILLS_LOCAL_REL/$name" 2>/dev/null || continue
+      pm_skills_exclude "$root" "$name"
+      new_owned="${new_owned}${name}
+"
+    done <<EOF
+$(find "$root/$PM_SKILLS_CATALOG_REL" -mindepth 2 -maxdepth 3 -name SKILL.md -print 2>/dev/null | LC_ALL=C sort)
+EOF
+  fi
+  local claude_n=0
+  if [ -n "$new_owned" ]; then
+    mkdir -p "$root/.agents" 2>/dev/null && printf '%s' "$new_owned" | LC_ALL=C sort -u >"$owned_file"
+    claude_n="$(printf '%s' "$new_owned" | grep -c .)"
+  else
+    rm -f -- "$owned_file" 2>/dev/null || true
+  fi
 
   # One CLI call per source, catalog first; the run fails if any call fails.
   local log
@@ -244,7 +286,7 @@ pm_skills_project() {
     # Sync removals: a name we projected last time that is gone from the
     # source loses its copy in every projection dir. Anything git tracks is a
     # native skill and stays. Nothing else is touched.
-    local removed=0 name dir src_dir
+    local removed=0 name dir
     if [ -n "$old_names" ]; then
       while IFS= read -r name; do
         [ -n "$name" ] || continue
@@ -261,44 +303,6 @@ $old_names
 EOF
     fi
 
-    # Claude Code: copy every catalog-only skill into .claude/skills. A name
-    # the repo already has there is never touched; copies from an earlier run
-    # are refreshed, and dropped once the catalog no longer has them.
-    local new_owned=""
-    if [ -n "$owned" ]; then
-      while IFS= read -r name; do
-        [ -n "$name" ] || continue
-        if [ -d "$root/$PM_SKILLS_LOCAL_REL/$name" ] && ! pm_skills_tracked "$root" "$PM_SKILLS_LOCAL_REL/$name"; then
-          rm -r -- "${root:?}/$PM_SKILLS_LOCAL_REL/$name" 2>/dev/null || true
-        fi
-      done <<EOF
-$owned
-EOF
-    fi
-    if [ -d "$root/$PM_SKILLS_CATALOG_REL" ]; then
-      while IFS= read -r src_dir; do
-        [ -n "$src_dir" ] || continue
-        src_dir="${src_dir%/SKILL.md}"
-        name="${src_dir##*/}"
-        if [ -e "$root/$PM_SKILLS_LOCAL_REL/$name" ]; then
-          continue
-        fi
-        mkdir -p "$root/$PM_SKILLS_LOCAL_REL" 2>/dev/null \
-          && cp -R -- "$src_dir" "$root/$PM_SKILLS_LOCAL_REL/$name" 2>/dev/null || continue
-        pm_skills_exclude "$root" "$name"
-        new_owned="${new_owned}${name}
-"
-      done <<EOF
-$(find "$root/$PM_SKILLS_CATALOG_REL" -mindepth 2 -maxdepth 3 -name SKILL.md -print 2>/dev/null | LC_ALL=C sort)
-EOF
-    fi
-    local claude_n=0
-    if [ -n "$new_owned" ]; then
-      mkdir -p "$root/.agents" 2>/dev/null && printf '%s' "$new_owned" | LC_ALL=C sort -u >"$owned_file"
-      claude_n="$(printf '%s' "$new_owned" | grep -c .)"
-    else
-      rm -f -- "$owned_file" 2>/dev/null || true
-    fi
     mkdir -p "$root/.agents" 2>/dev/null && printf '%s\n%s\n' "$fp" "$names" >"$stamp"
     local n
     n="$(printf '%s\n' "$names" | grep -c . | tr -d ' ')"
