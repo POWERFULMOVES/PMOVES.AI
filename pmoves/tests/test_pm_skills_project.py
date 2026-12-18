@@ -363,6 +363,21 @@ def test_a_shared_ignore_line_stays_while_another_worktree_owns_the_copy(tmp_pat
     assert line not in exclude.read_text(encoding="utf-8").splitlines(), "the last owner takes the line out"
 
 
+def test_a_withdrawn_claude_copy_goes_even_without_an_installer(tmp_path: Path) -> None:
+    """CodeRabbit on #3594: Claude Code reads .claude/skills directly, so a
+    withdrawn catalog skill must leave it even when no CLI can be found."""
+    root = _repo(tmp_path)
+    _catalog(root, "pr-monitor", "pr-review")
+    assert _run(tmp_path, root, _stub(tmp_path))["OK"] == "1"
+    copy = root / ".claude" / "skills" / "pr-monitor"
+    assert copy.is_dir()
+    shutil.rmtree(root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
+    out = _run(tmp_path, root, None)
+    assert "NO-CLI" in out["LINE"] and out["OK"] == "0", out["LINE"]
+    assert not copy.exists(), "withdrawn instructions stayed in Claude Code"
+    assert (root / ".claude" / "skills" / "pr-review").is_dir()
+
+
 def test_tracked_native_skills_survive_a_catalog_rollback(tmp_path: Path) -> None:
     """CodeRabbit on #3594: rolling the pin back to a catalog without
     kilocode-agent-trails must not delete Kilo's own tracked copy."""

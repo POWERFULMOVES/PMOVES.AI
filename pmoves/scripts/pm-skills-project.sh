@@ -291,6 +291,14 @@ pm_skills_claude_sync() {
     while IFS= read -r name; do
       [ -n "$name" ] || continue
       dest="${root:?}/$PM_SKILLS_LOCAL_REL/$name"
+      # leftover of a copy that failed before its rename
+      rm -rf -- "$dest.pmoves-tmp" 2>/dev/null
+      if [ -e "$dest.pmoves-tmp" ]; then
+        keep="${keep}${name}"$'\n'
+        PM_SKILLS_CLAUDE_FAIL=1
+        PM_SKILLS_CLAUDE_STALE=1
+        continue
+      fi
       [ -e "$dest" ] || continue
       # now tracked: the repo made it its own skill, so it is not ours any more
       pm_skills_tracked "$root" "$PM_SKILLS_LOCAL_REL/$name" && continue
@@ -317,14 +325,17 @@ EOF
           continue
         }
       fi
-      if mkdir -p "$root/$PM_SKILLS_LOCAL_REL" 2>/dev/null && cp -R -- "$src_dir" "$dest" 2>/dev/null; then
+      # Copy beside the destination, then rename: Claude Code never sees a
+      # half-written skill (CodeRabbit on #3594).
+      if mkdir -p "$root/$PM_SKILLS_LOCAL_REL" 2>/dev/null && cp -R -- "$src_dir" "$dest.pmoves-tmp" 2>/dev/null \
+        && mv -- "$dest.pmoves-tmp" "$dest" 2>/dev/null; then
         pm_skills_exclude "$root" "$name" || PM_SKILLS_CLAUDE_FAIL=1
         made="${made}${name}"$'\n'
       else
-        rm -rf -- "$dest" 2>/dev/null
+        rm -rf -- "$dest.pmoves-tmp" "$dest" 2>/dev/null
         # a partial copy that would not go stays ours, and keeps the CLI from
         # passing it to the other harnesses (CodeRabbit on #3594)
-        if [ -e "$dest" ]; then
+        if [ -e "$dest" ] || [ -e "$dest.pmoves-tmp" ]; then
           keep="${keep}${name}"$'\n'
           PM_SKILLS_CLAUDE_STALE=1
         fi
@@ -476,19 +487,6 @@ pm_skills_project_run() {
     return 0
   fi
 
-  local -a cmd
-  if [ -n "${PM_SKILLS_CLI:-}" ]; then
-    cmd=("$PM_SKILLS_CLI")
-  elif [ -f "$root/skills/PMOVES-skills/bin/cli.mjs" ] && [ -f "$root/skills/PMOVES-skills/dist/cli.mjs" ] \
-    && command -v node >/dev/null 2>&1; then
-    cmd=(node "$root/skills/PMOVES-skills/bin/cli.mjs")
-  elif command -v npx >/dev/null 2>&1; then
-    cmd=(npx -y "${PM_SKILLS_NPX:-skills@1.6.0}")
-  else
-    PM_SKILLS_LINE="WARN: skills=NO-CLI -- neither a built skills/PMOVES-skills (pnpm -C skills/PMOVES-skills install && pnpm -C skills/PMOVES-skills build) nor npx on PATH; the other harnesses keep their last projection"
-    return 0
-  fi
-
   local -a agents=()
   local agent
   for agent in $PM_SKILLS_AGENTS; do
@@ -510,6 +508,20 @@ pm_skills_project_run() {
   # already "incomplete", so the next launch retries (CodeRabbit on #3594).
   if [ "$PM_SKILLS_CLAUDE_STALE" = 1 ]; then
     PM_SKILLS_LINE="WARN: skills=NOT-PROJECTED -- an old or partial claude-code copy could not be removed; the other harnesses keep their last projection, retried next launch${pending_warn}"
+    return 0
+  fi
+
+  local -a cmd
+  if [ -n "${PM_SKILLS_CLI:-}" ]; then
+    cmd=("$PM_SKILLS_CLI")
+  elif [ -f "$root/skills/PMOVES-skills/bin/cli.mjs" ] && [ -f "$root/skills/PMOVES-skills/dist/cli.mjs" ] \
+    && command -v node >/dev/null 2>&1; then
+    cmd=(node "$root/skills/PMOVES-skills/bin/cli.mjs")
+  elif command -v npx >/dev/null 2>&1; then
+    cmd=(npx -y "${PM_SKILLS_NPX:-skills@1.6.0}")
+  else
+    # Claude Code was synced above; it does not need the CLI (CodeRabbit on #3594).
+    PM_SKILLS_LINE="WARN: skills=NO-CLI -- neither a built skills/PMOVES-skills (pnpm -C skills/PMOVES-skills install && pnpm -C skills/PMOVES-skills build) nor npx on PATH; the other harnesses keep their last projection${pending_warn}"
     return 0
   fi
 
