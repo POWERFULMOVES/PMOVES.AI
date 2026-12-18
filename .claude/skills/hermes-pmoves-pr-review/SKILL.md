@@ -150,13 +150,18 @@ audits every Actions check. Full reference:
 N=<N>
 HEAD=$(gh pr view "$N" --repo POWERFULMOVES/PMOVES.AI --json headRefOid --jq .headRefOid)
 
-# Audit first — fail-closed; safe any time
-make -C pmoves pr-closeout-audit PR="$N" EXPECTED_HEAD="$HEAD"
+# Audit first — fail-closed; safe any time. For an owner-authored PR with no
+# approving review yet, pass the restricted review bypass (dispatch actor and
+# PR author must both be POWERFULMOVES), exactly as pr-closeout-merge does:
+ADMIN_REVIEW_BYPASS=1 PR_ADMIN_AUTHOR=POWERFULMOVES \
+  make -C pmoves pr-closeout-audit PR="$N" EXPECTED_HEAD="$HEAD"
 
 # If BEHIND (strict mode): update the branch, re-read the head, re-audit
+# (use the same ADMIN_REVIEW_BYPASS/PR_ADMIN_AUTHOR flags when applicable)
 gh pr update-branch "$N" --repo POWERFULMOVES/PMOVES.AI
 HEAD=$(gh pr view "$N" --repo POWERFULMOVES/PMOVES.AI --json headRefOid --jq .headRefOid)
-make -C pmoves pr-closeout-audit PR="$N" EXPECTED_HEAD="$HEAD"
+ADMIN_REVIEW_BYPASS=1 PR_ADMIN_AUTHOR=POWERFULMOVES \
+  make -C pmoves pr-closeout-audit PR="$N" EXPECTED_HEAD="$HEAD"
 
 # Merge through the guarded closeout target
 make -C pmoves pr-closeout-merge PR="$N" EXPECTED_HEAD="$HEAD" \
@@ -207,7 +212,7 @@ This catches patterns like "we already tried this approach and reverted it" that
 
 ## PMOVES-Specific Review Rules
 
-1. **Secrets**: Check for `YOUR_*_TOKEN_HERE` placeholders that should be real tokens
+1. **Secrets**: Flag real credentials committed by accident. Never require filling tracked `YOUR_*_TOKEN_HERE` placeholders — they are intentional examples, and live values come from the secrets funnel / env tier files, not from commits
 2. **Submodule pointers**: Verify `.gitmodules` branch matches actual submodule branch
 3. **CHIT signing**: New scripts should resolve CHIT passphrase from secrets funnel
 4. **Docker context**: Scripts using Docker should handle `DOCKER_HOST` on Windows
