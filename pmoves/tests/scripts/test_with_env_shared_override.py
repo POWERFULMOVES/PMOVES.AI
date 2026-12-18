@@ -14,11 +14,11 @@ changes nothing.
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+from pmoves.tools.bash_resolver import find_bash  # never System32's WSL stub
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 LOADER = REPO_ROOT / "pmoves" / "scripts" / "with-env.sh"
@@ -27,7 +27,7 @@ VALUE = "from-the-override"
 
 
 def _bash() -> str:
-    found = shutil.which("bash")
+    found = find_bash()
     if not found:
         pytest.skip("bash is required to exercise with-env.sh")
     return found
