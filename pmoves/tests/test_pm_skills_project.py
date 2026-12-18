@@ -461,6 +461,72 @@ def test_a_stale_copy_that_will_not_go_is_loud_and_retried(tmp_path: Path) -> No
     not hasattr(os, "geteuid") or os.geteuid() == 0,
     reason="needs directory permissions that root ignores",
 )
+def test_a_stamp_that_cannot_be_invalidated_leaves_the_copies_alone(tmp_path: Path) -> None:
+    """CodeRabbit on #3594: if the stamp cannot go "incomplete", nothing is
+    copied, so a later fresh check cannot hide a half-done refresh."""
+    root = _repo(tmp_path)
+    _catalog(root, "pr-monitor")
+    stub = _stub(tmp_path)
+    assert _run(tmp_path, root, stub)["OK"] == "1"
+    claude = root / ".claude" / "skills" / "pr-monitor" / "SKILL.md"
+    (root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md").write_text(
+        "v2", encoding="utf-8"
+    )
+    agents = root / ".agents"
+    agents.chmod(0o555)
+    try:
+        out = _run(tmp_path, root, stub)
+    finally:
+        agents.chmod(0o755)
+    assert out["OK"] != "1" and "NOT-PROJECTED" in out["LINE"], out["LINE"]
+    assert claude.read_text(encoding="utf-8") == "x", "copies changed without an invalidated stamp"
+    out = _run(tmp_path, root, stub)
+    assert out["OK"] == "1", out["LINE"]
+    assert claude.read_text(encoding="utf-8") == "v2"
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="needs directory permissions that root ignores",
+)
+def test_a_queued_ignore_removal_is_dropped_when_the_skill_returns(tmp_path: Path) -> None:
+    """CodeRabbit on #3594: a pending ignore-line removal must not strip the
+    line from a copy the projector owns again."""
+    bash = find_bash()
+    git = shutil.which("git", path=str(Path(bash).parent)) if bash else None
+    if not git:
+        pytest.skip("git must share a directory with bash for the hermetic PATH")
+    root = _repo(tmp_path)
+    subprocess.run([git, "init", "-q", str(root)], check=True, env=_git_env())
+    _catalog(root, "pr-monitor")
+    stub = _stub(tmp_path)
+    assert _run(tmp_path, root, stub)["OK"] == "1"
+    exclude = root / ".git" / "info" / "exclude"
+    line = "/.claude/skills/pr-monitor/"
+    assert line in exclude.read_text(encoding="utf-8").splitlines()
+    cat = root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor"
+    saved = tmp_path / "saved-pr-monitor"
+    shutil.move(str(cat), str(saved))
+    info = exclude.parent
+    info.chmod(0o555)
+    try:
+        _run(tmp_path, root, stub)
+        pending = root / ".agents" / ".pmoves-skills-claude-unexclude"
+        assert "pr-monitor" in pending.read_text(encoding="utf-8").splitlines()
+        shutil.move(str(saved), str(cat))
+        _run(tmp_path, root, stub)
+    finally:
+        info.chmod(0o755)
+    assert (root / ".claude" / "skills" / "pr-monitor").is_dir()
+    _run(tmp_path, root, stub)
+    assert line in exclude.read_text(encoding="utf-8").splitlines(), "ignore line stripped from an owned copy"
+    assert not (root / ".agents" / ".pmoves-skills-claude-unexclude").exists()
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="needs directory permissions that root ignores",
+)
 def test_failed_claude_copy_is_loud_and_retried(tmp_path: Path) -> None:
     """CodeRabbit on #3594: a Claude copy that fails must not be stamped as done."""
     root = _repo(tmp_path)

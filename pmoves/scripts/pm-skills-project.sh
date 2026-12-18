@@ -168,6 +168,9 @@ pm_skills_unexclude_pending() {
   [ -f "$file" ] || return 0
   while IFS= read -r name; do
     [ -n "$name" ] || continue
+    # owned again (the skill came back): its copy still needs the ignore line
+    # (CodeRabbit on #3594)
+    grep -qxF -- "$name" "$root/$PM_SKILLS_OWNED_REL" 2>/dev/null && continue
     pm_skills_unexclude "$root" "$name" || left="${left}${name}"$'\n'
   done <"$file"
   if [ -n "$left" ]; then
@@ -237,10 +240,17 @@ ${f##*/}
 pm_skills_stamp_incomplete() {
   local stamp="$1"
   [ -f "$stamp" ] || return 0
-  { { printf 'incomplete\n'; tail -n +2 "$stamp"; } >"$stamp.pmoves-tmp"; } 2>/dev/null \
-    && mv -f -- "$stamp.pmoves-tmp" "$stamp" 2>/dev/null
+  if { { printf 'incomplete\n'; tail -n +2 "$stamp"; } >"$stamp.pmoves-tmp"; } 2>/dev/null \
+    && mv -f -- "$stamp.pmoves-tmp" "$stamp" 2>/dev/null; then
+    return 0
+  fi
   rm -f -- "$stamp.pmoves-tmp" 2>/dev/null || true
+  return 1
 }
+
+# The line for a launch that leaves every copy as it is, because the stamp
+# could not be marked incomplete first (CodeRabbit on #3594).
+PM_SKILLS_STAMP_STUCK_LINE="WARN: skills=NOT-PROJECTED -- could not mark the projection stamp incomplete; skill copies left as they were"
 
 pm_skills_claude_sync() {
   local root="$1" owned="$2" ledger="${3:-$2}" owned_file="$1/$PM_SKILLS_OWNED_REL"
@@ -281,6 +291,8 @@ EOF
         made="${made}${name}"$'\n'
       else
         rm -rf -- "$dest" 2>/dev/null
+        # a partial copy that would not go stays ours (CodeRabbit on #3594)
+        [ -e "$dest" ] && keep="${keep}${name}"$'\n'
         PM_SKILLS_CLAUDE_FAIL=1
       fi
     done <<EOF
@@ -288,23 +300,28 @@ $(find "$root/$PM_SKILLS_CATALOG_REL" -mindepth 2 -maxdepth 3 -name SKILL.md -pr
 EOF
   fi
   all="$(printf '%s%s' "$made" "$keep" | grep . | LC_ALL=C sort -u)"
-  if [ -n "$all" ]; then
-    { mkdir -p "$root/.agents" && printf '%s\n' "$all" >"$owned_file"; } 2>/dev/null || PM_SKILLS_CLAUDE_FAIL=1
-  else
-    rm -f -- "$owned_file" 2>/dev/null || true
-  fi
+  # Ignore lines come out before the ledger drops their names. A name whose
+  # line can be neither removed nor queued stays in the ledger, so the next
+  # launch tries again (CodeRabbit on #3594).
   if [ -n "$ledger" ]; then
     while IFS= read -r name; do
       [ -n "$name" ] || continue
       printf '%s\n' "$all" | grep -qxF -- "$name" && continue
       if ! pm_skills_unexclude "$root" "$name"; then
-        # kept apart from the ledger: a ledger name's directory gets deleted
-        { mkdir -p "$root/.agents" && printf '%s\n' "$name" >>"$root/$PM_SKILLS_UNEXCLUDE_REL"; } 2>/dev/null
         PM_SKILLS_CLAUDE_FAIL=1
+        # kept apart from the ledger: a ledger name's directory gets deleted
+        { mkdir -p "$root/.agents" && printf '%s\n' "$name" >>"$root/$PM_SKILLS_UNEXCLUDE_REL"; } 2>/dev/null \
+          || keep="${keep}${name}"$'\n'
       fi
     done <<EOF
 $ledger
 EOF
+    all="$(printf '%s%s' "$made" "$keep" | grep . | LC_ALL=C sort -u)"
+  fi
+  if [ -n "$all" ]; then
+    { mkdir -p "$root/.agents" && printf '%s\n' "$all" >"$owned_file"; } 2>/dev/null || PM_SKILLS_CLAUDE_FAIL=1
+  else
+    rm -f -- "$owned_file" 2>/dev/null || true
   fi
   PM_SKILLS_CLAUDE_N="$(printf '%s' "$made" | grep -c .)"
   return 0
@@ -348,14 +365,17 @@ pm_skills_project() {
     PM_SKILLS_LINE="skills=SKIP (no $PM_SKILLS_CATALOG_REL and no $PM_SKILLS_LOCAL_REL under $root)"
     # Claude copies of skills the catalog has since dropped still go
     # (CodeRabbit on #3594).
+    # The stamp goes "incomplete" first: copies are about to change, so it no
+    # longer describes the tree. Its names stay for the harness sweep.
     if [ -n "$ledger" ]; then
-      pm_skills_claude_sync "$root" "$owned" "$ledger"
-      if [ "$PM_SKILLS_CLAUDE_FAIL" = 1 ]; then
-        PM_SKILLS_LINE="${PM_SKILLS_LINE}; WARN: stale claude-code copies not removed, retried next launch"
+      if pm_skills_stamp_incomplete "$stamp"; then
+        pm_skills_claude_sync "$root" "$owned" "$ledger"
+        if [ "$PM_SKILLS_CLAUDE_FAIL" = 1 ]; then
+          PM_SKILLS_LINE="${PM_SKILLS_LINE}; WARN: stale claude-code copies not removed, retried next launch"
+        fi
+      else
+        PM_SKILLS_LINE="${PM_SKILLS_LINE}; $PM_SKILLS_STAMP_STUCK_LINE"
       fi
-      # Copies changed, so the stamp no longer describes the tree: keep its
-      # names for the harness sweep, drop its fingerprint (CodeRabbit on #3594).
-      pm_skills_stamp_incomplete "$stamp"
     fi
     PM_SKILLS_LINE="${PM_SKILLS_LINE}${pending_warn}"
     return 0
@@ -416,7 +436,10 @@ pm_skills_project() {
   # harness dir (Codex on #3594). The stamp goes "incomplete" first, so a CLI
   # failure after the copies changed cannot leave the old fingerprint fresh
   # (Codex on #3594).
-  pm_skills_stamp_incomplete "$stamp"
+  if ! pm_skills_stamp_incomplete "$stamp"; then
+    PM_SKILLS_LINE="${PM_SKILLS_STAMP_STUCK_LINE}${pending_warn}"
+    return 0
+  fi
   pm_skills_claude_sync "$root" "$owned" "$ledger"
 
 
