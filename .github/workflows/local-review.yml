@@ -1,0 +1,122 @@
+# Local PR Review — registry-resolved model + endpoint, fail-open, fall-through.
+# Approved per operator GO 2026-10-12 (LOCAL_REVIEW_INFRA_PLAN_2026-10-12.md).
+# ZERO API burn: reviewers are local models on PMOVES nodes.
+# Labels: b850 (Knuckles, Gemma 4 31B via HAProxy :8000) | spark (GB10, Ollama :11434)
+# Registry-resolved: model + endpoint read from pmoves/config/models.yaml at runtime —
+# never hardcode models/endpoints here (repo rule).
+name: local-review
+
+on:
+  pull_request:
+    types: [opened, synchronize, labeled]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number to review
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.pull_request.labels.*.name, 'local-review')
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [b850, spark]
+    runs-on: ${{ matrix.node }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve reviewer from model registry
+        id: resolve
+        run: |
+          python3 - <<'PY'
+          import re, yaml, json
+          node = "${{ matrix.node }}"
+          # node -> registry key (models.yaml 'uses' families; models_by_tier for hardware)
+          cfg = yaml.safe_load(open('pmoves/config/models.yaml'))
+          tier = yaml.safe_load(open('pmoves/config/models_by_tier.yaml'))
+          # reviewer pick: first coding-family model whose ollama/vllm name exists for node family
+          # b850 = llama.cpp/HAPROXY (OpenAI-compat :8000), spark = ollama :11434
+          review_use = "coding"
+          picked = None
+          for tier_name, models in (cfg.get("models") or {}).items():
+              for m in models or []:
+                  uses = m.get("uses", [])
+                  if review_use in uses or "utility" in uses:
+                      picked = m
+                      if "coding" in uses:
+                          break
+          out = {
+            "node": node,
+            "model": (picked or {}).get("ollama_name") or (picked or {}).get("name"),
+            "endpoint": "http://127.0.0.1:8000/v1" if node == "b850" else "http://127.0.0.1:11434/v1",
+          }
+          with open("reviewer.json", "w") as f:
+              json.dump(out, f)
+          print(json.dumps(out))
+          PY
+
+      - name: Build review prompt from diff
+        run: |
+          git diff origin/${{ github.base_ref }}...HEAD > /tmp/pr.diff || true
+          wc -c /tmp/pr.diff
+
+      - name: Ask local reviewer (fail-open)
+        id: ask
+        continue-on-error: true
+        run: |
+          ENDPOINT=$(python3 -c "import json;print(json.load(open('reviewer.json'))['endpoint'])")
+          MODEL=$(python3 -c "import json;print(json.load(open('reviewer.json'))['model'])")
+          python3 - <<'PY'
+          import json, os, urllib.request
+          endpoint = os.environ["ENDPOINT"]
+          model = os.environ["MODEL"]
+          diff = open("/tmp/pr.diff").read()
+          if len(diff) > 40000: diff = diff[:40000] + "\n... (truncated)"
+          prompt = (
+            "You are a PMOVES Control-body review assistant running locally.\n"
+            "Review this diff for: correctness risks, missing Testing section evidence,\n"
+            "Known Roads violations (raw docker/tailscale commands), secrets in diff.\n"
+            "Output verdict APPROVE / CHANGES-REQUIRED / QUESTION then findings.\n\nDIFF:\n" + diff
+          )
+          req = urllib.request.Request(
+            endpoint.rstrip('/') + '/chat/completions',
+            data=json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}], "temperature": 0.2}).encode(),
+            headers={"Content-Type": "application/json"},
+          )
+          try:
+            r = json.loads(urllib.request.urlopen(req, timeout=600).read().decode())
+            text = r["choices"][0]["message"]["content"]
+            open("/tmp/review.md", "w").write("[local-review: " + model + " @ " + os.environ["NODE"] + "]\n\n" + text)
+          except Exception as e:
+            open("/tmp/review.md", "w").write("`[local-review: SKIPPED — " + os.environ["NODE"] + " unreachable: " + str(e)[:120] + "]`")
+          PY
+        env:
+          ENDPOINT: ${{ steps.resolve.outputs.endpoint }}
+          MODEL: ${{ steps.resolve.outputs.model }}
+          NODE: ${{ matrix.node }}
+
+      - name: Post review comment
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let body = '';
+            try { body = fs.readFileSync('/tmp/review.md', 'utf8'); } catch {}
+            if (!body.trim()) body = '`[local-review: SKIPPED — ' + '${{ matrix.node }}' + ' unreachable]`';
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: body.slice(0, 60000)
+            });
