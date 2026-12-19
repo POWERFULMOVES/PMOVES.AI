@@ -406,9 +406,13 @@ def main(argv: list[str]) -> int:
                     errors.append(f"{suit_path.name} [{harness_key}/{role_key}]: {exc}")
 
 
-    # Harness keys the launchers actually request (verified by grepping the
-    # --harness invocations in pmoves/scripts/claude-pmoves.sh, crush-pmoves,
-    # and the generated minimax-pmoves launcher).
+    # Harness keys the launchers actually request, read from their
+    # `pm_node_identity <root> <harness> ...` calls: pmoves/scripts/
+    # claude-pmoves.sh (claude-code), crush-pmoves (crush), kimi-pmoves.sh
+    # (kimi), and the generated deploy/provision/minimax-pmoves.{sh,ps1}
+    # (minimax-code, since #3602, rendered by pmoves_launcher_generator.py).
+    # Before #3602 no launcher passed minimax-code; keep this set in step with
+    # the launchers, never ahead of them.
     _LAUNCHER_HARNESSES = frozenset({"claude-code", "crush", "kimi", "minimax-code"})
 
     # 5. Vocabulary default_identity -> registry/teams coupling --------------
