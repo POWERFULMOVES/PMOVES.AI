@@ -37,6 +37,9 @@ SHELL_LAUNCHERS = [
     REPO_ROOT / "pmoves" / "scripts" / "hermes-pmoves",
     REPO_ROOT / "deploy" / "provision" / "claude-pmoves.sh",
     REPO_ROOT / "deploy" / "provision" / "crush-pmoves.sh",
+    # Generator-managed; binds through IDENTITY_HARNESS_BY_FAMILY and reports
+    # the carry through CARRY_REPORT_FAMILIES (#3588 review).
+    REPO_ROOT / "deploy" / "provision" / "opencode-pmoves.sh",
 ]
 
 
