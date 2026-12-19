@@ -51,7 +51,10 @@ WRAPPERS = [
     ("codex-pmoves.sh", "codex-pmoves", "codex-pmoves.bat"),
     ("kilo-pmoves.sh", "kilo-pmoves", "kilo-pmoves.bat"),
     ("kimi-pmoves.sh", "kimi-pmoves", "kimi-pmoves.bat"),
-    ("opencode-pmoves.sh", "opencode-pmoves", "opencode-pmoves.bat"),
+    # opencode-pmoves is deliberately absent: it is generator-managed and
+    # installed by deploy/provision/install-opencode-pmoves-command.{sh,ps1},
+    # the single owner of ~/.local/bin/opencode-pmoves (#3588 review). See the
+    # opencode-pmoves entry in pmoves/configs/cli_tools.yaml.
 ]
 
 REPO_ROOT_PLACEHOLDER = "__PMOVES_REPO_ROOT__"

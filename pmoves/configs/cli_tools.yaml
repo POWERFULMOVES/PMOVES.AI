@@ -53,11 +53,28 @@ pmoves_wrappers:
     purpose: "One-shot Hermes bootstrap+launch (profile + MCP + CHIT)"
   opencode-pmoves:
     # OpenCode is its own program, not Kilo's runtime: registry row `opencode`
-    # beside `kilocode_glm`, its own binary, its own skills dir. The wrapper
-    # binds the node identity (harness `opencode`) and passes NO config flag --
-    # OpenCode V2 reads opencode.json / .opencode/ itself.
-    script: pmoves/scripts/opencode-pmoves.sh
-    windows_shim: pmoves/scripts/windows/opencode-pmoves.bat
+    # beside `kilocode_glm`, its own binary, its own skills dir.
+    #
+    # GENERATOR-MANAGED, same shape as minimax-pmoves below (#3602): the
+    # launcher in deploy/provision/ loads env.shared, then binds the node
+    # identity (harness `opencode`, IDENTITY_HARNESS_BY_FAMILY in
+    # pmoves_launcher_generator.py) and the per-agent cipher token, and passes
+    # no config flag. ONE install owner: the generated
+    # deploy/provision/install-opencode-pmoves-command.{sh,ps1}. install_tools.py
+    # does NOT list this family -- a hand wrapper installed from there wrote the
+    # same ~/.local/bin/opencode-pmoves, so the last installer run won (#3588
+    # review). The hand wrapper pmoves/scripts/opencode-pmoves.sh was removed
+    # with that change.
+    #
+    # "No config-file flag" / "V2 reads opencode.json itself" -- provenance:
+    # measured 2026-12-17 with `opencode debug config` on v2.5.1 (neither
+    # OPENCODE_CONFIG nor OPENCODE_CONFIG_CONTENT changed the resolved config).
+    # Upstream docs https://opencode.ai/docs/config (read 2026-12-19) list only
+    # config FILES under "Locations" and name neither variable nor a config
+    # flag -- consistent, but an omission, not a statement. Upstream source not
+    # checked.
+    script: deploy/provision/opencode-pmoves.sh
+    windows_shim: deploy/provision/opencode-pmoves.cmd
     drives: opencode (OpenCode V2)
     purpose: "OpenCode V2 launched as its PMOVES node identity (no config-file flag; V2 reads opencode.json / .opencode/ itself)"
   minimax-pmoves:

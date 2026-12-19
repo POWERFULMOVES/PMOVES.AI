@@ -4,9 +4,10 @@
 # For each non-claude launcher (codex, crush, hermes, kilo, kimi, opencode),
 # prove the per-agent cipher token bound by pm-cipher-token-bind.sh is the
 # token the harness is finally exec'd with -- i.e. nothing sourced AFTER the
-# bind (pm-cipher-identity.sh, crush-env.sh's second pass, tailscale-node-ips.sh,
-# and for opencode the generator-managed env layer the hand wrapper execs)
-# puts the node bootstrap bearer back.
+# bind (pm-cipher-identity.sh, crush-env.sh's second pass, tailscale-node-ips.sh)
+# puts the node bootstrap bearer back. opencode's launcher is generator-managed
+# (deploy/provision/opencode-pmoves.sh): it loads env.shared and THEN binds, so
+# its case also proves env.shared's bootstrap bearer does not survive.
 #
 # Method: a throwaway fixture repo holding the REAL launchers and the REAL
 # post-bind fragments, with env.shared / env.tier-agent carrying a bootstrap
@@ -38,7 +39,7 @@ trap 'find "$F" -mindepth 1 -delete 2>/dev/null; rmdir "$F" 2>/dev/null' EXIT
 
 mkdir -p "$F/pmoves/scripts" "$F/pmoves/configs/claws" "$F/.kimi" "$F/bin" "$F/home"
 for s in codex-pmoves.sh crush-pmoves hermes-pmoves kilo-pmoves.sh kimi-pmoves.sh \
-         opencode-pmoves.sh mavis_sdk_env.sh pm-ca-bundle.sh \
+         mavis_sdk_env.sh pm-ca-bundle.sh \
          pm-cipher-token-bind.sh pm-cipher-identity.sh crush-env.sh \
          tailscale-node-ips.sh pm-python.sh; do
   if [ -f "$REPO/pmoves/scripts/$s" ]; then
@@ -48,10 +49,9 @@ for s in codex-pmoves.sh crush-pmoves hermes-pmoves kilo-pmoves.sh kimi-pmoves.s
   fi
 done
 chmod +x "$F/pmoves/scripts/"*
-# opencode-pmoves.sh binds, then EXECS the generator-managed env layer in the
-# same checkout -- that layer is where env.shared is loaded, after the bind, so
-# the fixture carries the REAL one. Without it the wrapper falls back to a bare
-# `exec opencode` and the opencode cases below would pass without measuring.
+# opencode has no hand wrapper: the generator-managed launcher loads env.shared
+# and then binds (IDENTITY_HARNESS_BY_FAMILY in pmoves_launcher_generator.py),
+# so the fixture carries the REAL generated launcher and runs it directly.
 mkdir -p "$F/deploy/provision"
 cp "$REPO/deploy/provision/opencode-pmoves.sh" "$F/deploy/provision/opencode-pmoves.sh"
 
@@ -98,6 +98,8 @@ chmod +x "$F/bin/"*
 git -C "$F" init -q 2>/dev/null
 
 # run_launcher <label> <script> <inherited CIPHER_API_TOKEN or ''> [args...]
+# <script> is a basename under pmoves/scripts/, or a fixture-relative path
+# containing a `/` (the generated launchers under deploy/provision/).
 # Each launch is BOUNDED: a launcher that never reaches exec must fail its own
 # case, not hang the suite and every case after it. That hang is why this test
 # sat in launcher-tests.yml's named exclusions from 2026-11-21 to 2026-12-17.
@@ -111,7 +113,11 @@ run_launcher() {
     export PATH="$F/bin:$PATH" HOME="$F/home" PROBE_OUT="$probe" TEST_CIPHER_AGENT="$AGENT"
     unset CIPHER_API_TOKEN PMOVES_ENV_SHARED
     [ -n "$inherited" ] && export CIPHER_API_TOKEN="$inherited"
-    timeout "${PER_LAUNCH_TIMEOUT}s" bash "$F/pmoves/scripts/$script" "$@"
+    case "$script" in
+      */*) target="$F/$script" ;;
+      *)   target="$F/pmoves/scripts/$script" ;;
+    esac
+    timeout "${PER_LAUNCH_TIMEOUT}s" bash "$target" "$@"
   ) >"$F/out.$label" 2>&1
   local rc=$?
   if [ ! -f "$probe" ]; then
@@ -134,7 +140,7 @@ check() { # <label> <got>
 
 echo "== launcher cipher token survives to exec =="
 for pair in "codex:codex-pmoves.sh" "crush:crush-pmoves" "hermes:hermes-pmoves" \
-            "kilo:kilo-pmoves.sh" "kimi:kimi-pmoves.sh" "opencode:opencode-pmoves.sh"; do
+            "kilo:kilo-pmoves.sh" "kimi:kimi-pmoves.sh" "opencode:deploy/provision/opencode-pmoves.sh"; do
   name="${pair%%:*}"; script="${pair#*:}"
   # A: the session env already carries the bootstrap bearer (the real case
   #    when launched from a shell that loaded env.shared).
