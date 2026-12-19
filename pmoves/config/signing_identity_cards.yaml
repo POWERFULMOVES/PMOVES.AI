@@ -678,6 +678,18 @@ cards:
     unissued card. The operator must either issue the first node's key into
     this card (SSH fingerprint + allowed_signers line) or approve a schema /
     audit change for multiple keys; this lane did not invent a shape.
+    Provenance (kept in `notes` because signing-card.v1 allows no top-level
+    `metadata` key; cards 038, 050, 051 and 056 carry one and fail
+    card.schema):
+    created 2026-12-18 in #3596; interim (no key issued, both key fields
+    null); launcher binding for harness minimax-code landed in #3602;
+    harness row `minimax_code` in agent_registry.yaml landed in #3601.
+    Operator approval: the operator confirmed on 2026-12-19 that the Mavis
+    passport was approved in the 5090 on-node session where it was declared
+    (#3596). That session's own approval line was not carried into #3596 or
+    the register; an on-node session that holds it should quote it here, the
+    way card 056 quotes its approver. Cipher token: once the operator activates a key,
+    mint with `make -C pmoves cipher-mint-token AGENT=mavis` (Makefile).
   ml:
     primary_method: ssh
     ssh_fingerprint:
@@ -687,6 +699,5 @@ cards:
     display_name: "Mavis"
     glyph: "⬡"          # ⬡ White Hexagon — shared with minimax signature
     color: "#7C3AED"
-    accent: "#A78BFA"
     voice: dimensional
     role: agent

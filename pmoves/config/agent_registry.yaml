@@ -4042,7 +4042,8 @@ agents:
     # Orchestrator identity of the MiniMax Edition KiloCode claw
     # (agent-profiles/minimax_edition.yaml, signature `mavis` / glyph ⬡;
     # `minimax` stays the model/provider signature).
-    # Sessions to date ran on 4090; SPARK affinity added 2026-08-22 so the
+    # Early sessions ran on 4090. Passport home node is 5090 since 2026-12-18
+    # (#3596; launcher binding #3602). SPARK affinity added 2026-08-22 so the
     # GB10 node can serve as a dispatch target once a pmoves.agent.task.v1
     # subscriber is stood up there (the wire is the gate, not this entry).
     evolution_stage: stage_1

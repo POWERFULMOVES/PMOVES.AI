@@ -391,14 +391,21 @@ def test_every_declared_cipher_agent_id_names_an_active_card():
     assert not orphans, f"declared cipher agent ids with no active signing card: {orphans}"
 
 
+# Passport identities: the only registry keys allowed to double as their own
+# cipher agent id. Each entry needs a declared reason; widening this set is a
+# naming decision, not a test fix. `mavis`: passport identity declared
+# 2026-12-18 (#3596), home node 5090, harness key minimax-code.
+PASSPORT_IDENTITIES = frozenset({"mavis"})
+
+
 def test_a_cipher_agent_id_is_never_the_registry_identity():
     """Cipher must not be fed the registry spelling by accident.
 
     The passport identity is the one deliberate case where the card and the
-    registry key share a name (`mavis`): equality is allowed only when the
-    registry entry's own `signature` is that same name. A copied registry key
-    (`claude_5090` -> cipher `claude_5090`) still fails because the signature
-    is `5090-claude`.
+    registry key share a name (`mavis`). Equality is allowed only for a key
+    listed in PASSPORT_IDENTITIES whose registry `signature` is that same
+    name. A copied registry key (`claude_5090` -> cipher `claude_5090`) still
+    fails, and so does any other key whose signature happens to match.
     """
     registry = ni.load_registry()
     for node in _vocabulary():
@@ -406,6 +413,11 @@ def test_a_cipher_agent_id_is_never_the_registry_identity():
         for harness, agent_id in (node.get("cipher_agent_id") or {}).items():
             identity = defaults.get(harness)
             if agent_id == identity:
+                assert identity in PASSPORT_IDENTITIES, (
+                    f"{node['canonical']}/{harness}: cipher_agent_id equals the "
+                    f"registry identity {agent_id!r}, which is not a declared "
+                    f"passport identity ({sorted(PASSPORT_IDENTITIES)})"
+                )
                 signature = (registry.get(identity) or {}).get("signature")
                 assert signature == agent_id, (
                     f"{node['canonical']}/{harness}: cipher_agent_id equals the "
