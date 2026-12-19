@@ -102,8 +102,9 @@ nodes:
     opencode RESOLVED 2026-12-17: spark's `opencode` harness carries
     cipher_agent_id `spark-opencode` (card 00000000-0000-4000-8000-000000000058,
     registry key opencode_spark), self-declared by the OpenCode session on this
-    node. The launcher that requests this harness key is
-    pmoves/scripts/opencode-pmoves.sh (--harness opencode).
+    node. The launcher that requests this harness key is the generated
+    deploy/provision/opencode-pmoves.sh (pm_node_identity ... opencode); the
+    opencode-pmoves-spark pin execs it.
   default_identity:
     claude-code: claude_spark
     crush: crush_spark
