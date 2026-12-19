@@ -107,7 +107,12 @@ jobs:
           import yaml, json, pathlib, os
           data = yaml.safe_load(pathlib.Path("pmoves/images.yaml").read_text())
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write(f"matrix={json.dumps(data['images'])}\n")
+              # Must be a MAPPING, not a bare list. `strategy.matrix` rejects a
+              # JSON array, which failed every run (schedule and dispatch alike)
+              # before the build job was created: setup-matrix passed, then the
+              # run ended with no `Image Build` jobs. `include` keeps each entry's
+              # keys addressable as matrix.name / matrix.repo / ... unchanged.
+              f.write(f"matrix={json.dumps({'include': data['images']})}\n")
           EOF
 
   build:
