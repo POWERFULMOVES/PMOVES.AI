@@ -44,8 +44,10 @@ version: 1
 # key mavis), declared in #3596. This is the one passport identity whose card
 # and registry key share a spelling (test_node_identity.PASSPORT_IDENTITIES).
 # The launcher binding landed in #3602: deploy/provision/minimax-pmoves.{sh,ps1}
-# call pm_node_identity with harness minimax-code. Operator approval for the
-# card is not yet recorded here; add it the way the crush entry above does.
+# call pm_node_identity with harness minimax-code. Operator approval: the
+# operator confirmed on 2026-12-19 that the passport was approved in the 5090
+# on-node session that declared it; the original approval line is still to be
+# quoted from that session.
 #
 # NAMING RULE FOR EVERY AGInTZ ON PMOVES.AI (operator, 2026-10-11): the FULL
 # ident carries PMOVES -- PMOVES-<NODE>-<HARNESS> -- the "PMOVES-approved"

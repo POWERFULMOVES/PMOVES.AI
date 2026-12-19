@@ -684,8 +684,11 @@ cards:
     created 2026-12-18 in #3596; interim (no key issued, both key fields
     null); launcher binding for harness minimax-code landed in #3602;
     harness row `minimax_code` in agent_registry.yaml landed in #3601.
-    Operator approval: NOT YET RECORDED -- record it here the way card 056
-    quotes its approver. Cipher token: once the operator activates a key,
+    Operator approval: the operator confirmed on 2026-12-19 that the Mavis
+    passport was approved in the 5090 on-node session where it was declared
+    (#3596). That session's own approval line was not carried into #3596 or
+    the register; an on-node session that holds it should quote it here, the
+    way card 056 quotes its approver. Cipher token: once the operator activates a key,
     mint with `make -C pmoves cipher-mint-token AGENT=mavis` (Makefile).
   ml:
     primary_method: ssh
