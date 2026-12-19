@@ -49,6 +49,11 @@ Expected behavior:
 
 ### 3. Merge via Rebase
 
+> **PMOVES.AI PRs:** for `POWERFULMOVES/PMOVES.AI` this generic rebase/merge
+> route is subordinate to the guarded closeout preflight
+> (`.claude/skills/pmoves-pr-merge`, `make -C pmoves pr-closeout-merge`); use
+> that instead. The generic route below remains for other repositories.
+
 ```bash
 hermes chat -q "Merge PR #1 using rebase and close the PR"
 ```

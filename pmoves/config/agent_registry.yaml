@@ -770,6 +770,48 @@ agents:
       compose_profile: null
     description: "OpenCode as a PMOVES harness; Kilo (kilocode_glm) is its maintained fork with kilo.json and .kilocode/skills. Config sources MERGE in documented order; PMOVES sets OPENCODE_CONFIG, never a flag the binary lacks."
 
+  minimax_code:
+    name: "MiniMax Code"
+    class: standard
+    kind: harness
+    primary_type: agent
+    secondary_type: llm
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_2
+    role_class: worker
+    signature: "minimax-code"
+    # overlay: the harness's OWN surfaces, read by the launchers and by
+    # pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md. PMOVES hydrates THROUGH these
+    # (identity, env.shared, MCP roster, routing) and never around them.
+    overlay:
+      acp: {registry_id: minimax-code, command: npx, args: ["@minimax-ai/code@0.2.7", "acp"]}
+      settings: ["~/.minimax/config.yaml", "~/.minimax/mcp.json", ".minimax/hooks.json"]
+      instructions: ["AGENTS.md", "~/.minimax/AGENTS.md"]
+      skills_dir: ".minimax/skills"
+      launcher: "deploy/provision/minimax-pmoves.sh"
+    nats:
+      publishes: []
+      subscribes: []
+    chit_toggles:
+      delta_sensitive: true
+      kappa_sensitive: true
+      hz_sensitive: false
+      swarm_participant: true
+      attribution_gated: true
+    resilience:
+      context_budget: large
+      checkpoint_frequency: per_wave
+      recovery_strategy: cipher_resumable
+      cipher_categories: [agent_checkpoint, agent_completion]
+    topology:
+      node_affinity: []
+      team: implementation
+      ci_runner: ai-lab
+      compose_profile: null
+    description: "MiniMax Code (MCode) as a PMOVES harness. ACP entry minimax-code v0.2.7 (@minimax-ai/code@0.2.7 acp). Identity binds through the minimax-code harness key; on node 5090 that resolves the mavis passport."
+
   darkxside_persona:
     name: "DARKXSIDE Persona"
     class: specialized
@@ -3998,12 +4040,13 @@ agents:
     health: null
     layers: [L0, L2, L4]
     # Orchestrator identity of the MiniMax Edition KiloCode claw
-    # (agent-profiles/minimax_edition.yaml, signature `minimax` / glyph ⬡).
+    # (agent-profiles/minimax_edition.yaml, signature `mavis` / glyph ⬡;
+    # `minimax` stays the model/provider signature).
     # Sessions to date ran on 4090; SPARK affinity added 2026-08-22 so the
     # GB10 node can serve as a dispatch target once a pmoves.agent.task.v1
     # subscriber is stood up there (the wire is the gate, not this entry).
     evolution_stage: stage_1
-    signature: "minimax"
+    signature: "mavis"
     profile: "minimax_edition"
     nats:
       publishes:
