@@ -745,10 +745,20 @@ agents:
     # (identity, env.shared, MCP roster, routing) and never around them.
     overlay:
       acp: {registry_id: opencode, command: opencode, args: ["acp"]}
-      settings: ["~/.config/opencode/opencode.json", "$OPENCODE_CONFIG", "opencode.json", ".opencode/", "$OPENCODE_CONFIG_CONTENT"]
+      # Files only. OpenCode V2 (v2.5.1, measured 2026-12-17 with `opencode
+      # debug config`) did not take $OPENCODE_CONFIG / $OPENCODE_CONFIG_CONTENT
+      # as config sources; https://opencode.ai/docs/config (read 2026-12-19)
+      # lists only these files under "Locations" (plus managed / system config)
+      # and names neither variable. The 2026-10-11 docs read recorded in
+      # TAC_HARNESS_OVERLAY_MAP.md listed both; the page read 2026-12-19 does
+      # not. Upstream source not checked.
+      settings: ["~/.config/opencode/opencode.json", "opencode.json", ".opencode/"]
       instructions: ["AGENTS.md (via instructions)"]
       skills_dir: ".agents/skills"
-      launcher: "pmoves/scripts/kilo-pmoves.sh (kilo.json is the Kilo fork surface)"
+      # Generated (pmoves_launcher_generator.py): loads env.shared, then binds
+      # the node identity under harness `opencode` and the per-agent cipher
+      # token. kilo-pmoves.sh launches Kilo (kilocode_glm), not OpenCode.
+      launcher: "deploy/provision/opencode-pmoves.sh"
     nats:
       publishes: []
       subscribes: []
@@ -768,7 +778,7 @@ agents:
       team: implementation
       ci_runner: ai-lab
       compose_profile: null
-    description: "OpenCode as a PMOVES harness; Kilo (kilocode_glm) is its maintained fork with kilo.json and .kilocode/skills. Config sources MERGE in documented order; PMOVES sets OPENCODE_CONFIG, never a flag the binary lacks."
+    description: "OpenCode as a PMOVES harness; Kilo (kilocode_glm) is its maintained fork with kilo.json and .kilocode/skills. V2 reads its own config files (opencode.json / .opencode/); PMOVES passes no config flag and no OPENCODE_CONFIG, and binds identity in the generated opencode-pmoves launcher."
 
   opencode_spark:
     name: "SPARK OpenCode"
@@ -781,9 +791,10 @@ agents:
     # node. This order is kept for two mechanical reasons only: the three
     # sibling keys use it, and the launcher generator names the per-node pin by
     # stripping the `<harness>_` prefix.
-    # Harness `opencode` (pmoves/scripts/opencode-pmoves.sh passes it to
-    # pm_node_identity), so node-vocabulary.yaml spark.default_identity.opencode
-    # binds here instead of launching unbound.
+    # Harness `opencode` (the generated deploy/provision/opencode-pmoves.sh
+    # passes it to pm_node_identity; the opencode-pmoves-spark pin execs that
+    # launcher), so node-vocabulary.yaml spark.default_identity.opencode binds
+    # here instead of launching unbound.
     primary_type: ui
     secondary_type: agent
     # No listening socket. A CLI session, not a service.
