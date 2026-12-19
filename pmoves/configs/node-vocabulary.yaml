@@ -83,8 +83,13 @@ nodes:
   note: Primary workhorse. 38 registry entries spell it as a YAML integer.
   default_identity:
     claude-code: claude_5090
+    # Passport identity (2026-12-18): one persistent agent `mavis`, home 5090,
+    # under the `minimax-code` harness key. Other nodes add this pair only when
+    # MCode actually runs there; off-home it signs `MAVIS (<node>)`.
+    minimax-code: mavis
   cipher_agent_id:
     claude-code: 5090-claude
+    minimax-code: mavis
 - canonical: spark
   kind: node
   reach: pmoves-spark

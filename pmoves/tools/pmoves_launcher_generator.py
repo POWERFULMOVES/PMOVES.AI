@@ -352,6 +352,16 @@ ROSTER_CLIENT_BY_FAMILY: dict[str, tuple[str, str]] = {
     "minimax": ("minimax", "local"),
 }
 
+# Which CLI families wake as a declared node identity and under which harness
+# key `node_identity.py --harness <key>` resolves it. A mapping, not a rule,
+# for the same reason as ROSTER_CLIENT_BY_FAMILY: only the families listed
+# here get an identity block, so every other generated launcher stays
+# byte-identical. MiniMax Code (the Mavis desktop/CLI client) binds the
+# `minimax-code` harness key; on node 5090 that resolves the `mavis` passport.
+IDENTITY_HARNESS_BY_FAMILY: dict[str, str] = {
+    "minimax": "minimax-code",
+}
+
 
 def load_cli_tools(registry_root: Path) -> list[CliTool]:
     """Read pmoves/configs/cli_tools.yaml :: pmoves_wrappers."""
@@ -642,6 +652,147 @@ if ($env:PMOVES_ALLOW_MISSING_ROSTER) {{
 
 
 # ----------------------------------------------------------------------------
+# Template: node identity + cipher token bind block
+# ----------------------------------------------------------------------------
+
+def _render_bash_identity_block(tool: CliTool) -> str:
+    """Emit the node-identity block for the bash launcher.
+
+    Returns "" for a tool whose family has no identity binding.
+    """
+    harness = IDENTITY_HARNESS_BY_FAMILY.get(tool.family)
+    if not harness:
+        return ""
+    return f"""
+# --- NODE IDENTITY + CIPHER TOKEN BIND ------------------------------------
+# The session wakes as the node identity declared in
+# pmoves/configs/node-vocabulary.yaml under the `{harness}` harness key. The
+# shared fragment (pmoves/scripts/pm-node-identity.sh) resolves the identity,
+# cipher agentId and register form and exports PMOVES_NODE /
+# PMOVES_NODE_IDENTITY. FAIL-OPEN, ALWAYS LOUD: an unresolved identity prints
+# why and never costs the launch.
+#
+# ORDERING IS LOAD-BEARING.
+#   * AFTER env.shared -- env.shared carries the node bootstrap bearer, which
+#     would overwrite the per-agent token bound below.
+#   * BEFORE the MCP roster generation -- the roster expands the bound token.
+if [ -f "$ROOT/pmoves/scripts/pm-node-identity.sh" ]; then
+  # shellcheck source=../../pmoves/scripts/pm-node-identity.sh
+  . "$ROOT/pmoves/scripts/pm-node-identity.sh"
+  pm_node_identity "$ROOT" {harness} "{tool.launcher_basename}" || true
+  echo "${{PM_IDENT_LINE}}" >&2
+  # Export the resolver outputs so child tools and any ACP/hook surface read
+  # the same resolution this launcher printed.
+  export PMOVES_NODE PMOVES_NODE_IDENTITY PMOVES_RESOLVED_IDENTITY \\
+         PMOVES_IDENTITY_WHY PMOVES_CIPHER_AGENT_ID PMOVES_CIPHER_AGENT_WHY \\
+         PMOVES_IDENTITY_NAME PMOVES_REGISTER_FORM PMOVES_REGISTER_WHY \\
+         PMOVES_HOST_ROOTS PMOVES_HOST_WHY \\
+         PM_IDENT_DISPLAY PM_IDENT_REGISTER_FORM PM_IDENT_CIPHER_ID \\
+         PM_IDENT_CIPHER_WHY PM_IDENT_DISPLAY_WHY
+  if [ -f "$ROOT/pmoves/scripts/pm-cipher-token-bind.sh" ]; then
+    # shellcheck source=../../pmoves/scripts/pm-cipher-token-bind.sh
+    . "$ROOT/pmoves/scripts/pm-cipher-token-bind.sh"
+    pm_cipher_token_bind "$ROOT" "${{PM_IDENT_CIPHER_ID:-}}" || true
+    echo "[{tool.launcher_basename}] ${{PM_CARRY_BIND_LINE}}" >&2
+  fi
+else
+  echo "[{tool.launcher_basename}] WARN: pm-node-identity.sh missing at $ROOT/pmoves/scripts/ -- node identity not resolved." >&2
+fi"""
+
+
+def _render_powershell_identity_block(tool: CliTool) -> str:
+    """Emit the node-identity block for the PowerShell launcher twin.
+
+    Mirrors the bash contract without sourcing a bash fragment: discovers
+    python through pm-python.ps1, asks node_identity.py for the JSON record,
+    exports the resolver outputs and binds the cipher token through
+    pm-cipher-token-bind.ps1. Fail-open and loud on every path.
+    """
+    harness = IDENTITY_HARNESS_BY_FAMILY.get(tool.family)
+    if not harness:
+        return ""
+    return f"""
+# --- NODE IDENTITY + CIPHER TOKEN BIND (PowerShell twin) -------------------
+# The session wakes as the node identity declared in
+# pmoves/configs/node-vocabulary.yaml under the `{harness}` harness key.
+# Mirrors the bash block: fail-open, always loud, AFTER env.shared (so the
+# per-agent token is not overwritten by the bootstrap bearer) and BEFORE the
+# MCP roster render (so the roster expands the bound token).
+$identTool = Join-Path $root 'pmoves\\tools\\node_identity.py'
+if (Test-Path -LiteralPath $identTool) {{
+    $pyHelper = Join-Path $root 'pmoves\\scripts\\pm-python.ps1'
+    if (Test-Path -LiteralPath $pyHelper) {{
+        . $pyHelper
+        $identArgv = Get-PmovesPythonArgv -Root $root -Probe 'yaml'
+        if (-not $identArgv) {{
+            Write-Warning "[{tool.launcher_basename}] node identity: no python with yaml; launching without it."
+        }} else {{
+            if (-not $env:PMOVES_NODE_ID) {{
+                $slPath = Join-Path $root '.claude\\settings.local.json'
+                if (Test-Path -LiteralPath $slPath) {{
+                    try {{
+                        $sid = (Get-Content -LiteralPath $slPath -Raw | ConvertFrom-Json).env.PMOVES_NODE_ID
+                        if ($sid) {{ $env:PMOVES_NODE_ID = $sid }}
+                    }} catch {{ }}
+                }}
+            }}
+            $identPre = @(if ($identArgv.Count -gt 1) {{ $identArgv[1..($identArgv.Count - 1)] }})
+            $prevErr = $ErrorActionPreference; $ErrorActionPreference = 'SilentlyContinue'
+            $recRaw = & $identArgv[0] @identPre $identTool --harness {harness} --format json 2>$null
+            $ErrorActionPreference = $prevErr
+            $rec = $null
+            if ($LASTEXITCODE -eq 0 -and $recRaw) {{
+                try {{ $rec = (($recRaw | Out-String) | ConvertFrom-Json) }} catch {{ $rec = $null }}
+            }}
+            if ($rec) {{
+                $nodeName = "$($rec.node)"
+                $identId = "$($rec.identity)"
+                if ($rec.ok -and $identId) {{
+                    $identName = "$($rec.identity_name)"
+                    $identForm = "$($rec.register_form)"
+                    $identCipher = "$($rec.cipher_agent_id)"
+                    foreach ($pair in @(
+                        @('PMOVES_NODE', $nodeName),
+                        @('PMOVES_NODE_IDENTITY', $identId),
+                        @('PMOVES_RESOLVED_IDENTITY', $identId),
+                        @('PMOVES_IDENTITY_NAME', $identName),
+                        @('PMOVES_REGISTER_FORM', $identForm),
+                        @('PMOVES_REGISTER_WHY', "$($rec.why.register_form)"),
+                        @('PMOVES_IDENTITY_WHY', "$($rec.why.identity)"),
+                        @('PMOVES_CIPHER_AGENT_ID', $identCipher),
+                        @('PMOVES_CIPHER_AGENT_WHY', "$($rec.why.cipher_agent_id)"),
+                        @('PMOVES_HOST_ROOTS', (@($rec.host_roots) -join '|')),
+                        @('PMOVES_HOST_WHY', "$($rec.why.host_roots)")
+                    )) {{
+                        [Environment]::SetEnvironmentVariable($pair[0], $pair[1], 'Process')
+                    }}
+                    $cipherPart = if ($identCipher) {{ $identCipher }} else {{ 'none' }}
+                    $namePart = if ($identName) {{ $identName }} else {{ 'unresolved' }}
+                    Write-Host "[{tool.launcher_basename}] node=$nodeName identity=$identId cipher_agent=$cipherPart name=$namePart"
+                    $bindHelper = Join-Path $root 'pmoves\\scripts\\pm-cipher-token-bind.ps1'
+                    if (Test-Path -LiteralPath $bindHelper) {{
+                        . $bindHelper
+                        if (Get-Command Invoke-PmCipherTokenBind -ErrorAction SilentlyContinue) {{
+                            $bind = Invoke-PmCipherTokenBind -Root $root -Agent $identCipher
+                            Write-Host "[{tool.launcher_basename}] $($bind.Line)"
+                        }}
+                    }}
+                }} else {{
+                    Write-Warning "[{tool.launcher_basename}] node=$nodeName identity=unresolved: $($rec.why.identity)"
+                }}
+            }} else {{
+                Write-Warning "[{tool.launcher_basename}] node identity: resolver failed; launching without it."
+            }}
+        }}
+    }} else {{
+        Write-Warning "[{tool.launcher_basename}] node identity: pm-python.ps1 missing; launching without it."
+    }}
+}} else {{
+    Write-Warning "[{tool.launcher_basename}] node identity: resolver missing; launching without it."
+}}"""
+
+
+# ----------------------------------------------------------------------------
 # Template: bash launcher (.sh)
 # ----------------------------------------------------------------------------
 
@@ -650,6 +801,7 @@ def render_bash_launcher(tool: CliTool) -> str:
     blocklist_re = _bash_blocklist_regex(tool.blocklist)
     bridges_block = _render_bridges_bash(tool.bridges)
     roster_block = _render_bash_roster_block(tool)
+    identity_block = _render_bash_identity_block(tool)
     # AWK_INVOCATION: replace every single quote with the 4-char bash
     # idiom `'\''` (close single-quote, escaped quote, open new quote).
     # Built in Python so we never nest backslash escapes inside the f-string
@@ -803,7 +955,7 @@ else
 fi
 
 # --- NAME BRIDGES (operator-facing alias to upstream SDK name) -------------
-{bridges_block}
+{bridges_block}{identity_block}
 {roster_block}
 # --- LAUNCH ---------------------------------------------------------------
 export PMOVES_LAUNCHER_SESSION="{tool.launcher_basename}.sh"
@@ -860,6 +1012,7 @@ def render_powershell_launcher(tool: CliTool) -> str:
     bridge_block = _render_bridges_powershell(tool.bridges, tool.launcher_basename)
     blocklist_entries = _powershell_blocklist_entries(tool.blocklist)
     roster_block = _render_powershell_roster_block(tool)
+    identity_block = _render_powershell_identity_block(tool)
     header = GENERATOR_HEADER_PWSH.format(ver=GENERATOR_VERSION)
     return f"""{header}
 # {tool.launcher_basename}.ps1 -- launch `{tool.binary}` with pmoves/env.shared loaded
@@ -967,7 +1120,7 @@ if (Test-Path $envf) {{
 [Environment]::SetEnvironmentVariable('PMOVES_LAUNCHER_SESSION', $script:launcherSession, 'Process')
 
 # --- NAME BRIDGES (mirror bash twin) ----------------------------------------
-{bridge_block}
+{bridge_block}{identity_block}
 {roster_block}
 # --- LAUNCH ---------------------------------------------------------------
 & {tool.binary} @args

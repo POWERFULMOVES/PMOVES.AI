@@ -700,3 +700,35 @@ cards:
     color: "#65A30D"     # lime-600
     voice: witness
     role: agent
+
+  # ---- Mavis passport identity (home 5090) ----
+  # Card id 056 was already issued to spark-crush, so the next free id is 057
+  # (audit_naming_drift.py card.card_id_unique is P0).
+- card_id: "00000000-0000-4000-8000-000000000057"
+  issued_at: "2026-12-18T00:00:00Z"
+  active: true
+  notes: |
+    MAVIS passport identity card — home node 5090, harness key minimax-code.
+    Signs MAVIS on 5090 and MAVIS (<node>) on other nodes (identity_vocabulary
+    register_form + node_identity.resolve_register_name). Keys are operator-
+    only and per node: this card is h-only / pending-ml until the operator
+    issues the key per pmoves/docs/operations/SIGNING_IDENTITY_CARDS.md.
+    PER-NODE KEY MATERIAL IS NOT EXPRESSED BY THIS CARD: the signing-card
+    schema carries one ssh_fingerprint/ssh_allowed_signers_line pair and
+    audit_naming_drift enforces one active card per h.agent_id, so one card
+    cannot hold a distinct key per node. Both key fields stay null as for any
+    unissued card. The operator must either issue the first node's key into
+    this card (SSH fingerprint + allowed_signers line) or approve a schema /
+    audit change for multiple keys; this lane did not invent a shape.
+  ml:
+    primary_method: ssh
+    ssh_fingerprint:
+    ssh_allowed_signers_line:
+  h:
+    agent_id: "mavis"
+    display_name: "Mavis"
+    glyph: "⬡"          # ⬡ White Hexagon — shared with minimax signature
+    color: "#7C3AED"
+    accent: "#A78BFA"
+    voice: dimensional
+    role: agent
