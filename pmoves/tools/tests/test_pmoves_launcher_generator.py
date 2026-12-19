@@ -177,6 +177,28 @@ class TestGeneratorRegistryDriven(unittest.TestCase):
                     )
         self.assertGreater(checked, 0, "no pin functions found inside any emitted PowerShell installer block")
 
+    def test_opencode_pin_path_binds_the_node_identity(self):
+        # #3588 review: the per-node pin (opencode-pmoves-spark.*) sets
+        # PMOVES_NODE_ID and execs the GENERATED opencode-pmoves launcher, so
+        # the identity bind must live in that launcher -- not only in a hand
+        # wrapper the pin never reaches. Both twins bind under harness
+        # `opencode`, and the bash twin binds AFTER env.shared is loaded.
+        plan = gen.build_plan(REPO_ROOT, include_hand=False)
+        by_rel = {f.relpath: f.body for f in plan.files}
+        sh = by_rel["deploy/provision/opencode-pmoves.sh"]
+        ps1 = by_rel["deploy/provision/opencode-pmoves.ps1"]
+        pin_sh = by_rel["deploy/provision/opencode-pmoves-spark.sh"]
+        self.assertIn('exec "$(dirname "${BASH_SOURCE[0]:-$0}")/opencode-pmoves.sh"', pin_sh)
+        self.assertIn('pm_node_identity "$ROOT" opencode "opencode-pmoves"', sh)
+        self.assertIn('pm_cipher_token_bind "$ROOT"', sh)
+        self.assertIn('pm_cipher_identity "$ROOT"', sh)
+        # ORDER: env.shared is read (ENVF=...) before the identity block binds,
+        # so env.shared's bootstrap bearer cannot overwrite the bound token.
+        self.assertLess(sh.index('ENVF="${PMOVES_ENV_SHARED'),
+                        sh.index('pm_node_identity "$ROOT" opencode'))
+        self.assertIn("--harness opencode --format json", ps1)
+        self.assertIn("Invoke-PmCipherTokenBind", ps1)
+
     def test_every_emitted_bash_passes_bash_n(self):
         # bash -n: parse-only.  Any emitted `.sh` must parse cleanly.
         plan = gen.build_plan(REPO_ROOT, include_hand=False)

@@ -442,18 +442,18 @@
       "sha256": "7d6eda780cebde779afca5cb496262d45d41a3cc9ee00eb24d5464535f12d907"
     },
     {
-      "bytes": 7668,
+      "bytes": 10082,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/opencode-pmoves.sh",
-      "sha256": "91551770df2b830a1fa7bcccc58461ab7363f03f83da4cb5657c0c22f494ffa6"
+      "sha256": "979fd300007bbccd5c2c9ee9f993053ca252c9e6aedb3b13d215e81468c3ca24"
     },
     {
-      "bytes": 5945,
+      "bytes": 10368,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/opencode-pmoves.ps1",
-      "sha256": "c73db3c3c801967e60bce62bc0e9d46e2b040a0a464db151cc6440ac42703cf1"
+      "sha256": "7732097f0d4a2f4d61fbeb7e607d37fb724003fc6cc5fc7359c7ec53c33aabac"
     },
     {
       "bytes": 753,

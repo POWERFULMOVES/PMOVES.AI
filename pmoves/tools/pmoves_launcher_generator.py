@@ -111,14 +111,15 @@ DEFAULT_BLOCKLIST_BY_TOOL: dict[str, list[str]] = {
     # reads like a policy.
     #
     # CIPHER_API_TOKEN is listed for a different reason (Codex P1 on #3588). The
-    # hand wrapper binds the per-agent cipher token and then EXECS this family's
-    # generated launcher, so there is no "re-bind after env.shared" point the way
-    # the Claude inner launcher has. This loader exports every key it reads, so an
+    # launcher binds the per-agent cipher token in its identity block, AFTER
+    # env.shared (IDENTITY_HARNESS_BY_FAMILY below). A successful bind overwrites
+    # whatever env.shared exported, but a bind that finds no minted token returns
+    # without exporting one -- and this loader exports every key it reads, so an
     # env.shared `CIPHER_API_TOKEN=` (the node bootstrap bearer, or the empty
-    # assignment in env.shared.example) replaced the token that had just been
-    # bound. The blocklist is the one place that load can be stopped. An unbound
-    # session then runs with no token rather than on the bootstrap bearer, which
-    # its declared agentId could not use anyway (auth.ts rejects that pairing).
+    # assignment in env.shared.example) would then ride into the session. The
+    # blocklist keeps that load out. An unbound session runs with no token rather
+    # than on the bootstrap bearer, which its declared agentId could not use
+    # anyway (auth.ts rejects that pairing).
     # Guarded by deploy/provision/tests/test-launcher-cipher-token-survives.sh.
     "opencode": ["OPENCODE_*", "CIPHER_API_TOKEN"],
     # MiniMax Code: the client reads its own provider config from
@@ -360,7 +361,21 @@ ROSTER_CLIENT_BY_FAMILY: dict[str, tuple[str, str]] = {
 # `minimax-code` harness key; on node 5090 that resolves the `mavis` passport.
 IDENTITY_HARNESS_BY_FAMILY: dict[str, str] = {
     "minimax": "minimax-code",
+    # OpenCode V2 binds the `opencode` harness key; on node spark that resolves
+    # `opencode_spark` (node-vocabulary.yaml spark.default_identity.opencode).
+    # Added on #3588 review: the per-node pin trio execs THIS launcher, so the
+    # binding has to live here or `opencode-pmoves-spark` launches unbound.
+    "opencode": "opencode",
 }
+
+# Families whose bash identity block also MEASURES the cipher carry
+# (pm-cipher-identity.sh -> PM_CARRY_LINE). The ratchet in
+# pmoves/tests/scripts/test_launcher_carry_parity.py says a launcher that
+# learns WHO it is owes its agent whether cipher agrees; opencode's launcher
+# did this when it was a hand wrapper and keeps doing it here. A separate set,
+# not folded into IDENTITY_HARNESS_BY_FAMILY, so minimax-pmoves stays
+# byte-identical until its own lane decides to report the carry.
+CARRY_REPORT_FAMILIES: frozenset[str] = frozenset({"opencode"})
 
 
 def load_cli_tools(registry_root: Path) -> list[CliTool]:
@@ -663,6 +678,17 @@ def _render_bash_identity_block(tool: CliTool) -> str:
     harness = IDENTITY_HARNESS_BY_FAMILY.get(tool.family)
     if not harness:
         return ""
+    carry_block = ""
+    if tool.family in CARRY_REPORT_FAMILIES:
+        carry_block = f"""
+  # Measure the carry: does cipher agree with the identity just bound?
+  # (pm-cipher-identity.sh; ratchet: test_launcher_carry_parity.py)
+  if [ -f "$ROOT/pmoves/scripts/pm-cipher-identity.sh" ]; then
+    # shellcheck source=../../pmoves/scripts/pm-cipher-identity.sh
+    . "$ROOT/pmoves/scripts/pm-cipher-identity.sh"
+    pm_cipher_identity "$ROOT" "${{PM_IDENT_CIPHER_ID:-${{PMOVES_NODE_IDENTITY:-}}}}" ${{PM_IDENT_PY[@]+"${{PM_IDENT_PY[@]}}"}} || true
+    echo "[{tool.launcher_basename}] ${{PM_CARRY_LINE}}" >&2
+  fi"""
     return f"""
 # --- NODE IDENTITY + CIPHER TOKEN BIND ------------------------------------
 # The session wakes as the node identity declared in
@@ -694,7 +720,7 @@ if [ -f "$ROOT/pmoves/scripts/pm-node-identity.sh" ]; then
     . "$ROOT/pmoves/scripts/pm-cipher-token-bind.sh"
     pm_cipher_token_bind "$ROOT" "${{PM_IDENT_CIPHER_ID:-}}" || true
     echo "[{tool.launcher_basename}] ${{PM_CARRY_BIND_LINE}}" >&2
-  fi
+  fi{carry_block}
 else
   echo "[{tool.launcher_basename}] WARN: pm-node-identity.sh missing at $ROOT/pmoves/scripts/ -- node identity not resolved." >&2
 fi"""
