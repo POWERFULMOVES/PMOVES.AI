@@ -11,7 +11,8 @@ room's publish-gate notebook panel points.
 
 Groups, in order:
   ready to merge     no conflict, up to date with main, every required check passed
-  waiting on checks  at least one check still queued or running
+  waiting on checks  a check still queued or running, or a required check
+                     that has not reported yet
   checks failing     a required check failed, was cancelled or timed out
   conflicts          GitHub reports a merge conflict with the base branch
   behind main        mergeable, but the branch must be updated first
@@ -152,6 +153,21 @@ class GitHub:
     def check_runs(self, sha: str) -> List[dict]:
         return list(self._paged(f"/repos/{self.repo}/commits/{sha}/check-runs", key="check_runs"))
 
+    def commit_statuses(self, sha: str) -> List[dict]:
+        """Legacy commit statuses, shaped like check runs (name/status/conclusion)."""
+        data = self._get(f"/repos/{self.repo}/commits/{sha}/status", {"per_page": 100})
+        out = []
+        for st in data.get("statuses", []):  # type: ignore[union-attr]
+            state = st.get("state")
+            out.append({
+                "name": st.get("context", "?"),
+                "status": "completed" if state in {"success", "failure", "error"} else "queued",
+                "conclusion": {"success": "success", "failure": "failure",
+                               "error": "failure"}.get(state),
+                "id": st.get("id", 0),
+            })
+        return out
+
     def required_checks(self, branch: str) -> Optional[set]:
         """Check names the branch rules require, or None when they can't be read."""
         try:
@@ -192,6 +208,11 @@ def classify(detail: dict, runs: Sequence[dict], required: Optional[set] = None)
     blocking = [n for n in failed if required is None or n in required]
     advisory = [n for n in failed if n not in blocking]
     pending = sum(1 for r in runs if r.get("status") != "completed")
+    # A required check that has not reported at all has not passed: count it
+    # as pending, so "blocked" never reads as ready before required CI runs.
+    reported = {r.get("name") for r in runs}
+    missing = sorted((required or set()) - reported)
+    pending += len(missing)
     state = (detail.get("mergeable_state") or "unknown").lower()
 
     if detail.get("draft"):
@@ -247,7 +268,7 @@ def collect_status(gh: GitHub, base: str = "main", wait: float = 3.0,
     statuses: List[PullStatus] = []
     for number, detail in details.items():
         sha = (detail.get("head") or {}).get("sha", "")
-        runs = gh.check_runs(sha) if sha else []
+        runs = (gh.check_runs(sha) + gh.commit_statuses(sha)) if sha else []
         statuses.append(classify(detail, runs, required))
     statuses.sort(key=lambda s: s.number)
     return statuses, details
@@ -318,7 +339,7 @@ def _detail_suffix(status: PullStatus) -> str:
         more = len(status.failing) - 3
         return f" (failing: {shown}{f' and {more} more' if more > 0 else ''})"
     if status.group == "pending" and status.pending:
-        return f" ({status.pending} checks still running)"
+        return f" ({status.pending} checks still running or not yet reported)"
     if status.group == "ready" and status.advisory:
         return f" (advisory check failing: {', '.join(status.advisory[:3])})"
     return ""

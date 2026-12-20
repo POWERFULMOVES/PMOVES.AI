@@ -54,10 +54,14 @@ def _run(name, conclusion="success", status="completed", run_id=1):
     return {"name": name, "conclusion": conclusion, "status": status, "id": run_id}
 
 
+def _green():
+    return [_run("python-tests", run_id=1), _run("verify", run_id=2)]
+
+
 def test_advisory_failure_stays_ready():
     status = mod.classify(
         _detail(1, "blocked"),
-        [_run("python-tests"), _run("Kilo Code Review", "failure")],
+        _green() + [_run("Kilo Code Review", "failure")],
         REQUIRED,
     )
     assert status.group == "ready"
@@ -76,8 +80,17 @@ def test_unknown_required_set_counts_every_check():
 
 
 def test_passing_rerun_hides_old_failure():
-    runs = [_run("verify", "failure", run_id=10), _run("verify", "success", run_id=11)]
+    runs = [_run("python-tests"), _run("verify", "failure", run_id=10),
+            _run("verify", "success", run_id=11)]
     assert mod.classify(_detail(4), runs, REQUIRED).group == "ready"
+
+
+def test_required_check_not_reported_is_pending_not_ready():
+    # Codex review on #3619: a blocked PR whose required check never ran is not ready.
+    status = mod.classify(_detail(41, "blocked"), [], REQUIRED)
+    assert status.group == "pending"
+    assert status.pending == 2
+    assert mod.classify(_detail(42, "blocked"), [_run("python-tests")], REQUIRED).group == "pending"
 
 
 @pytest.mark.parametrize(
@@ -87,7 +100,7 @@ def test_passing_rerun_hides_old_failure():
         (_detail(6, "dirty"), [], "conflict"),
         (_detail(7, "behind"), [], "behind"),
         (_detail(8), [_run("verify", None, "queued")], "pending"),
-        (_detail(9, "unknown", mergeable=None), [], "unknown"),
+        (_detail(9, "unknown", mergeable=None), [_run("python-tests"), _run("verify")], "unknown"),
     ],
 )
 def test_groups(detail, runs, group):
@@ -119,7 +132,7 @@ def test_missing_close_after_file_is_empty(tmp_path):
 
 def test_markdown_and_html_shape():
     statuses = [
-        mod.classify(_detail(1, "blocked"), [_run("verify")], REQUIRED),
+        mod.classify(_detail(1, "blocked"), _green(), REQUIRED),
         mod.classify(_detail(2, "dirty"), [], REQUIRED),
     ]
     pairs = [mod.ClosePair(old=3, replacement=1, replacement_state="open")]
