@@ -189,11 +189,15 @@ else
     # Run migrations
     echo "  Running migrations..."
     echo "  Running upstream migrations (per-file status)..."
-    bash "$PMOVES_DIR/scripts/supabase/replay_dir.sh" "$INIT_DIR/migrations"
+    # The init files are mounted only inside the DB container, so the helper
+    # runs there (stdin), not on the host where the glob would find nothing.
+    docker exec -i "$DB_CONTAINER" bash -s -- "$INIT_DIR/migrations" \
+        < "$PMOVES_DIR/scripts/supabase/replay_dir.sh"
     # Run PMOVES init scripts
     echo "  Running PMOVES init scripts..."
     echo "  Running PMOVES init scripts (per-file status)..."
-    bash "$PMOVES_DIR/scripts/supabase/replay_dir.sh" "$INIT_DIR/pmoves-init"
+    docker exec -i "$DB_CONTAINER" bash -s -- "$INIT_DIR/pmoves-init" \
+        < "$PMOVES_DIR/scripts/supabase/replay_dir.sh"
     log_info "Init scripts applied"
 fi
 
