@@ -9,9 +9,9 @@ ROW = '- `2026-10-14T17:13:47Z` CLAIM `Z890-A0` branch: `erp/demo` | scope text\
 
 def run(tmp_path, register, doc_text):
     reg = tmp_path / 'AGNOTE4482PHI.t1.md'
-    reg.write_text(register)
+    reg.write_text(register, encoding="utf-8")
     doc = tmp_path / 'doc.md'
-    doc.write_text(doc_text)
+    doc.write_text(doc_text, encoding="utf-8")
     return subprocess.run(
         [sys.executable, str(TOOL), '--register', str(reg), str(doc)],
         capture_output=True, text=True,
