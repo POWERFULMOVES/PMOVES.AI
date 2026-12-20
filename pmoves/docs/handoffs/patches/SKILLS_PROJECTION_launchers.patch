@@ -1,0 +1,114 @@
+--- a/pmoves/scripts/claude-pmoves.sh
++++ b/pmoves/scripts/claude-pmoves.sh
+@@ -354,6 +354,16 @@ if [ -f "$ROOT/pmoves/scripts/pm-brv-check.sh" ]; then
+   fi
+ fi
+ 
++# Skills parity: project the skills catalog into this harness's skills dir so a
++# PMOVES skill reaches every AGInT, not only Claude Code (operator canon
++# 2026-10-11). FAIL-OPEN, LOUD; see pmoves/scripts/pm-skills-project.sh.
++if [ -f "$ROOT/pmoves/scripts/pm-skills-project.sh" ]; then
++  # shellcheck source=./pm-skills-project.sh
++  . "$ROOT/pmoves/scripts/pm-skills-project.sh"
++  pm_skills_project "$ROOT" || true
++  echo "[claude-pmoves] ${PM_SKILLS_LINE}" >&2
++fi
++
+ # ONE FLAG, COMPOSED ONCE. Every block above called pm_ident_append, which
+ # concatenates; none of them pushed a flag of its own. `claude
+ # --append-system-prompt` keeps only its LAST occurrence, so the multi-flag form
+--- a/pmoves/scripts/codex-pmoves.sh
++++ b/pmoves/scripts/codex-pmoves.sh
+@@ -44,5 +44,15 @@ if [ -f "$PROJECT_ROOT/pmoves/scripts/pm-node-identity.sh" ]; then
+   fi
+ fi
+ 
++# Skills parity: project the skills catalog into this harness's skills dir so a
++# PMOVES skill reaches every AGInT, not only Claude Code (operator canon
++# 2026-10-11). FAIL-OPEN, LOUD; see pmoves/scripts/pm-skills-project.sh.
++if [ -f "$PROJECT_ROOT/pmoves/scripts/pm-skills-project.sh" ]; then
++  # shellcheck source=./pm-skills-project.sh
++  . "$PROJECT_ROOT/pmoves/scripts/pm-skills-project.sh"
++  pm_skills_project "$PROJECT_ROOT" || true
++  echo "[codex-pmoves] ${PM_SKILLS_LINE}" >&2
++fi
++
+ cd "$PROJECT_ROOT"
+ exec codex "$@"
+\ No newline at end of file
+--- a/pmoves/scripts/crush-pmoves
++++ b/pmoves/scripts/crush-pmoves
+@@ -137,6 +137,16 @@ echo "[crush-pmoves] ${PM_CARRY_LINE}" >&2
+   echo "\`env -u NATS_URL -u SUPABASE_URL -u SUPABASE_ANON_KEY -u SUPABASE_SERVICE_ROLE_KEY -u SUPABASE_SERVICE_KEY\`."
+ } >> "$IDENTITY_FILE"
+ 
++# Skills parity: project the skills catalog into this harness's skills dir so a
++# PMOVES skill reaches every AGInT, not only Claude Code (operator canon
++# 2026-10-11). FAIL-OPEN, LOUD; see pmoves/scripts/pm-skills-project.sh.
++if [ -f "$REPO_ROOT/pmoves/scripts/pm-skills-project.sh" ]; then
++  # shellcheck source=./pm-skills-project.sh
++  . "$REPO_ROOT/pmoves/scripts/pm-skills-project.sh"
++  pm_skills_project "$REPO_ROOT" || true
++  echo "[crush-pmoves] ${PM_SKILLS_LINE}" >&2
++fi
++
+ echo "◇ crush-pmoves → bootstrapping from $REPO_ROOT"
+ make -C "$REPO_ROOT/pmoves" crush-bootstrap
+ 
+--- a/pmoves/scripts/hermes-pmoves
++++ b/pmoves/scripts/hermes-pmoves
+@@ -71,6 +71,16 @@ if [ -n "${DOCKER_HOST:-}" ] && [[ "${DOCKER_HOST}" == *"tcp://localhost:2375"*
+   export DOCKER_HOST=""
+ fi
+ 
++# Skills parity: project the skills catalog into this harness's skills dir so a
++# PMOVES skill reaches every AGInT, not only Claude Code (operator canon
++# 2026-10-11). FAIL-OPEN, LOUD; see pmoves/scripts/pm-skills-project.sh.
++if [ -f "$REPO_ROOT/pmoves/scripts/pm-skills-project.sh" ]; then
++  # shellcheck source=./pm-skills-project.sh
++  . "$REPO_ROOT/pmoves/scripts/pm-skills-project.sh"
++  pm_skills_project "$REPO_ROOT" || true
++  echo "[hermes-pmoves] ${PM_SKILLS_LINE}" >&2
++fi
++
+ PMOVES_HERMES_PROFILE="$HERMES_PROFILE" make -C "$REPO_ROOT/pmoves" hermes-bootstrap
+ 
+ echo ""
+--- a/pmoves/scripts/kilo-pmoves.sh
++++ b/pmoves/scripts/kilo-pmoves.sh
+@@ -60,6 +60,16 @@ if [ -f "$PROJECT_ROOT/pmoves/scripts/pm-node-identity.sh" ]; then
+   fi
+ fi
+ 
++# Skills parity: project the skills catalog into this harness's skills dir so a
++# PMOVES skill reaches every AGInT, not only Claude Code (operator canon
++# 2026-10-11). FAIL-OPEN, LOUD; see pmoves/scripts/pm-skills-project.sh.
++if [ -f "$PROJECT_ROOT/pmoves/scripts/pm-skills-project.sh" ]; then
++  # shellcheck source=./pm-skills-project.sh
++  . "$PROJECT_ROOT/pmoves/scripts/pm-skills-project.sh"
++  pm_skills_project "$PROJECT_ROOT" || true
++  echo "[kilo-pmoves] ${PM_SKILLS_LINE}" >&2
++fi
++
+ if [ -n "${1:-}" ] && [ -f "$PROJECT_ROOT/pmoves/configs/claws/opencode-$1.json" ]; then
+   echo "[kilo-pmoves] node argument '$1' ignored: claws/opencode-$1.json is an MCP reference, not a kilo config; kilo loads $PROJECT_ROOT/kilo.json" >&2
+   shift
+--- a/pmoves/scripts/kimi-pmoves.sh
++++ b/pmoves/scripts/kimi-pmoves.sh
+@@ -88,6 +88,16 @@ if ! command -v kimi >/dev/null 2>&1; then
+   exit 127
+ fi
+ 
++# Skills parity: project the skills catalog into this harness's skills dir so a
++# PMOVES skill reaches every AGInT, not only Claude Code (operator canon
++# 2026-10-11). FAIL-OPEN, LOUD; see pmoves/scripts/pm-skills-project.sh.
++if [ -f "$PROJECT_ROOT/pmoves/scripts/pm-skills-project.sh" ]; then
++  # shellcheck source=./pm-skills-project.sh
++  . "$PROJECT_ROOT/pmoves/scripts/pm-skills-project.sh"
++  pm_skills_project "$PROJECT_ROOT" || true
++  echo "[kimi-pmoves] ${PM_SKILLS_LINE}" >&2
++fi
++
+ CONFIG="$PROJECT_ROOT/.kimi/config.toml"
+ MCP_CONFIG="$PROJECT_ROOT/.kimi/mcp.json"
+ 
