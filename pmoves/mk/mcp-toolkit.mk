@@ -7,7 +7,7 @@
 # (writes .mcp.json at the repo root). It is gated on operator authorization —
 # call explicitly, not as part of a wider chain.
 
-.PHONY: mcp-toolkit-bootstrap mcp-toolkit-secrets-sync mcp-toolkit-status mcp-toolkit-connect mcp-toolkit-help
+.PHONY: mcp-toolkit-bootstrap mcp-toolkit-secrets-sync mcp-toolkit-status mcp-toolkit-connect mcp-toolkit-help mcp-root-roster
 .PHONY: mcp-toolkit-gateway-start mcp-toolkit-gateway-stop mcp-toolkit-gateway-tail mcp-toolkit-verify
 .PHONY: mcp-core-bootstrap mcp-config-bootstrap mcp-bootstrap mcp-bootstrap-check hermes-crush-bootstrap opencode-bootstrap openclaw-scope-bootstrap openclaw-scope-check
 
@@ -19,6 +19,8 @@ mcp-toolkit-help: ## Show Docker MCP Toolkit + PMOVES MCP bootstrap targets
 	@echo "                            Override: PMOVES_TIER_FILE=<path> PMOVES_MCP_DRY_RUN=1"
 	@echo "  mcp-toolkit-connect       Connect claude-code to the imported profile (writes .mcp.json)"
 	@echo "                            Override: PROFILE=<profile-name>  (default: pmoves_5090_web)"
+	@echo "  mcp-root-roster           Merge the PMOVES roster (origin/main inventory) into this node's root .mcp.json"
+	@echo "                            Keeps MCP_DOCKER; placeholders kept; gitignored. PMOVES_ROSTER_FROM_TREE=1 for the working tree"
 	@echo "  mcp-toolkit-status        Show profile list + client connections + secret roster"
 	@echo "  mcp-toolkit-gateway-start Run docker mcp gateway in SSE mode on a TCP port (default 8090, background)"
 	@echo "                            Override: PMOVES_MCP_GATEWAY_PORT, PMOVES_MCP_BLOCK_NETWORK"
@@ -58,6 +60,13 @@ mcp-toolkit-gateway-tail: ## Tail the background gateway log
 
 mcp-toolkit-connect: ## Connect claude-code to the imported profile (per-node; writes .mcp.json — gitignored)
 	@bash scripts/mcp-toolkit-connect.sh
+
+# Lane C (TAC_HARNESS_OVERLAY_MAP.md § Claude Code native seams, Q1 (a)): the
+# root .mcp.json is Claude Code's native project roster. Per node, gitignored,
+# merged (never replaces MCP_DOCKER), composes with mcp-toolkit-connect in
+# either order. make collapses nonzero exits to 2: read the script's own line.
+mcp-root-roster: ## Merge the PMOVES MCP roster (origin/main mcp_inventory.json) into this node's root .mcp.json (keeps MCP_DOCKER; gitignored)
+	@bash scripts/mcp-root-roster.sh
 
 mcp-toolkit-status: ## Show docker mcp profile / client / secret status
 	@echo "=== Profiles ==="

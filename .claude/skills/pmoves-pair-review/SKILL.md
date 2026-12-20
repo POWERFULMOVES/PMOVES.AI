@@ -72,6 +72,8 @@ gh pr list --repo POWERFULMOVES/PMOVES.AI --state open --json number,title,autho
 | **Defense-in-depth gap** | Correct primary mechanism, skipped cheap redundancy | `grep -F connected` works only because `disconnected` happens to start with `dis-` |
 | **Overlay paper-over** | PMOVES layer replaces a harness mechanism instead of connecting to it (`pmoves/docs/danger-room/anti-patterns.md` § `overlay-paper-over`) | launcher greps `kimi --help` to choose a code path; regen deletes a guard the harness shipped; operator home path committed in a settings template |
 
+**Red checks are part of the diff scan.** A failing check the PR calls "pre-existing", "flaky" or "unrelated" gets root-caused with `pmoves-regression-provenance` (exact error, introducing PR and its purpose, one-variable A/B, verdict class) before it is waived. "Fails on main too" is where that analysis starts, not where it ends.
+
 ### 3. Write the review
 
 Use this template (per `PAIR_REVIEW_RECIPROCITY.md` § Anatomy of a high-signal pair-review):
@@ -161,6 +163,7 @@ from the 2026-08-08 3-PR pass"; the short version:
 ## Anti-patterns
 
 - ❌ "LGTM" / "Looks good!" with no substance — collapses loop's value to zero
+- ❌ Accepting "pre-existing failure" without provenance: run `pmoves-regression-provenance` and name the class and follow-up
 - ❌ Substring-match review without char-by-char verification — the `connected` vs `disconnected` trap
 - ❌ Reviewing your own PR via mirror's CLAUDE — same author with extra steps
 - ❌ Batching reviews until you ship your next PR — per-PR cycle is what produces compounding value
