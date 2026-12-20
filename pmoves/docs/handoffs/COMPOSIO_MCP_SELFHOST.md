@@ -37,7 +37,9 @@ rm .claude/hooks/damage-control/.known-road-active
 |---|---|---|
 | Is there a self-hostable Composio MCP server? | **No.** Connect (`https://connect.composio.dev/mcp`) and per-session MCP URLs are hosted by Composio. | `PMOVES-composio/docs/content/docs/composio-connect.mdx`, `sessions-via-mcp.mdx` (docs.composio.dev/docs/composio-connect, /docs/sessions-via-mcp) |
 | Is `@composio/mcp` still the package? | **No.** npm `@composio/mcp` latest `1.0.9` is marked deprecated: "Package no longer supported". It was a setup CLI, not a server. | `registry.npmjs.org/@composio/mcp` |
-| How does a headless client authenticate to Connect? | `x-consumer-api-key: ck_…` (a Connect consumer key). `ak_` project keys and `uak_` user keys are different credentials. | `composio-connect.mdx` "Generic MCP URL"; `kb/guide/consumer-project-boundaries-and-auth-selection.mdx` |
+| How does a headless client authenticate to Connect? | **Two credential families, and the transport is an OAuth 2.1 protected resource.** A header client presents `x-consumer-api-key: ck_…` (a Connect consumer key); an OAuth client presents `Authorization: Bearer <AuthKit JWT>` from the `authorization_code` + PKCE flow. `ak_` project keys and `uak_` user keys are different credentials and neither is a bearer for this endpoint. | `composio-connect.mdx` "Generic MCP URL"; `kb/guide/consumer-project-boundaries-and-auth-selection.mdx`; the live `.well-known/oauth-protected-resource` + `.well-known/oauth-authorization-server` on `connect.composio.dev` (measured 2026-12-11) |
+| Is the `ck_` consumer-key route stable upstream? | **No — it is in flux.** Composio's own support forum (2026-05-30) has the consumer key withdrawn and then restored by regeneration ("consumer api key is just not avaliable atm … oauth is supported and works … you will have to regenerate a new key"), and ComposioHQ/composio#3485 asks whether the `ck_`/`x-consumer-api-key` flow is deprecated in favour of `composio login`'s OAuth CLI auth. Their docs still document the header contract, and the current Connect docs say Claude Desktop and ChatGPT authenticate by browser OAuth with no consumer key at all. | Composio support forum (2026-05-30); ComposioHQ/composio#3485; `docs.composio.dev/docs/composio-connect` (fetched 2026-12-11) |
+| Is `mcp.composio.dev` still Composio? | **No.** It answers 403 Cloudflare error 1010 to a default UA, and with a browser UA it answers HTTP 200 with `serverInfo {"name":"Cloudflare AI Search","version":"1.0.0"}` — it accepted a dummy key. The 2026-09-02 move off that host was correct; any config still pointing there is talking to a DIFFERENT service. | measured 2026-12-11 (dummy credentials); Composio `skills/composio/references/for-you.md` ("The removed `mcp.composio.dev` endpoint … not substitutes") |
 | Bridge | **supergateway 4.2.0** (`supercorp/supergateway:4.2.0@sha256:61ffc26b…`, node:20-alpine, amd64+arm64). Remote streamable-HTTP → streamable-HTTP re-serve, `--header` to upstream, inbound `apiKey`, `${VAR}` expansion from env in `--config`, unset var = startup error. | npm `supergateway@4.2.0` README ("Remote server → SSE, WS or Streamable HTTP", "Requiring an API key", "Several servers from a config file"); Docker Hub `supercorp/supergateway` tags |
 
 Measured locally (supergateway run as a plain process on 127.0.0.1, dummy keys,
@@ -48,6 +50,66 @@ Connect, which answered a dummy `ck_` with the same 401 body it gives a direct
 call (`Authorization required`) — i.e. the header reaches Connect intact. A real
 `ck_` key was not used; the full tool list is UNVERIFIED until `make -C pmoves
 composio-mcp-smoke` runs on SPARK with the operator's key.
+
+### WHAT THE 2026-10-21 MEASUREMENT COULD NOT SEE (2026-12-11)
+
+It recorded the 401 **prefix** (`Authorization required`), and that prefix is
+IDENTICAL for the two cases that matter: *no credential presented*, and
+*credential presented and rejected*. So it could not show whether the `ck_`
+header was read-and-rejected or never read at all — and the fleet carried the
+`x-consumer-api-key` header for months on that evidence.
+
+The discriminating measurement — same endpoint, dummy credentials only, error
+shape only, no real credential and no auth that can succeed:
+
+| Probe | Result |
+|---|---|
+| empty `x-consumer-api-key` (what this fleet's live client carried until 2026-12-11) | 401 `No Authorization: Bearer header on request` |
+| no header at all | 401 — identical to the row above |
+| `x-consumer-api-key: ck_dummy…` | 401 `Bearer token rejected: not a valid AuthKit JWT for this resource, or no matching Composio account` |
+| `Authorization: Bearer ck_dummy…`, a JWT-shaped dummy, and an opaque dummy | 401 — identical to the row above |
+
+The empty and non-empty cases answer **differently**, so Connect *does* read
+`x-consumer-api-key`: it is the CREDENTIAL SHAPE that is wrong, not the header
+name. The rejection text is generic across every dummy shape, so it cannot
+distinguish "wrong shape" from "valid but not bound to a Composio account" — a
+REAL `ck_` is still untested, and the tool list stays UNVERIFIED until the
+operator's key is used.
+
+The AS metadata behind that 401, read from the live endpoint:
+
+```
+GET https://connect.composio.dev/.well-known/oauth-protected-resource
+  resource: https://connect.composio.dev/mcp
+  authorization_servers: ["https://connect.composio.dev"]
+  bearer_methods_supported: ["header"]
+
+GET https://connect.composio.dev/.well-known/oauth-authorization-server
+  issuer: https://connect.composio.dev
+  authorization_endpoint: https://connect.composio.dev/oauth/authorize
+  token_endpoint:         https://login.composio.dev/oauth2/token
+  registration_endpoint:  https://login.composio.dev/oauth2/register   (DCR)
+  jwks_uri:               https://login.composio.dev/oauth2/jwks
+  grant_types_supported:  ["authorization_code", "refresh_token"]
+  code_challenge_methods_supported: ["S256"]
+  token_endpoint_auth_methods_supported: ["none"]        (public client)
+  response_types_supported: ["code"]
+  scopes_supported: ["openid", "profile", "email", "offline_access"]
+```
+
+Note what is NOT there: no `client_credentials`. A fleet-wide credential cannot
+be minted headlessly — it needs one human `authorization_code` + PKCE dance,
+after which the `refresh_token` can keep it alive.
+
+### WHAT THIS MEANS FOR THE PROXY KIT
+
+The proxy injects `x-consumer-api-key` upstream (Block 1). That is the right
+shape for a header client and matches Composio's documented contract — but it
+rests on a `ck_` key that this fleet has NEVER presented, against an upstream
+that has withdrawn and restored that path within the last year. Treat the proxy
+as **unproven until a real `ck_` smokes green**, and keep the OAuth bearer
+(`Authorization: Bearer <AuthKit JWT>`) as the fallback shape the proxy can
+carry without a code change — supergateway injects a static header either way.
 
 ## Block 1 — portable service (SPARK + KVM2)
 
@@ -174,12 +236,23 @@ tier env files, so it needs a secrets-funnel slot (see "Operator follow-ups").
 ## Operator follow-ups (not in this PR)
 
 1. **Connect client + key.** Create a Connect client for the proxy (e.g.
-   `composio-mcp-spark`, then `composio-mcp-kvm2`) with the `ak_` project key
-   (`POST /api/v3/mcp/clients`, as in `COMPOSIO_DISCORD_ONBOARDING.md` step 4.2)
-   and take its `ck_` key. Do **not** reuse `COMPOSIO_CONSUMER_KEY_KIMI` — that
-   is kimi-knuckles' identity — and do not use `COMPOSIO_API_KEY`: per the
+   `composio-mcp-spark`, then `composio-mcp-kvm2`) and take its `ck_` key.
+   Composio's current documented route is the **dashboard**: For You → AI
+   Clients → select the client → "Your API Key" (their
+   `skills/composio/references/for-you.md` calls the MCP endpoint +
+   `x-consumer-api-key: ck_…` the "stable product contract"). The
+   programmatic alternative is `POST /api/v3/mcp/clients` with an `ak_`
+   project key (as in `COMPOSIO_DISCORD_ONBOARDING.md` step 4.2), which the
+   fleet measured on 2026-09-19 against the v3 MCP-clients API; treat it as
+   the fallback, because it needs a privileged project key this fleet does
+   not hold. Do **not** reuse `COMPOSIO_CONSUMER_KEY_KIMI` — that is
+   kimi-knuckles' identity — and do not use `COMPOSIO_API_KEY`: per the
    registry comment in `pmoves/tools/chit_manifest_register.py` that slot now
    carries a `uak_` user key, which Connect's header auth does not take.
+   **Upstream is in flux**: the consumer key was withdrawn and restored within
+   2026 (see the research table above), so a key that works today may need
+   regeneration tomorrow — and "regenerate" invalidates it across every MCP
+   client at once.
 2. **Secrets slots.** Register `COMPOSIO_MCP_GATEWAY_KEY` (and, if the proxy
    key should funnel rather than live only in the node-local env file,
    `COMPOSIO_MCP_CONSUMER_KEY`, prefix `ck_`) in the CHIT manifest — the manifest

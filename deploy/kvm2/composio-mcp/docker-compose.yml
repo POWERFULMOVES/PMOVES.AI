@@ -1,0 +1,82 @@
+# Composio MCP fleet proxy -- ONE portable compose file for SPARK and KVM2.
+# Contract + provenance: pmoves/docs/handoffs/COMPOSIO_MCP_SELFHOST.md
+#
+# Composio MCP is HOSTED only (no self-hostable server upstream; npm
+# @composio/mcp is deprecated). This is a PMOVES-owned streamable-HTTP proxy in
+# front of Composio Connect: supergateway re-serves the remote server, injecting
+# the Connect consumer key (x-consumer-api-key, ck_*) upstream and requiring its
+# OWN gateway key from callers. Fleet clients never hold the Composio key.
+#
+# Secrets contract (never on a command line, never in this file):
+#   ${COMPOSIO_MCP_ENV_FILE:-/opt/composio-mcp/.env}  chmod 600:
+#     COMPOSIO_MCP_CONSUMER_KEY=ck_...
+#     COMPOSIO_MCP_GATEWAY_KEY=<random, e.g. openssl rand -hex 32>
+#   supergateway expands ${VAR} in its config from the container env at start
+#   and refuses to start when one is unset -- a missing key fails closed.
+#
+# SPARK: make -C pmoves up-composio-mcp    KVM2: deploy/kvm2/composio-mcp/README.md
+# Smoke: make -C pmoves composio-mcp-smoke
+
+name: composio-mcp
+
+services:
+  composio-mcp:
+    # supergateway 4.2.0 -- node:20-alpine, amd64 + arm64. Re-pin deliberately.
+    image: ${COMPOSIO_MCP_IMAGE:-supercorp/supergateway:4.2.0@sha256:61ffc26bf72b0b252a3aba926ff67b9d78e7181d19905f1f9c8fc6b7f6c3ad3d}
+    container_name: pmoves-composio-mcp
+    hostname: composio-mcp
+    restart: unless-stopped
+    command: ["--config", "/etc/supergateway/composio.jsonc"]
+    env_file:
+      - path: ${COMPOSIO_MCP_ENV_FILE:-/opt/composio-mcp/.env}
+        required: true
+    configs:
+      - source: composio_gateway
+        target: /etc/supergateway/composio.jsonc
+    ports:
+      # Loopback on every node. KVM2 reaches the tailnet via `tailscale serve`.
+      - "${COMPOSIO_MCP_BIND:-127.0.0.1}:${COMPOSIO_MCP_PORT:-8190}:8000"
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    healthcheck:
+      # Gateway-level /healthz: unauthenticated, does NOT dial Composio, so an
+      # upstream blip does not flap the container. composio-mcp-smoke proves
+      # the upstream path.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8000/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+configs:
+  composio_gateway:
+    # `$$` is compose's literal `$`: these references reach supergateway
+    # unexpanded and it fills them from the container env. Endpoint:
+    # http://<host>:<port>/composio/mcp
+    content: |
+      {
+        "port": 8000,
+        "logFormat": "json",
+        "healthEndpoint": "/healthz",
+        "mcpServers": {
+          "composio": {
+            "type": "http",
+            "url": "$${COMPOSIO_MCP_UPSTREAM_URL:-https://connect.composio.dev/mcp}",
+            "headers": { "x-consumer-api-key": "$${COMPOSIO_MCP_CONSUMER_KEY}" },
+            "outputTransport": "streamableHttp",
+            "stateful": true,
+            "apiKey": "$${COMPOSIO_MCP_GATEWAY_KEY}"
+          }
+        }
+      }

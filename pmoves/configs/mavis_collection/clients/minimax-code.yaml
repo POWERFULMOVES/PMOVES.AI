@@ -143,9 +143,28 @@ super_nodes:
       scope: hosted
       enabled: true
       notes: |
-        Pre-existing entry in ~/.minimax/mcp.json. The generator MERGES,
-        so this key's operator-provided `x-consumer-api-key` header is
-        preserved rather than overwritten with an empty value.
+        Pre-existing entry in ~/.minimax/mcp.json. MEASURED 2026-12-11: the
+        merge PRESERVED an EMPTY `x-consumer-api-key` header -- the absence of
+        a credential, spelled so the entry read as configured while Composio
+        Connect answered 401 'No Authorization: Bearer header on request'. The
+        generator now DROPS an empty-valued header on merge
+        (pmoves/tools/mcp_config_generator.py :: _drop_empty_headers), and the
+        live roster's empty header was removed through the `mcp` tool on
+        2026-12-11.
+
+        TRANSPORT AUTH IS NOT IN-BAND OAUTH. Composio Connect is an OAuth 2.1
+        protected resource: the MCP transport needs a bearer credential
+        (x-consumer-api-key: ck_... for a header client, or
+        Authorization: Bearer <AuthKit JWT> from the OAuth flow) BEFORE a
+        session exists. The in-band OAuth the description names is the APP
+        connection (Gmail, Discord) inside a session -- a later step, never
+        reached while the transport 401s.
+
+        THIS CLIENT CANNOT AUTHENTICATE YET. No consumer-key slot is
+        registered for it (pmoves/chit/secrets_manifest_v2.yaml carries only
+        composio_consumer_key_kimi), so the operator has to mint one and a slot
+        has to exist to deliver it through. The measured facts and the route
+        options are in pmoves/docs/handoffs/COMPOSIO_MCP_SELFHOST.md.
 
   # ---------------------------------------------------------------------------
   # services — the operator-facing service-tag map. This is the "service

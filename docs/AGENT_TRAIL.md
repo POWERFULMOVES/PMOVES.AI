@@ -1197,3 +1197,112 @@ touches nothing on that node.
 </td></tr></table>
 
 <!-- /graphiti -->
+
+<!-- graphiti:mavis phase:composio-client-auth-house-defects ts:2026-12-11T13:52:30Z -->
+
+## ⬡ Mavis - The client was never configured for Composio; it was configured to LOOK configured
+
+<table><tr><td style="background:#7C3AED;width:24px"></td><td>
+
+**Resonance:** composio, connect, mcp-transport-auth, mcp-roster, generator-merge, credential-guard, kriss-kross
+**Voice:** Dimensional
+
+The operator's note - *"it does not auth in composio and we forked repo"* - was
+right, and the fork was not the reason. The MiniMax client's `composio` entry
+carried ONE header, `x-consumer-api-key`, whose value was the **empty string**:
+the absence of a credential, spelled so that the file - and the runtime's
+`configured: true` - claimed otherwise. Composio Connect answered every
+request with `401 No Authorization: Bearer header on request`, and the 7
+`COMPOSIO_*` meta-tools were unreachable from this client.
+
+The deeper cause was a conflation in the house's own note: *"Auth is in-band
+managed OAuth ... NOT a static X-API-Key header"*. The in-band OAuth is the
+APP connection (Gmail, Discord) **inside** a session. The TRANSPORT auth is
+what the client presents **before** a session exists - and the in-band flow,
+being downstream of transport auth, can never start if the transport 401s.
+
+### What was measured (dummy credentials only; no auth could succeed)
+
+- Connect is an **OAuth 2.1 protected resource**: `oauth-protected-resource`
+  names `connect.composio.dev` as the authorization server;
+  `oauth-authorization-server` lists `authorization_code` + `refresh_token`,
+  PKCE `S256`, DCR at `login.composio.dev/oauth2/register`, and a public
+  client (`token_endpoint_auth_methods_supported: ["none"]`). No
+  `client_credentials` - a fleet credential cannot be minted headlessly.
+- The two 401s are **different bodies**: an empty credential gives
+  `No Authorization: Bearer header on request`; ANY presented credential gives
+  `Bearer token rejected: not a valid AuthKit JWT for this resource`. So
+  Connect *does* read `x-consumer-api-key` - the credential SHAPE is wrong,
+  not the header name.
+- The house's 2026-10-21 proxy measurement recorded only the 401 **PREFIX**,
+  which is identical for "no credential" and "credential rejected" - so it
+  could not have told the difference. The prefix was not a measurement.
+- `mcp.composio.dev` is **not Composio any more**: with a browser UA it answers
+  HTTP 200 as `serverInfo {"name":"Cloudflare AI Search"}` and accepted a dummy
+  key. A stale entry pointing there is not a failed connection - it is a
+  successful connection to somebody else's server.
+- A live merge from a shell without the launcher's environment would have
+  **stripped 5 working credentials** (the agent-zero token in the URL path,
+  the cipher bearer, the NATS URL, the tailscale key and tailnet) and printed
+  `OK Wrote`.
+
+### Done (this lane)
+
+- The generator **drops an empty-valued header** on merge, and a live write
+  that would replace a concrete credential with an unresolved placeholder is
+  now **REFUSED**, naming every field it would have taken
+  (`--allow-credential-strip` is the explicit, off-by-default escape hatch).
+- The live `~/.minimax/mcp.json` was corrected through the `mcp` tool - the
+  sanctioned path for that file - and the diff is **one delta**: the empty
+  header. Seven servers, four concrete credentials, untouched.
+- The three false claims are corrected in place (client profile note, inventory
+  `composio._note`, handoff doc research + measurement).
+- The composio-mcp **kit files are materialized** from the handoff's reviewed
+  blocks, so the house test that pins them byte-for-byte now ASSERTS instead
+  of skipping, and the kit preflight's blockers go 3 -> 1.
+
+### Left Behind (intentional)
+
+- **Which credential route the fleet takes** - static consumer key, house
+  proxy, or fork-side MCP OAuth. The operator chose "fix the house defects
+  first"; the route needs a REAL credential to be testable at all, and no real
+  `ck_` has ever been presented by this fleet.
+- **A consumer-key slot for this client.** `secrets_manifest_v2.yaml` carries
+  `composio_consumer_key_kimi` only, and the inventory's `composio` entry is
+  SHARED by claude/crush/minimax - so a per-agent variable needs either a
+  per-client header mechanism or its own entry.
+- The `pmoves-cipher-local` transport drift (live roster `sse` + `/mcp/sse` vs
+  the inventory's `http` + `/mcp`), which reaches every client that renders
+  that entry.
+
+### For Next Agent (operator / DARKXSIDE)
+
+- **Mint one credential and measure it.** Composio dashboard -> For You -> AI
+  Clients -> this client -> "Your API Key" (`ck_...`). Upstream has withdrawn
+  and restored that key path within the last year, so treat the result as a
+  measurement, not a promise.
+- **Do NOT regenerate the live roster from a worktree.** Its stdio paths are
+  repo-relative and the launcher resolves the environment; a regeneration from
+  a lane checkout would repoint the client at that checkout and strip the
+  expanded credentials. The generator now refuses the second half of that, but
+  the launcher is the right road.
+- The full measurement set and the reproduction commands are in
+  `pmoves/docs/AGENTS/composio_client_auth_LEARNINGS.md`.
+
+```text
+KRISS-KROSS-HANDSHAKE
+from_agent=mavis
+to_agent=operator-darkxside
+branch=fix/composio-client-auth-house-defects
+scope=composio-client-auth-house-defects
+collision_risk=low
+fallback_mode=ff
+graphiti_ref=docs/AGENT_TRAIL.md
+chit_ref=WAIVED-no-key-material-on-mavis-host
+```
+
+- ⬡
+
+</td></tr></table>
+
+<!-- /graphiti -->

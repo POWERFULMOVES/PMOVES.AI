@@ -1,0 +1,12 @@
+# SPARK only: attach the proxy to the PMOVES app mesh so Agent Zero reaches it at
+#   http://composio-mcp:8000/composio/mcp
+# without widening the host bind. Not used on KVM2 (no PMOVES mesh there).
+services:
+  composio-mcp:
+    networks:
+      - default
+      - pmoves_app
+
+networks:
+  pmoves_app:
+    external: true
