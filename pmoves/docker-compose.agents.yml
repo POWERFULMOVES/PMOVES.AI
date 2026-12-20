@@ -432,7 +432,6 @@ services:
         limits:
           cpus: '2.0'
           memory: 2G
-  # Tier: agent (Cipher Memory - knowledge-graph memory for Claude Code / agents)
   gateway-agent:
     build: ./services/gateway-agent
     restart: unless-stopped
@@ -921,6 +920,7 @@ services:
           cpus: '1.0'
           memory: 512M
   cipher-api:
+    # Tier: agent (Cipher Memory - knowledge-graph memory for all AGInTZ)
     <<: *tier-agent-hardened
     build:
       context: ../Pmoves-cipher
@@ -1562,7 +1562,6 @@ services:
           cpus: '0.5'
           memory: 256M
 
-  # Tier: agent (NotebookLM Agent - Google NotebookLM integration)
   fleet-sentinel:
     <<: *tier-agent-hardened-ro
     build:
