@@ -19,6 +19,7 @@ teams:
     - claude_5090       # Claude Code CLI identity on the 5090 (primary workhorse)
     - claude_z890       # Claude Code CLI identity on the Z890 (infra coordinator)
     - claude_spark      # Claude Code CLI identity on the SPARK (DGX Spark, GB10)
+    - crush_spark       # Crush CLI identity on the SPARK (cipher card spark-crush)
     - agent_zero
     - archon
     - supaserch
@@ -33,6 +34,8 @@ teams:
     - a0_plugins
     - hermes_agent
     - mavis
+    # MiniMax Code (MCode) desktop coordinator identity on the operator's host.
+    - bunny_mcode
     - missinglinc_validator
     # The session role every node's launcher starts in; orchestration is the
     # team its CLI identities (claude_b850, claude_4090, ...) already sit in.
@@ -60,6 +63,7 @@ teams:
     - codex_cli
     - kimi_code
     - opencode
+    - minimax_code
     - delivery_agent     # AGNOTE4482 Delivery Body (.claude/agents/delivery-agent.md)
   research:
     name: Research & Knowledge
@@ -86,6 +90,7 @@ teams:
     - cipher_memory
     - notebooklm_agent
     - autoresearch
+    - ollama_agent
   media:
     name: Media & Voice
     description: Audio/video processing, TTS, transcription, content creation
@@ -196,6 +201,8 @@ teams:
     - headscale
     - vps_fleet_manager
     - nemoclaw
+    - ca_agent
+    - vps_agent
   sandbox:
     name: Sandbox & Execution
     description: Isolated code execution environments (E2B)
