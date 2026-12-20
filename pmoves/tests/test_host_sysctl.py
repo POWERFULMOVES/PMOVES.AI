@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from pmoves.tools.bash_resolver import resolve_bash  # never System32's WSL stub
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "deploy" / "provision" / "host-sysctl.sh"
@@ -26,7 +27,7 @@ def _run(tmp_path: Path, instances: str, watches: str, extra: dict[str, str] | N
     for name, body in (extra or {}).items():
         (etc / name).write_text(body, encoding="utf-8")
     env = dict(os.environ, PMOVES_PROC_SYS=str(proc), PMOVES_SYSCTL_DIR=str(etc))
-    return subprocess.run(["bash", str(SCRIPT), "check"], capture_output=True, text=True, env=env)
+    return subprocess.run([resolve_bash(), str(SCRIPT), "check"], capture_output=True, text=True, env=env)
 
 
 @pytest.mark.skipif(not SCRIPT.exists(), reason="script missing")
@@ -57,5 +58,5 @@ def test_misnamed_settings_file_is_flagged_even_when_values_are_live(tmp_path):
 
 
 def test_unknown_subcommand_is_usage_error():
-    r = subprocess.run(["bash", str(SCRIPT), "bogus"], capture_output=True, text=True)
+    r = subprocess.run([resolve_bash(), str(SCRIPT), "bogus"], capture_output=True, text=True)
     assert r.returncode == 2
