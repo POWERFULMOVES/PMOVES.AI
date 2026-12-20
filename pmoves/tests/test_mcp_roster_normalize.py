@@ -240,7 +240,7 @@ def test_the_real_roster_keeps_its_optional_credential_servers():
     data = json.loads(REAL_ROSTER.read_text())
     clean, dropped, _deg = norm.normalize(data, "/repo", {})
     names = set(clean["mcpServers"])
-    for server in ("huggingface", "cloudflare", "pmoves-4090-web", "pmoves-supabase"):
+    for server in ("huggingface", "tailscale", "pmoves-4090-web", "pmoves-supabase"):
         assert server in names, f"{server} dropped on an empty environment"
     assert {n for n, _ in dropped} == {"pmoves-cipher", "agent-zero"}
     # archon left the MCP roster with the Python-Archon surface retirement

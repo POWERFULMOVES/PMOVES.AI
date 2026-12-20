@@ -37,6 +37,10 @@ def compose_tenant(tenant_id, fixture_filename):
 KNOWN_TENANTS = {
     "fordham-hill": "fordham-hill.json",
     "sint-maarten": "sint-maarten.json",
+    # knuckles-node is the first NODE-BRANDED page (CF-a-CLiZE lane): tenant
+    # pages for communities, node pages for AGInTZ — same composer, same
+    # template, same deploy target.
+    "knuckles": "knuckles.json",
 }
 
 
