@@ -70,20 +70,20 @@ def test_audit_json_mode_emits_summary() -> None:
 
 @pytest.mark.skipif(not SCRIPT.exists(), reason="audit script not present")
 def test_cards_summary_active_count_matches_seed() -> None:
-    """Snapshot of active cards (refreshed 2026-07-05: seed 16 -> 23).
+    """Snapshot of active cards (refreshed 2026-12-18: 28 -> 29).
 
-    Union of the cloud-hybrid standup wave (b850-claude/hermes-agent +
-    2 persona alters, agent -> 13) and the fleet growth already on main
-    (+ci-bot and +evaluator role cards, plus the missling-link Hermes
-    node persona card ...0013), which together bring the agent role to 14.
+    The previous snapshot (23 active / 14 agent) had already drifted by five
+    active cards on main before this change; main now carries 28 active cards
+    and 17 agent-role cards. The 2026-12-18 Mavis passport card ...0057 adds
+    one more agent card, bringing active to 29 and agent to 18.
     """
     _run_audit()
     data = json.loads(DRIFT_REPORT.read_text(encoding="utf-8"))
-    assert data["cards_summary"]["active"] == 23
+    assert data["cards_summary"]["active"] == 29
     by_role = data["cards_summary"]["by_role"]
     assert by_role.get("operator") == 1
-    # 6 base + z890/5090/4090/b850 nodes + hermes-agent + 2 persona alters + missling-link
-    assert by_role.get("agent") == 14
+    # 17 agent cards on main + mavis
+    assert by_role.get("agent") == 18
     assert by_role.get("service-account") == 1
     assert by_role.get("runner") == 5
     assert by_role.get("ci-bot") == 1

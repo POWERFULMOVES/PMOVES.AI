@@ -302,7 +302,6 @@ known_failures:
   - "FAIL|tests.smoke.test_health_endpoints|test_service_health_endpoint[postgres]"
   - "FAIL|tests.smoke.test_supabase_network|test_supabase_network_exists"
   - "FAIL|tests.smoke.test_supabase_selfhosted|test_supabase_network_exists"
-  - "FAIL|tests.test_audit_naming_drift|test_cards_summary_active_count_matches_seed"
   - "FAIL|tests.test_audit_naming_drift|test_pem_misuse_count_matches_sitrep"
   - "FAIL|tests.test_chit_contract_schemas|test_geometry_cgp_schema_accepts_wire_specs[chit.cgp.v0.2-contracts_dir1]"
   - "FAIL|tests.test_chit_contract_schemas|test_geometry_cgp_schema_accepts_wire_specs[chit.cgp.v1.0-contracts_dir1]"

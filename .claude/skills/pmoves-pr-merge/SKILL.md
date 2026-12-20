@@ -7,6 +7,18 @@ description: Merge a PMOVES.AI pull request into main through the guarded closeo
 
 Full reference: [`pmoves/docs/operations/MERGE_MECHANICS.md`](../../../pmoves/docs/operations/MERGE_MECHANICS.md).
 
+## Precedence: this preflight wins on PMOVES.AI
+
+For pull requests against **`POWERFULMOVES/PMOVES.AI`**, this guarded closeout
+preflight is the merge route and **explicitly outranks every generic merge
+route**: raw `gh pr merge`, the REST `PUT /pulls/<N>/merge` endpoint, GitHub App
+or auto-merge, `fleet-fork-sync`'s App-token merge, and generic Hermes/GitHub PR
+workflows. Those routes remain valid for **other repositories** (for example
+`POWERFULMOVES/<fork>` sync PRs, which keep their merge-commit rule); they are
+subordinate to this preflight for PMOVES.AI itself. The PR Closeout Gate
+workflow runs this same guarded preflight with the PMOVES GitHub App token — it
+is not a generic App merge.
+
 ## Use the guarded target, not raw `gh`
 
 ```bash
