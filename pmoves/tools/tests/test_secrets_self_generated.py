@@ -921,3 +921,193 @@ def test_fill_adopts_live_service_role_key_into_absent_supabase_key():
     live = derive_supabase_jwt(_SECRET, "service_role", iat=now, exp=now + 86400)
     out = fill_self_generated({"JWT_SECRET": _SECRET, "SUPABASE_SERVICE_ROLE_KEY": live})
     assert out["SUPABASE_KEY"] == live
+
+
+# ── durable convergence: the funnel's decisions must reach env.shared ──────
+# (register lane ops/spark-jwt-secret-reconcile-2026-12-17, follow-up (1),
+# NOTE 2026-12-17T17:15:15Z): fill_self_generated converged only the funnel
+# OUTPUTS (tier files); env.shared kept stale material, so every later
+# rotate -> chit-export -> funnel round re-imported stale values and re-minted
+# from scratch (kong_stale_for_env three times on SPARK; copy-rotates
+# destroyed by the next funnel). secrets_jwt_durable_converge runs the SAME
+# decision function against the env.shared map and writes every moved label
+# back through bootstrap_env.rotate_secret -- BEFORE chit-export seals the
+# bundle -- so the next funnel round finds a live donor and ADOPTS.
+
+from pmoves.tools import secrets_jwt_durable_converge as dc  # noqa: E402
+from pmoves.tools._secrets_common import parse_env_file  # noqa: E402
+
+
+def _durable_tokens():
+    """The measured SPARK shape, as values: a live anon DONOR, an
+    other-secret-signed anon alias, an expired this-node service mint."""
+    donor = derive_supabase_jwt(_VERIFIER, "anon", iat=1_700_000_000, exp=_LIVE)
+    expired = _expired_jwt(_VERIFIER, "service_role", exp=int(time.time()) - 3600)
+    foreign_signed = derive_supabase_jwt(_OTHER, "anon", exp=_LIVE)
+    return donor, expired, foreign_signed
+
+
+def _durable_env(tmp_path):
+    """env.shared fixture with the stale durable source. Returns (path, tokens, body)."""
+    donor, expired, foreign_signed = _durable_tokens()
+    body = "\n".join([
+        "# env.shared fixture",
+        f"JWT_SECRET={_OTHER}",
+        f"SUPABASE_JWT_SECRET={_VERIFIER}",
+        "SUPABASE_RUNTIME=compose",
+        f"SUPABASE_ANON_KEY={donor}",
+        f"ANON_KEY={foreign_signed}",
+        f"SUPABASE_SERVICE_KEY={expired}",
+        f"SERVICE_ROLE_KEY={expired}",
+        "OTHER_LABEL=untouched",
+        # SUPABASE_SERVICE_ROLE_KEY, SUPABASE_KEY, NEXT_PUBLIC_SUPABASE_ANON_KEY absent
+    ]) + "\n"
+    p = tmp_path / "env.shared"
+    p.write_text(body, encoding="utf-8")
+    return p, {"donor": donor, "expired": expired, "foreign": foreign_signed}, body
+
+
+def _durable_isolate(monkeypatch):
+    """Pin the context keys and the compose surface so tests are offline and
+    deterministic: the shell exports nothing, _compose_context reports the
+    known local service set and no docs."""
+    for k in ("SUPABASE_RUNTIME", "SUPABASE_URL", "SUPABASE_REST_URL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(dc, "_compose_context", lambda: (_SERVICES, []))
+
+
+def test_durable_converges_a_stale_source_in_one_pass(tmp_path, monkeypatch, capsys):
+    p, tokens, _ = _durable_env(tmp_path)
+    _durable_isolate(monkeypatch)
+    assert dc.main(["--env-file", str(p)]) == 0
+    vals = parse_env_file(p)
+    # the live donor is adopted at the source, byte-identical
+    assert vals["SUPABASE_ANON_KEY"] == tokens["donor"]
+    assert vals["ANON_KEY"] == vals["NEXT_PUBLIC_SUPABASE_ANON_KEY"] == tokens["donor"]
+    # the service_role mints converge onto ONE fresh rolling key, including
+    # the two labels that were ABSENT from env.shared
+    svc = {vals[k] for k in ("SUPABASE_SERVICE_KEY", "SUPABASE_SERVICE_ROLE_KEY",
+                             "SERVICE_ROLE_KEY", "SUPABASE_KEY")}
+    assert len(svc) == 1
+    claims = _decode_claims(svc.pop())
+    assert claims["role"] == "service_role"
+    assert claims["exp"] > int(time.time()) + 9 * 365 * 86400
+    assert vals["OTHER_LABEL"] == "untouched" and vals["JWT_SECRET"] == _OTHER
+    out = capsys.readouterr().out
+    assert "converged" in out and "ANON_KEY" in out and "SUPABASE_SERVICE_ROLE_KEY" in out
+    # names only: no value ever reaches the announcement
+    for secret in (tokens["donor"], tokens["expired"], tokens["foreign"], _VERIFIER, _OTHER):
+        assert secret not in out
+
+
+def test_durable_writes_are_surgical_single_line_replaces(tmp_path, monkeypatch):
+    p, _, _ = _durable_env(tmp_path)
+    _durable_isolate(monkeypatch)
+    assert dc.main(["--env-file", str(p)]) == 0
+    lines = p.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "# env.shared fixture"  # comments and ordering preserved
+    assert any(line == "OTHER_LABEL=untouched" for line in lines)
+    keys = [l.split("=", 1)[0] for l in lines if "=" in l and not l.startswith("#")]
+    assert len(keys) == len(set(keys))  # no duplicate keys introduced
+
+
+def test_second_funnel_is_a_noop(tmp_path, monkeypatch, capsys):
+    """THE NEGATIVE CONTROL: one funnel converges the stale durable source;
+    the second run changes nothing at all -- no re-mint, no write, no churn."""
+    p, _, _ = _durable_env(tmp_path)
+    _durable_isolate(monkeypatch)
+    assert dc.main(["--env-file", str(p)]) == 0
+    capsys.readouterr()  # discard the first run's output
+    after_first = p.read_text(encoding="utf-8")
+    assert dc.main(["--env-file", str(p)]) == 0
+    assert p.read_text(encoding="utf-8") == after_first  # byte-identical
+    out = capsys.readouterr().out
+    assert "already live" in out
+    assert "RE-MINTED" not in out and "NOT WRITTEN" not in out
+    plan_again = dc.plan(p, environ={}, local_services=_SERVICES)
+    assert plan_again.status == "planned" and plan_again.changes == {}
+
+
+def test_the_funnel_adopts_after_durable_convergence(tmp_path, monkeypatch):
+    """The funnel-level negative control: after the durable convergence, the
+    NEXT funnel round (decode the sealed bundle == parse env.shared, then run
+    fill_self_generated exactly as secrets_sync.main does) re-mints NOTHING
+    and materializes tier values byte-equal to the durable source."""
+    p, tokens, _ = _durable_env(tmp_path)
+    _durable_isolate(monkeypatch)
+    assert dc.main(["--env-file", str(p)]) == 0
+    vals = parse_env_file(p)
+    events: list = []
+    out = fill_self_generated(vals, context={**vals}, events=events, local_services=_SERVICES)
+    assert [(e["action"], e["reason"]) for e in events] == []
+    for lb in ("ANON_KEY", "SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+               "SUPABASE_SERVICE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SERVICE_ROLE_KEY",
+               "SUPABASE_KEY"):
+        assert out[lb] == vals[lb], lb
+
+
+def test_durable_never_rewrites_a_foreign_key(tmp_path, monkeypatch, capsys):
+    """A cloud-anon token under both anon labels is not ours and not stale:
+    it stays in env.shared byte-identical (divergent-foreign once the absent
+    sibling is filled), announced by name."""
+    cloud = _jwt({"alg": "HS256", "typ": "JWT"},
+                 {"iss": "supabase", "ref": "abcd", "role": "anon", "exp": _LIVE},
+                 secret="cloud-secret")
+    body = (f"JWT_SECRET={_OTHER}\nSUPABASE_JWT_SECRET={_VERIFIER}\n"
+            f"SUPABASE_RUNTIME=compose\nSUPABASE_ANON_KEY={cloud}\nANON_KEY={cloud}\n")
+    p = tmp_path / "env.shared"
+    p.write_text(body, encoding="utf-8")
+    _durable_isolate(monkeypatch)
+    assert dc.main(["--env-file", str(p)]) == 0
+    vals = parse_env_file(p)
+    assert vals["SUPABASE_ANON_KEY"] == cloud and vals["ANON_KEY"] == cloud
+    out = capsys.readouterr().out
+    assert "left unchanged" in out and cloud not in out
+
+
+def test_durable_without_a_verifier_secret_is_a_noop(tmp_path):
+    p = tmp_path / "env.shared"
+    p.write_text("OTHER=1\nANON_KEY=whatever\n", encoding="utf-8")
+    before = p.read_text(encoding="utf-8")
+    plan_ = dc.plan(p, environ={}, local_services=_SERVICES)
+    assert plan_.status == "skipped" and plan_.changes == {}
+    assert p.read_text(encoding="utf-8") == before
+
+
+def test_durable_missing_env_shared_is_could_not_measure(tmp_path, capsys):
+    assert dc.main(["--env-file", str(tmp_path / "absent")]) == 3
+    assert "COULD-NOT-MEASURE" in capsys.readouterr().err
+
+
+def test_durable_dry_run_writes_nothing(tmp_path, monkeypatch, capsys):
+    p, _, body = _durable_env(tmp_path)
+    _durable_isolate(monkeypatch)
+    assert dc.main(["--env-file", str(p), "--dry-run"]) == 0
+    assert p.read_text(encoding="utf-8") == body
+    out = capsys.readouterr().out
+    assert "DRY RUN" in out and "would converge" in out
+    # a re-mint that is not written on this run never demands a recreate
+    assert "NOT WRITTEN" in out and "RECREATE" not in out
+
+
+def test_durable_shell_env_shadows_the_file_context(tmp_path):
+    """Context precedence matches secrets_sync.runtime_context: the shell wins
+    over the file, INCLUDING set-but-empty (which makes the gate UNKNOWN).
+    Absent labels are filled from the verifier secret either way (that mint
+    needs no runtime gate -- same as the funnel); the STALE labels move only
+    when the local compose stack is the stated verifier."""
+    p, tokens, _ = _durable_env(tmp_path)
+    plan_empty = dc.plan(p, environ={"SUPABASE_RUNTIME": ""}, local_services=_SERVICES)
+    assert plan_empty.status == "planned"
+    # only the ABSENT labels move; every stale label is refused (the refusal
+    # reason carries the expired_ prefix where the why was expiry)
+    assert set(plan_empty.changes) == {
+        "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_KEY"}
+    assert {e["reason"] for e in plan_empty.events if e["action"] == "left_unchanged"} == {
+        "empty_SUPABASE_RUNTIME", "expired_empty_SUPABASE_RUNTIME"}
+    assert all(e["action"] != "reminted" for e in plan_empty.events)
+    plan_compose = dc.plan(p, environ={"SUPABASE_RUNTIME": "compose"}, local_services=_SERVICES)
+    assert set(plan_compose.changes) == {
+        "ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_KEY",
+        "SUPABASE_SERVICE_ROLE_KEY", "SERVICE_ROLE_KEY", "SUPABASE_KEY"}
+    assert plan_compose.changes["ANON_KEY"] == tokens["donor"]
