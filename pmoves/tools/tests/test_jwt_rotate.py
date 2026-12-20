@@ -131,6 +131,52 @@ class BackupFirstTests(unittest.TestCase):
         text = self.tier.read_text(encoding="utf-8")
         self.assertIn("JWT_SECRET='a value with spaces'", text)
 
+    @unittest.skipIf(sys.platform == "win32", "POSIX file modes only")
+    def test_temp_file_is_owner_only_before_the_swap(self):
+        """The new keys never sit in a file other local users can read."""
+        import os
+        from unittest import mock
+        seen = {}
+        real_replace = os.replace
+
+        def spy(src, dst):
+            seen["mode"] = os.stat(src).st_mode & 0o777
+            return real_replace(src, dst)
+
+        old_umask = os.umask(0o022)
+        try:
+            os.chmod(self.tier, 0o644)
+            with mock.patch.object(jwt_rotate.os, "replace", side_effect=spy):
+                jwt_rotate.write_env_replace(self.tier, {"JWT_SECRET": "newsecret"})
+        finally:
+            os.umask(old_umask)
+        self.assertEqual(seen.get("mode"), 0o600)
+        self.assertEqual(os.stat(self.tier).st_mode & 0o777, 0o600)
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX file modes only")
+    def test_backup_is_owner_only(self):
+        import os
+        old_umask = os.umask(0o022)
+        try:
+            os.chmod(self.tier, 0o644)
+            backup = jwt_rotate.backup_env(self.tier)
+        finally:
+            os.umask(old_umask)
+        self.assertEqual(os.stat(backup).st_mode & 0o777, 0o600)
+
+    def test_rewrite_of_existing_temp_file_is_owner_only(self):
+        """A leftover .new file from an earlier crash is tightened too."""
+        import os
+        leftover = self.tier.with_name(self.tier.name + ".new")
+        leftover.write_text("stale\n", encoding="utf-8")
+        if sys.platform != "win32":
+            os.chmod(leftover, 0o644)
+        jwt_rotate.write_env_replace(self.tier, {"JWT_SECRET": "newsecret"})
+        self.assertFalse(leftover.exists())
+        self.assertIn("JWT_SECRET=newsecret", self.tier.read_text(encoding="utf-8"))
+        if sys.platform != "win32":
+            self.assertEqual(os.stat(self.tier).st_mode & 0o777, 0o600)
+
     def test_write_env_replace_appends_new_keys(self):
         self.tier.write_text("JWT_SECRET=old\n", encoding="utf-8")
         jwt_rotate.write_env_replace(self.tier, {"NEW_KEY": "new_value"})

@@ -165,6 +165,29 @@ def read_env(path: Path) -> Dict[str, str]:
     return out
 
 
+
+def _write_private_bytes(path: Path, data: bytes) -> None:
+    """Write ``data`` to ``path`` so the file is owner-only from the first byte.
+
+    The file is created with mode 0o600 instead of being written at the umask
+    default and tightened afterwards, which would leave a window in which other
+    local users could read the keys. Where the OS ignores POSIX modes (Windows)
+    the write still succeeds.
+    """
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
+    fd = os.open(str(path), flags, 0o600)
+    try:
+        if hasattr(os, "fchmod"):
+            # A pre-existing file keeps its old mode under O_CREAT; force it.
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fd = -1
+            fh.write(data)
+    finally:
+        if fd != -1:
+            os.close(fd)
+
+
 def backup_env(path: Path) -> Path:
     """Write a timestamped copy of `path` next to it. Returns the backup path.
 
@@ -184,10 +207,11 @@ def backup_env(path: Path) -> Path:
                 backup = candidate
                 break
             n += 1
-    shutil.copy2(path, backup)
-    # Tighten permissions: the env file may carry SERVICE_ROLE_KEY. Mirror
-    # the user's umask but ensure owner-readable at minimum.
+    # The env file may carry SERVICE_ROLE_KEY, so the backup is created
+    # owner-only rather than copied and tightened afterwards.
+    _write_private_bytes(backup, path.read_bytes())
     try:
+        shutil.copystat(path, backup)
         os.chmod(backup, 0o600)
     except OSError:
         # Windows: chmod is unreliable. Skip silently.
@@ -229,7 +253,7 @@ def write_env_replace(path: Path, replacements: Dict[str, str]) -> Path:
         if key not in seen:
             new_lines.append(f"{key}={val}")
     tmp = path.with_name(path.name + ".new")
-    tmp.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    _write_private_bytes(tmp, ("\n".join(new_lines) + "\n").encode("utf-8"))
     os.replace(tmp, path)
     try:
         os.chmod(path, 0o600)
