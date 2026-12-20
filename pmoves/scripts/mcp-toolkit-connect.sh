@@ -41,6 +41,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# The project root whose .mcp.json is backed up and connected. The backup and
+# connect steps below use RELATIVE paths, and the make target runs from pmoves/
+# (`make -C pmoves`), so they used to act on pmoves/.mcp.json while this header
+# and the launcher both mean the repo root. Pin the working directory to the
+# documented location. PMOVES_MCP_PROJECT_ROOT exists for tests (temp trees).
+PROJECT_ROOT="${PMOVES_MCP_PROJECT_ROOT:-$REPO_ROOT}"
 
 # 0. Which profile is THIS node's?
 #
@@ -85,14 +91,23 @@ if ! docker mcp profile ls 2>/dev/null | awk 'NR>2 {print $1}' | grep -Fxq "$PRO
 fi
 
 # 3. Pre-connect backup (per § 4 of MCP_TOOLKIT.md)
-if [ -f .claude/mcp.json ] && [ ! -f .claude/mcp.json.pre-toolkit-connect.bak ]; then
-  cp .claude/mcp.json .claude/mcp.json.pre-toolkit-connect.bak
-  echo "[mcp-toolkit-connect] Backed up .claude/mcp.json → .claude/mcp.json.pre-toolkit-connect.bak"
-fi
-if [ -f .mcp.json ] && [ ! -f .mcp.json.pre-toolkit-connect.bak ]; then
-  cp .mcp.json .mcp.json.pre-toolkit-connect.bak
-  echo "[mcp-toolkit-connect] Backed up .mcp.json → .mcp.json.pre-toolkit-connect.bak"
-fi
+cd "$PROJECT_ROOT"
+# A FRESH, timestamped backup on EVERY run (review of #3577, P3). The old
+# once-only `.pre-toolkit-connect.bak` held the state before the FIRST connect
+# forever, so a hand entry added since then and clobbered by a later connect
+# was unrecoverable. The newest backup is always the state just before this
+# run. `cp -p` keeps the source's mode (the root .mcp.json is 600; a roster can
+# hold expanded values), under umask 077. Nothing prunes these; list with
+# `ls -t .mcp.json.pre-toolkit-connect.*.bak`.
+_bak_ts="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+for _roster in .claude/mcp.json .mcp.json; do
+  if [ -f "$_roster" ]; then
+    _bak="${_roster}.pre-toolkit-connect.${_bak_ts}.bak"
+    ( umask 077 && cp -p "$_roster" "$_bak" )
+    echo "[mcp-toolkit-connect] Backed up $_roster → $_bak"
+  fi
+done
+unset _bak_ts _roster _bak
 
 # 4. Connect
 echo "[mcp-toolkit-connect] Connecting claude-code to profile '$PROFILE'..."
@@ -110,4 +125,16 @@ else
   echo "[mcp-toolkit-connect] Connect reported success but ls shows not connected."
   echo "   Inspect: docker mcp client ls"
   exit 3
+fi
+
+# 6. Re-merge the PMOVES roster (lane C). `docker mcp client connect` owns the
+# MCP_DOCKER entry; the PMOVES servers in the same root .mcp.json come from
+# `make -C pmoves mcp-root-roster`. Re-running that road here makes the two
+# compose in either order: whatever connect did to the file, the roster is
+# merged back and MCP_DOCKER is kept. Best-effort: the connect already
+# succeeded, so a roster failure is reported, not fatal.
+if [ -f "$REPO_ROOT/pmoves/scripts/mcp-root-roster.sh" ]; then
+  if ! PMOVES_MCP_PROJECT_ROOT="$PROJECT_ROOT" bash "$REPO_ROOT/pmoves/scripts/mcp-root-roster.sh"; then
+    echo "[mcp-toolkit-connect] WARN: PMOVES roster not re-merged; run: make -C pmoves mcp-root-roster" >&2
+  fi
 fi
