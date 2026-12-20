@@ -4400,7 +4400,10 @@ services:
         # PMOVES room adapter build-time inputs; empty = auto-detect via
         # same-origin /api/rooms/ + URL/hostname matching. Node-local overrides:
         # OPENROOM_ROOM_DEFAULT pins a room; OPENROOM_ROOM_IFRAMES is a JSON map
-        # of panel_id|kind -> url for embedded app panels.
+        # of "<room_id>/<app_id>" (one app window) or "<room_id>" (every window
+        # in the room) -> url, read by StubApp (PMOVES-OpenRoom
+        # src/lib/roomIframes.ts; per-app keys need fork PR #20). The value is
+        # baked in at build time, so a change needs a rebuild.
         VITE_PMOVES_ROOM_DEFAULT: ${OPENROOM_ROOM_DEFAULT:-}
         VITE_PMOVES_ROOM_IFRAMES: ${OPENROOM_ROOM_IFRAMES:-}
     image: pmoves-openroom:latest
@@ -4408,6 +4411,10 @@ services:
     restart: unless-stopped
     volumes:
     - ./config/rooms:/etc/pmoves/rooms:ro
+    # Static room surfaces served at /surfaces/<name>.html (fork PR #20), e.g.
+    # the PR status page from `make notebook-pr-status ARGS='--html-out
+    # data/room-surfaces/pr-status.html'`. Read-only in the container.
+    - ./data/room-surfaces:/etc/pmoves/room-surfaces:ro
     ports:
     - "${OPENROOM_BIND:-0.0.0.0}:${OPENROOM_PORT:-5173}:3000"
     networks: [pmoves_app, pmoves_external]

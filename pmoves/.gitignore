@@ -75,3 +75,6 @@ data/spark/
 # WAVs) + voice_cast_on_sign.py generated audio (Phase 0 expressive voice).
 /out/
 chit/keys/
+
+# Static room surfaces written by `make notebook-pr-status ARGS=--html-out ...` (served by openroom at /surfaces/)
+data/room-surfaces/
