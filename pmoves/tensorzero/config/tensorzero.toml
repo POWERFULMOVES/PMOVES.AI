@@ -341,6 +341,9 @@ type = "openai"
 # https://platform.minimax.io — api.minimax.io/v1 (OpenAI-compat) and
 # /anthropic (Anthropic-compat for coding tools). chatcompletion_v2 retired.
 # MiniMax-M3 is the current token-plan model. TP key is primary, PAYG fallback.
+# Canonical host everywhere is MINIMAX_API_HOST=https://api.minimax.io; the /v1
+# suffix is the OpenAI-compat path and stays literal because TensorZero does not
+# expand ${...} placeholders in api_base.
 api_base = "https://api.minimax.io/v1"
 model_name = "MiniMax-M3"
 # CORRECT AS WRITTEN -- do not "fix" this to MINIMAX_API_KEY. MiniMax-M3 is the

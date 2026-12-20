@@ -36,6 +36,6 @@ Emit a structured findings list — **no remediation code**:
 - **P2** = wrong under an edge/error path, or a contract drift a caller depends on.
 - **P3** = robustness/clarity nit.
 
-For each of the 4 classes with **no** finding, state `<class>: clean` — evidence-of-absence is a real result (Emperor-CHIT-Humility). If you could not read something you needed (generated file, external dep), say so rather than guessing.
+For each of the 4 classes with **no** finding, state `<class>: clean` — evidence-of-absence is a real result (AGInT-CHIT-Humility). If you could not read something you needed (generated file, external dep), say so rather than guessing.
 
 End with a one-line verdict: `APPROVE` / `APPROVE-WITH-NITS` / `REQUEST-CHANGES (n×P1)`.

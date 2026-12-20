@@ -467,7 +467,7 @@
     "PMOVES-Mike": {
       "upstream": "open-legal-products/mike",
       "sync": true,
-      "reason": "fork of open-legal-products/mike (MikeOSS, AGPL-3.0 legal-AI platform); parity fork on main (0 ahead / 7 behind upstream at add time), consumed as the PMOVES-Mike submodule and run on SPARK as compose project pmoves-mike (make up-mike); MiSSinGLinC validator build base — see pmoves/docs/integrations/MIKE_INTEGRATION.md",
+      "reason": "fork of open-legal-products/mike (MikeOSS, AGPL-3.0 legal-AI platform); parity fork on main (0 ahead / 7 behind upstream at add time), consumed as the PMOVES-Mike submodule and run on SPARK as compose project pmoves-mike (make up-mike); MiSSinGLinC validator build base \u2014 see pmoves/docs/integrations/MIKE_INTEGRATION.md",
       "branch": "main"
     },
     "PMOVES-natscli-CHIT-EeZz": {
@@ -516,6 +516,12 @@
       "upstream": "pipecat-ai/pipecat-mcp-server",
       "sync": true,
       "reason": "registered 2026-10-31 from the pipecat fork provenance audit (pmoves/docs/services/PIPECAT_FORK_PROVENANCE_AUDIT_2026-10-30.md, gap 2): the fork existed in the POWERFULMOVES org but had no registry entry, no workflow entry, no GH App token scope and no .gitmodules submodule, so it was prose-only and invisible to the machinery that answers upstream drift. measured 2026-10-31 against upstream main: 0 behind, 0 ahead, because upstream itself is dormant (last push 2026-02-12); the fork is therefore at parity today, but the drift check was still an open item that no mechanism could answer while the fork was unregistered. it is the voice/screen MCP server with the headless bot.py harness for the Jetson/KVM, so the decision to keep it synced is made explicit here instead of left to chance.",
+      "branch": "main"
+    },
+    "PMOVES-Cf-a-CliZe": {
+      "sync": false,
+      "upstream": "cloudflare/cf",
+      "reason": "CF-a-CLiZE (operator lane 2026-11-28): Cloudflare's agent-first cf CLI as the per-node service-branding deploy vehicle. Fork-first while the direct-upload phase and node-branding commands are built here (shared with EM-FLASH/Elder Melchor); revisit sync once the fork diverges or the work upstreams.",
       "branch": "main"
     }
   },
