@@ -445,3 +445,51 @@ def test_emit_fd_that_cannot_be_written_fails_loudly(run_mint):
 
     code, out, _cap = run_mint(["--emit", "fd", "--emit-fd", str(probe)])
     assert code == 1, out
+
+
+# ---------------------------------------------------------------------------
+# An unreachable REST URL is a clean one-line error, not a traceback.
+#
+# #3540 review P1-1: with-env.sh sets SUPABASE_REST_URL to the compose-network
+# name supabase-kong, which no host resolver answers. The minter caught only
+# HTTPError, so the URLError escaped as a traceback. HTTPError is a URLError
+# subclass, so the order of the handlers matters and is pinned here too.
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("exc", [
+    urllib.error.URLError(OSError(-2, "Name or service not known")),
+    ConnectionRefusedError(111, "Connection refused"),
+    TimeoutError("timed out"),
+])
+def test_unreachable_rest_url_is_one_clean_line(monkeypatch, stub_cards, exc):
+    sent = {}
+
+    def unreachable(req, *a, **kw):
+        sent["uuid"] = json.loads(req.data.decode("utf-8"))["token_uuid"]
+        raise exc
+
+    monkeypatch.setattr(mint.urllib.request, "urlopen", unreachable)
+    monkeypatch.setattr(sys, "argv", [
+        "mint_cipher_token.py", "--agent", "test-agent",
+        "--service-key", "svc-key-not-for-output",
+        "--rest-url", "http://supabase-kong:8000/rest/v1",
+    ])
+    out, err = io.StringIO(), io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    code = mint.main()  # a traceback here IS the defect: the test errors
+    monkeypatch.undo()
+    err_text = err.getvalue()
+    assert code == 1
+    assert out.getvalue() == "", "an unreachable mint emitted stdout"
+    assert len(err_text.strip().splitlines()) == 1, err_text
+    assert "could not reach Supabase" in err_text and "supabase-kong" in err_text
+    assert "svc-key-not-for-output" not in err_text
+    assert sent["uuid"] not in err_text and sent["uuid"].replace("-", "") not in err_text
+
+
+def test_http_error_is_still_reported_as_http_not_as_unreachable(run_mint):
+    code, out, captured = run_mint(http_error_body='{"code":"42501"}')
+    assert code == 1
+    assert "Supabase returned 409" in captured["stderr"]
+    assert "could not reach" not in captured["stderr"]

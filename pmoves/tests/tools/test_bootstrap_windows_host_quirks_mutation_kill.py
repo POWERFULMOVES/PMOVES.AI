@@ -220,8 +220,9 @@ MUTATIONS: list[Mutation] = [
         ),
         target_test="test_the_roster_table_matches_the_live_roster_and_the_live_gate",
         rationale=(
-            "`HOSTINGER_API_KEY` is a REAL variable -- but it belongs to the "
-            "sibling server `hostinger-mcp`, not to `hostinger`. An operator "
+            "`HOSTINGER_API_KEY` is a REAL variable -- it is the Docker MCP "
+            "gateway's `hostinger-mcp-server.api_token` source, not the "
+            "variable the roster's `hostinger` entry reads. An operator "
             "who sets the one the table names fixes nothing, and the "
             "WARN keeps coming back with no explanation. The ratchet checks "
             "the row against the LIVE roster entry for THAT server, so a "
@@ -281,12 +282,12 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         name="M6_the_section_drops_a_roster_server_from_the_footnote",
         old=(
-            "(`cloudflare`, `tailscale`, `huggingface`, `pmoves-cipher-local`, "
-            "`pmoves-minimax-mcp`, `composio-local`, `hostinger-mcp`)"
+            "(`tailscale`, `huggingface`, `pmoves-cipher-local`, "
+            "`pmoves-minimax-mcp`, `composio-local`)"
         ),
         new=(
-            "(`cloudflare`, `huggingface`, `pmoves-cipher-local`, "
-            "`pmoves-minimax-mcp`, `composio-local`, `hostinger-mcp`)"
+            "(`huggingface`, `pmoves-cipher-local`, "
+            "`pmoves-minimax-mcp`, `composio-local`)"
         ),
         target_test=(
             "test_every_required_roster_var_of_every_roster_server_is_covered"
