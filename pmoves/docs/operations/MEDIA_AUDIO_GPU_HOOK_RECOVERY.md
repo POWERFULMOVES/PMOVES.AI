@@ -10,7 +10,7 @@ corruption). NOT a compose bug, NOT image drift. `docker info` still lists the
 nvidia runtime — the failure is at container-create time when the hook runs.
 
 **Do NOT:** restart Docker Desktop / WSL as first move — that bounces every
-ccontainer on the node, including live A0 sidecars and engines.
+container on the node, including live A0 sidecars and engines.
 
 **Surgical recovery (this node, CPU mode):**
 
@@ -29,7 +29,7 @@ Committed in-tree so the road is repeatable.
 
 ```bash
 docker ps --format '{{.Names}} {{.Status}}' | grep media-audio   # Up
-docker exec pmoves-media-audio-1 printenv HF_TOKEN | head -c 8   # funnel token
+docker exec pmoves-media-audio-1 sh -c 'test -n "$HF_TOKEN" && echo "HF_TOKEN set"'   # funnel token present; never print it
 ```
 
 **Full GPU restore (operator, schedule a bounce window):**
