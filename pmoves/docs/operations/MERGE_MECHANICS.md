@@ -39,6 +39,19 @@ merge the wrong PR.
 `pr-closeout-audit` is the same audit without the merge, and is safe to run any
 time.
 
+### Precedence: guarded closeout outranks the generic routes on PMOVES.AI
+
+For pull requests against `POWERFULMOVES/PMOVES.AI`, this guarded closeout
+preflight is the merge route. Where another doc, skill, or harness describes a
+generic merge path — raw `gh pr merge`, the REST `/pulls/<N>/merge` endpoint,
+GitHub App / auto-merge, `fleet-fork-sync`'s App-token merge, or the generic
+Hermes/GitHub PR workflows — that route is **subordinate to this preflight on
+PMOVES.AI and must not be used here**. The generic routes remain correct for
+other repositories, including `POWERFULMOVES/<fork>` sync PRs (which must keep
+their merge-commit rule, never squash). The PR Closeout Gate workflow
+(`.github/workflows/pr-closeout-gate.yml`) uses the PMOVES GitHub App token to
+run this same guarded preflight; it is not a generic App merge route.
+
 Every PR authored by `POWERFULMOVES` reports `reviewDecision: REVIEW_REQUIRED`, and
 no approval arrives, so `gh pr merge --auto` waits forever. The last ~15 merges on
 `main` carried **zero approving reviews**. Admin merge is the established road here,

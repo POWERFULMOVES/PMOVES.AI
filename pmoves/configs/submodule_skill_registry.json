@@ -1159,7 +1159,7 @@
         "mcp-api.md"
       ],
       "agents_docs": [],
-      "$note": "CLI wrapper around PMOVES-MiniMax-MCP, used by the sidecar lane (deployed via Pinokio on operator devices). The WebUI/Agent-Zero side calls the MCP directly; the sidecar / operator-device side calls this CLI. Added 2026-08-17 by PR2 of the 6-repo fold-in slice."
+      "$note": "Standalone `mmx` CLI (fork of MiniMax-AI/cli), used by the sidecar lane (deployed via Pinokio on operator devices). It is a direct model-API client with no MCP code: it is NOT an MCP bridge and does NOT wrap PMOVES-MiniMax-MCP. The MCP server is `uvx minimax-mcp` (PMOVES-MiniMax-MCP), called directly by the WebUI/Agent-Zero side. Added 2026-08-17 by PR2 of the 6-repo fold-in slice."
     },
     "Pmoves-MiniMax-Provider-Verifier": {
       "context_tier": 3,

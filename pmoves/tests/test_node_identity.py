@@ -392,14 +392,26 @@ def test_every_declared_cipher_agent_id_names_an_active_card():
 
 
 def test_a_cipher_agent_id_is_never_the_registry_identity():
-    """If the two ever coincide, someone has copied the wrong column."""
+    """Cipher must not be fed the registry spelling by accident.
+
+    The passport identity is the one deliberate case where the card and the
+    registry key share a name (`mavis`): equality is allowed only when the
+    registry entry's own `signature` is that same name. A copied registry key
+    (`claude_5090` -> cipher `claude_5090`) still fails because the signature
+    is `5090-claude`.
+    """
+    registry = ni.load_registry()
     for node in _vocabulary():
-        registry = node.get("default_identity") or {}
+        defaults = node.get("default_identity") or {}
         for harness, agent_id in (node.get("cipher_agent_id") or {}).items():
-            assert agent_id != registry.get(harness), (
-                f"{node['canonical']}/{harness}: cipher_agent_id equals the registry "
-                f"identity {agent_id!r}; cipher refuses the registry spelling"
-            )
+            identity = defaults.get(harness)
+            if agent_id == identity:
+                signature = (registry.get(identity) or {}).get("signature")
+                assert signature == agent_id, (
+                    f"{node['canonical']}/{harness}: cipher_agent_id equals the "
+                    f"registry identity {agent_id!r}, whose signature is "
+                    f"{signature!r}; cipher refuses the registry spelling"
+                )
 
 
 def test_an_undeclared_harness_gets_a_reason_not_a_guess():
@@ -468,3 +480,32 @@ def test_the_shell_output_always_carries_the_cipher_fields():
         keys = {line.split("=", 1)[0] for line in proc.stdout.splitlines()}
         assert "PMOVES_CIPHER_AGENT_ID" in keys, (harness, proc.stdout)
         assert "PMOVES_CIPHER_AGENT_WHY" in keys, (harness, proc.stdout)
+
+
+def test_5090_minimax_code_resolves_the_mavis_passport():
+    """The 2026-12-18 passport identity: home 5090, harness minimax-code.
+
+    Resolves identity `mavis`, cipher agentId `mavis` (the card), register form
+    `MAVIS` on 5090 and `MAVIS (<node>)` off-home. Other nodes are not bound
+    until MCode actually runs there.
+    """
+    module = _module()
+    vocab = module.load_vocabulary()
+    registry = module.load_registry()
+    env = {"PMOVES_NODE_ID": "5090"}
+    node, identity, why = module.resolve_identity(
+        "minimax-code", vocab=vocab, registry=registry, env=env)
+    assert (node, identity) == ("5090", "mavis"), why
+    cipher, cwhy = module.resolve_cipher_agent_id(
+        "minimax-code", node, vocab=vocab, env=env, identity=identity, identity_required=True)
+    assert cipher == "mavis", cwhy
+    name, form, rwhy = module.resolve_register_name(identity, node, vocab=vocab, env=env)
+    assert (name, form) == ("MAVIS", "MAVIS"), rwhy
+    name_off, form_off, _ = module.resolve_register_name(identity, "4090", vocab=vocab, env={})
+    assert (name_off, form_off) == ("MAVIS", "MAVIS (4090)")
+
+    # Not bound yet on other nodes: no minimax-code default declared there.
+    for other in ("4090", "z890", "spark"):
+        got = module.resolve_identity(
+            "minimax-code", vocab=vocab, registry=registry, env={"PMOVES_NODE_ID": other})
+        assert got[1] is None, (other, got)
