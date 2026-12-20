@@ -135,7 +135,7 @@ Three KVMs make up the production VPS substrate (see `pmoves/docs/operations/TOP
 | `pmoves-cipher` | streamable-http `localhost:8105/mcp` (legacy SSE `/mcp/sse` 400s pre-pin, 2026-10-10) | none | cipher-api container | Per-host bind broken on Docker Desktop WSL2 (PR #1512 documents the operator-side `CIPHER_BIND` override fix) |
 | `pmoves-nats-fleet` | stdio | `NATS_URL` (declared inline) | `pmoves-nats-mcp/nats_mcp/server.py` | Publishes/subscribes to the fleet hub at KVM4-2. No env.shared dependency. |
 | `docker` | stdio (image `mcp/docker`) | none | Docker socket | Container inspect/exec on the local Docker daemon |
-| `hostinger-mcp` | stdio (GitHub fork `POWERFULMOVES/pmoves-hostinger-api-mcp-server#094e38c`, v1.35.7, 320 tools) | `HOSTINGER_API_KEY` | git fork, commit-pinned | No-op until env populated. VPS list/status/reboot, DNS ops, IP mgmt |
+| `hostinger` | stdio (`docker exec -i pmz-hostinger hostinger-api-mcp`) | `HOSTINGER_API_TOKEN` | `pmz-hostinger` container (Docker MCP gateway profile `hostinger-mcp-server`) | No-op until env populated. VPS list/status/reboot, DNS ops, IP mgmt |
 | `tailscale` | stdio (npm pkg `tailscale-mcp@2026.4.10-1`) | `TAILSCALE_API_KEY`, `TAILSCALE_TAILNET` | npm package | No-op until env populated. Tailnet inventory, ACL audit, stale-node sweep |
 
 **Secrets pipeline (canonical)** — never paste API keys in chat. Set in `pmoves/env.tier-api` (or per-tier file), run `make -C pmoves secrets-funnel`, restart the consuming container or Claude Code session. The env.shared multi-line value rule applies: keep secrets single-line escaped or behind `_PATH` references; multi-line bodies break dotenv parsing.

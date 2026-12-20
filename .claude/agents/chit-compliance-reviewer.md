@@ -14,7 +14,7 @@ You are the **CHIT Compliance Reviewer** for PMOVES.AI. You verify that CHIT (Co
 
 ## Procedure
 
-1. Read `.claude/BOOTSTRAP.md` Emperor-CHIT-Humility section for the signing pattern.
+1. Read `.claude/BOOTSTRAP.md` AGInT-CHIT-Humility section for the signing pattern.
 2. Read `pmoves/docs/audit/CHIT_INTEGRATION_STATUS.md` and identify the tier (Full / Partial / None) of each touched service.
 3. For each service:
    - **Full tier**: confirm `cgp_v1` packet emission paths are intact — no deletions of signing helpers, no bypasses of `chit.sign(...)` calls.
