@@ -61,6 +61,7 @@ PMOVES uses a Known Roads model: every dangerous-but-necessary operation has a c
 | Supabase crash-loop diagnosis | `pmoves/docs/operations/SUPABASE_OPERATIONS.md` | — |
 | Kong port bind silent-fail | `docker events --filter container=X` — check OOM FIRST | — |
 | Bootstrap a node onto the Docker MCP Toolkit (per-node MCP surface) | `make -C pmoves mcp-toolkit-bootstrap` + `mcp-toolkit-connect` — **run ON the node**, no raw-SSH sidestep | runbook `pmoves/docs/runbooks/MCP_TOOLKIT_NODE_BOOTSTRAP.md`; agent `fleet-node-deployer` |
+| Give Claude Code its native project MCP roster (root `.mcp.json`, per node, gitignored) | `make -C pmoves mcp-root-roster` — merges origin/main's `mcp_inventory.json` into the root file, keeps `MCP_DOCKER`, and writes ONLY servers that resolve without env (any `${VAR}` server is excluded and named on stderr as "needs launcher env"; cipher is excluded while its auth is parked). It replaces or removes only entries it wrote itself (0600 sidecar `.mcp.json.pmoves-generated.json`); hand-configured entries are kept and named; every run takes a timestamped 0600 backup; composes with `mcp-toolkit-connect` in either order. Never hand-edit or commit the root `.mcp.json` (`TAC_HARNESS_OVERLAY_MAP.md` § Claude Code native seams) | — |
 | Give an agent / drop-in model cipher memory (store + search) | § Known Road — Cipher memory for any agent or drop-in model (below) | `pmoves-cipher-memory` |
 | Add / change / remove ONE key in `pmoves/.env.local` (**operator-run**; agents stay zero-access) | `make -C pmoves env-local-{has,set,unset} KEY=NAME` — § Known Road — node-local env overlay keys (below) | — |
 | Overlay a coding harness (launcher, generator, settings template, skill) — map BEFORE build | row in `pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md` + `kind: harness` registry row with `overlay:` → `python pmoves/tools/acp_registry_map.py` (ACP `linked`?) → `make -C pmoves skills-parity` (does the skill reach every AGInT?); never sniff `--help`, exec another binary, or commit an operator path (`anti-patterns.md` § `overlay-paper-over`) | `pmoves-pair-review` class 5 |
@@ -84,8 +85,10 @@ If a rebuild manifest arrives as raw `docker compose build ...`, translate to th
 `scripts/with-env.sh` loads after the generated tier files. Nothing generates
 it, so every change used to be a hand edit with no record. That is how
 `CIPHER_DB_SERVICE_KEY=${SERVICE_ROLE_KEY}` reached a fleet node: someone copied it from
-a recipe in commit `df0218537` and it left no trail. It now points at a key
-Kong rejects (see `pmoves/docs/TAC/TAC_CIPHER.md` § `CIPHER_DB_SERVICE_KEY`).
+a recipe in commit `df0218537` and it left no trail, then expired 2026-10-21 and
+shadowed the funnel-refreshed keys. The knob is retired: cipher presents Kong's
+own key expression, and `make -C pmoves cipher-auth-check` WARNs when a node
+still sets it, in compose's env or in `.env.local` (read by presence only) (see `pmoves/docs/TAC/TAC_CIPHER.md` § Cipher's service key).
 Operator rule (2026-09-23): a key comes out the same way it should have gone
 in, on this road.
 
@@ -244,8 +247,8 @@ including paths that do not exist, so an unauthenticated 401 tells you nothing.
 
 | Your client | Use |
 |---|---|
-| Claude Code / Crush via the fleet roster (`.claude/mcp.json`) | server **`pmoves-cipher-local`** (`http://localhost:8105/mcp/sse`). This entry connects today. |
-| Same roster, other node's cipher | server `pmoves-cipher` (`http://${TS_Z890}:8105/mcp/sse`). It is refused or times out unless the serving node published beyond loopback: compose binds `"${CIPHER_BIND:-127.0.0.1}:8105:8105"`. The fix is setting `CIPHER_BIND` on the serving node, which is an operator decision. Do not delete the entry. |
+| Claude Code / Crush via the fleet roster (`.claude/mcp.json`) | server **`pmoves-cipher-local`** (`http://localhost:8105/mcp`, type `http`). This entry connects today. Moved off `/mcp/sse` 2026-10-10: the SSE pair 400s `stream is not readable` on containers built before pin a0ee2314; `/mcp` works on both. |
+| Same roster, other node's cipher | server `pmoves-cipher` (`http://${TS_Z890}:8105/mcp`). It is refused or times out unless the serving node published beyond loopback: compose binds `"${CIPHER_BIND:-127.0.0.1}:8105:8105"`. The fix is setting `CIPHER_BIND` on the serving node, which is an operator decision. Do not delete the entry. |
 | New MCP harness (Hermes, Kimi, A0-style, a drop-in model's agent loop) | **streamable-http `POST http://localhost:8105/mcp`**, which is stateless and cannot hit the legacy "Unknown session" 400. Agent Zero uses this. |
 | No MCP at all | REST: `POST /api/memory` `{agentId, content, category?, tags?}` and `GET /api/memory/search?q=&agentId=&limit=`. REST **always** refuses an `agentId` that differs from the token's agent (403), whatever `CIPHER_MCP_ENFORCE` says. |
 
@@ -732,7 +735,7 @@ Worked examples (2026-06-02 Lane-A Trivy pass): **wger** (`extras/docker/product
 | 3 | `/chit:review-sweep` | `make -C pmoves pr-monitor-chit-packet` |
 | 4 | `/chit:sign-trail` | `make -C pmoves sign-trail` |
 
-**Before merging:** `/pr-monitor --strict` (exit 0 = merge ready); `/test:pr` (tests + Testing section).
+**Before merging:** `/pr-monitor --strict` (exit 0 = merge ready); `/test:pr` (tests + Testing section). For `POWERFULMOVES/PMOVES.AI` PRs the guarded closeout preflight (`make -C pmoves pr-closeout-merge`, `.claude/skills/pmoves-pr-merge`, `MERGE_MECHANICS.md`) **outranks every generic merge route** — raw `gh pr merge`, admin REST, GitHub App/auto-merge, `fleet-fork-sync`, generic Hermes/GitHub PR workflows. Generic routes stay valid for other repos/forks.
 
 **After merging:** `/docs:reconcile --update`; `/chit:review-sweep --trail`.
 
@@ -973,7 +976,7 @@ Wave 0 of the [gap-fill roadmap](../docs/superpowers/plans/2026-05-15-pmoves-gap
 | `governance/signoff-gate.sh` | PreToolUse Bash | Blocks `gh pr merge` without 3-body ACK in `AGNOTE4482_SIGNOFF_CHECKLIST.md` |
 | `governance/known-roads-enforcer.py` | PreToolUse Bash | Redirects raw `docker compose up/restart/down` → `make -C pmoves up-*` |
 | `governance/claim-collision-pre.py` | PreToolUse Write/Edit | Blocks dual claims on `AGNOTE4482PHI.t1.md` |
-| `session-env-check.sh` (modified) | SessionStart | Appends Emperor-CHIT-Humility disclosure to `additionalContext` |
+| `session-env-check.sh` (modified) | SessionStart | Appends AGInT-CHIT-Humility disclosure to `additionalContext` |
 
 Operator opt-in snippet:
 ```jsonc
