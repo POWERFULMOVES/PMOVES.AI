@@ -31,6 +31,11 @@ SECRETS_ENSURE_KEYS deliberately excludes the JWT keys because they need
 DERIVATION, not random material (mk/codex.mk above the list) — this step is
 that derivation road for the durable source.
 
+SUPABASE_KEY is never written, present or absent: the label is oversubscribed
+(the transcribe stack reads it expecting the ANON role) while the role map
+calls it service_role, so a write would silently escalate that stack past RLS.
+See EXCLUDED_KEYS; that part of the role map still awaits adjudication.
+
 Gates and announcements are inherited, not reinvented:
 
 * rewrite gates — a value is rewritten only when this node minted it
@@ -77,6 +82,20 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 ENV_SHARED = PMOVES / "env.shared"
+
+# SUPABASE_KEY is NEVER written to the durable source, present or absent.
+# The label is oversubscribed: PMOVES-transcribe-and-fetch reads it in ~8
+# modules EXPECTING THE ANON ROLE (jwt-surface-survey 2026-12-17), while the
+# funnel's role map (_SUPABASE_JWT_KEYS) calls it service_role. fill_self_generated
+# therefore computes a service_role re-mint on any node holding an anon token
+# there -- measured on SPARK 2026-12-20: a zero-write dry run reported "would
+# converge ... SUPABASE_KEY ... role_mismatch" -- and writing it would silently
+# escalate the transcribe stack past RLS. The label keeps whatever the node
+# holds until the role map is adjudicated. scripts/supabase/converge_jwt_keys.py
+# and tools/promote_jwt_tiers.py exclude it for the same reason. The funnel's
+# in-memory pass still fills an absent SUPABASE_KEY into the tier OUTPUTS; that
+# is pre-existing behaviour and belongs to the same adjudication.
+EXCLUDED_KEYS = frozenset({"SUPABASE_KEY"})
 
 # The context keys the verifier gate judges, and where each came from -- the
 # same keys/sources secrets_sync.runtime_context builds (shell env wins over
@@ -168,7 +187,7 @@ def plan(env_path: Path = ENV_SHARED, *, environ: dict, local_services=None) -> 
     changes = {
         lb: converged[lb]
         for lb in sorted(_SUPABASE_JWT_KEYS)
-        if converged.get(lb) != vals.get(lb)
+        if lb not in EXCLUDED_KEYS and converged.get(lb) != vals.get(lb)
     }
     return DurablePlan(status="planned", events=events, changes=changes, context=context, sources=sources)
 
@@ -260,7 +279,10 @@ def announce(
             "Recreate the consumers once (see the Known Roads above).",
             file=out,
         )
-    elif not failed and not durable_plan.events:
+    elif not failed and not durable_plan.changes:
+        # Keyed on the durable WRITE SET, not on events: an excluded label
+        # (EXCLUDED_KEYS) emits an event on every run, and keying on events
+        # would silence this line for good on such nodes.
         print(f"[{tag}] env.shared already live -- nothing to converge (next funnel is a no-op)", file=out)
 
 

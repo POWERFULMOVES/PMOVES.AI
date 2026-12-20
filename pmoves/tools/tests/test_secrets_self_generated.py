@@ -985,10 +985,12 @@ def test_durable_converges_a_stale_source_in_one_pass(tmp_path, monkeypatch, cap
     assert vals["SUPABASE_ANON_KEY"] == tokens["donor"]
     assert vals["ANON_KEY"] == vals["NEXT_PUBLIC_SUPABASE_ANON_KEY"] == tokens["donor"]
     # the service_role mints converge onto ONE fresh rolling key, including
-    # the two labels that were ABSENT from env.shared
+    # SUPABASE_SERVICE_ROLE_KEY, which was ABSENT from env.shared. SUPABASE_KEY
+    # (also absent) is deliberately NOT filled: oversubscribed label.
     svc = {vals[k] for k in ("SUPABASE_SERVICE_KEY", "SUPABASE_SERVICE_ROLE_KEY",
-                             "SERVICE_ROLE_KEY", "SUPABASE_KEY")}
+                             "SERVICE_ROLE_KEY")}
     assert len(svc) == 1
+    assert "SUPABASE_KEY" not in vals
     claims = _decode_claims(svc.pop())
     assert claims["role"] == "service_role"
     assert claims["exp"] > int(time.time()) + 9 * 365 * 86400
@@ -1039,10 +1041,12 @@ def test_the_funnel_adopts_after_durable_convergence(tmp_path, monkeypatch):
     vals = parse_env_file(p)
     events: list = []
     out = fill_self_generated(vals, context={**vals}, events=events, local_services=_SERVICES)
-    assert [(e["action"], e["reason"]) for e in events] == []
+    # Nothing is re-minted. The ONE permitted event is the funnel's pre-existing
+    # fill of an absent SUPABASE_KEY into the tier OUTPUTS: the durable step
+    # never writes that label (oversubscribed; see dc.EXCLUDED_KEYS).
+    assert [(e["label"], e["action"]) for e in events] == [("SUPABASE_KEY", "filled")], events
     for lb in ("ANON_KEY", "SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-               "SUPABASE_SERVICE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SERVICE_ROLE_KEY",
-               "SUPABASE_KEY"):
+               "SUPABASE_SERVICE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SERVICE_ROLE_KEY"):
         assert out[lb] == vals[lb], lb
 
 
@@ -1102,12 +1106,36 @@ def test_durable_shell_env_shadows_the_file_context(tmp_path):
     # only the ABSENT labels move; every stale label is refused (the refusal
     # reason carries the expired_ prefix where the why was expiry)
     assert set(plan_empty.changes) == {
-        "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_KEY"}
+        "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"}
     assert {e["reason"] for e in plan_empty.events if e["action"] == "left_unchanged"} == {
         "empty_SUPABASE_RUNTIME", "expired_empty_SUPABASE_RUNTIME"}
     assert all(e["action"] != "reminted" for e in plan_empty.events)
     plan_compose = dc.plan(p, environ={"SUPABASE_RUNTIME": "compose"}, local_services=_SERVICES)
     assert set(plan_compose.changes) == {
         "ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_KEY",
-        "SUPABASE_SERVICE_ROLE_KEY", "SERVICE_ROLE_KEY", "SUPABASE_KEY"}
+        "SUPABASE_SERVICE_ROLE_KEY", "SERVICE_ROLE_KEY"}
     assert plan_compose.changes["ANON_KEY"] == tokens["donor"]
+
+
+def test_durable_never_writes_supabase_key(tmp_path, monkeypatch, capsys):
+    """SUPABASE_KEY is oversubscribed: the transcribe stack reads it expecting
+    the ANON role while the role map calls it service_role. Measured on SPARK
+    2026-12-20 (zero-write dry run): the step computed a service_role re-mint
+    for a node holding an anon token there. It must leave whatever the node
+    holds -- an anon token byte-identical, or nothing -- and never write."""
+    p, tokens, _ = _durable_env(tmp_path)
+    _durable_isolate(monkeypatch)
+
+    assert dc.main(["--env-file", str(p)]) == 0  # absent stays absent
+    assert "SUPABASE_KEY" not in parse_env_file(p)
+
+    # An anon token stays byte-identical whatever the runtime context says.
+    p.write_text(p.read_text(encoding="utf-8") + f"SUPABASE_KEY={tokens['donor']}\n", encoding="utf-8")
+    for environ in ({}, {"SUPABASE_RUNTIME": "compose"}):
+        durable_plan = dc.plan(p, environ=environ, local_services=_SERVICES)
+        assert durable_plan.status == "planned" and durable_plan.changes == {}, environ
+    capsys.readouterr()
+    assert dc.main(["--env-file", str(p)]) == 0
+    assert parse_env_file(p)["SUPABASE_KEY"] == tokens["donor"]
+    out = capsys.readouterr().out
+    assert "SUPABASE_KEY" in out and tokens["donor"] not in out  # named, never shown
