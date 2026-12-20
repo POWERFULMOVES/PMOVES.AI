@@ -115,8 +115,13 @@ nodes:
   - PMOVES-Z890
   default_identity:
     claude-code: claude_z890
+    # Second node for the passport identity (2026-12-20): MCode runs here too,
+    # so the same persistent agent `mavis` binds off-home and signs
+    # `MAVIS (z890)`. Home stays 5090.
+    minimax-code: mavis
   cipher_agent_id:
     claude-code: z890-claude
+    minimax-code: mavis
 - canonical: knuckles
   kind: node
   reach: pmoves-b850-ai-top
