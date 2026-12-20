@@ -3,6 +3,12 @@
 This lane turns an open PR into an evidence-backed merge without weakening the
 existing review, CI, task-list, or branch-freshness gates.
 
+For `POWERFULMOVES/PMOVES.AI` PRs this guarded closeout preflight **outranks
+every generic merge route** (raw `gh pr merge`, admin REST merge, GitHub
+App/auto-merge, `fleet-fork-sync`, generic Hermes/GitHub PR workflows). Those
+routes remain valid for other repositories and forks. See
+`.claude/skills/pmoves-pr-merge` and `MERGE_MECHANICS.md`.
+
 ## Contract
 
 A PR is closeout-ready only when all of the following are true:
