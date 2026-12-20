@@ -5850,6 +5850,10 @@ docs-reconcile-json: ## Living document freshness report (JSON output)
 skills-parity: ## Which harnesses see which skills (report; ARGS=--strict to gate, --json for machine output)
 	@$(PYTHON) tools/skills_parity.py $(ARGS)
 
+.PHONY: skills-project
+skills-project: ## Project the PMOVES-skills catalog and .claude/skills into every harness's skills dir (copies, gitignored; FORCE=1 ignores the freshness stamp). Launchers call this fragment themselves.
+	@bash -c '. "$(CURDIR)/scripts/pm-skills-project.sh"; pm_skills_project "$(CURDIR)/.." "$${FORCE:-0}"; echo "[skills-project] $$PM_SKILLS_LINE" >&2; [ "$$PM_SKILLS_OK" != "0" ] || exit 1'
+
 # Renamed from docs-render-living: it silently shadowed the Lane 2228
 # registry iterator (make keeps the LAST single-colon recipe) — same
 # duplicate-target class as the #2339 fix for juicefs-status et al.
