@@ -274,6 +274,7 @@ geometry_bridge: Optional[GeometryBridge] = None
 # Voice "S1" registry (preloaded in lifespan; None until startup runs).
 voice_registry: Optional[VoiceRegistry] = None
 voice_registry_task: Optional[asyncio.Task] = None
+announce_task: Optional[asyncio.Task] = None
 
 
 def _resolve_voice_profile(request: "SynthesizeRequest") -> bool:
@@ -498,7 +499,7 @@ class ValidateResponse(BaseModel):
 async def lifespan(app: FastAPI):
     """Application lifespan - startup and shutdown with NATS service announcement."""
     global vibevoice_provider, whisper_provider, ultimate_tts_provider, voicebox_provider, omnivoice_provider, nats_client
-    global voice_registry, voice_registry_task
+    global voice_registry, voice_registry_task, announce_task
 
     logger.info("Starting Flute Gateway...")
 
@@ -553,6 +554,18 @@ async def lifespan(app: FastAPI):
         nats_client = await nats.connect(NATS_URL)
         logger.info("Connected to NATS at %s", NATS_URL_REDACTED)
 
+        # Heartbeat interval, parsed once: fleet-sentinel gates staleness on
+        # announce_interval_s, so the initial announce and the heartbeat must
+        # agree on the same value.
+        try:
+            _announce_interval = float(os.getenv("SERVICE_ANNOUNCE_INTERVAL_S", "60"))
+        except ValueError:
+            logger.warning(
+                "SERVICE_ANNOUNCE_INTERVAL_S=%r is not a number — using default 60s",
+                os.getenv("SERVICE_ANNOUNCE_INTERVAL_S"),
+            )
+            _announce_interval = 60.0
+
         # Announce service on NATS after connection is established
         if NATS_ANNOUNCE_AVAILABLE:
             try:
@@ -564,12 +577,45 @@ async def lifespan(app: FastAPI):
                     health_check=health_check,
                     tier=ServiceTier.MEDIA,
                     port=port,
-                    metadata={"version": "0.1.0", "publishes": ["tokenism.geometry.event.v1"]},
+                    metadata={"version": "0.1.0", "publishes": ["tokenism.geometry.event.v1"], "announce_interval_s": _announce_interval},
                     retry=True,
                 )
                 logger.info("NATS service announcement published: %s at %s", slug, url)
             except Exception as e:
                 logger.warning("Failed to publish NATS service announcement: %s", _scrub_exc(e, NATS_URL))
+
+        # Heartbeat: re-announce periodically so fleet-sentinel's
+        # last_announce_age_s stays bounded instead of growing forever from
+        # a single startup publish (measured 67,360s stale on spark 2026-11-19).
+        async def _announce_heartbeat() -> None:
+            interval = _announce_interval
+            if interval <= 0:
+                return
+            while True:
+                await asyncio.sleep(interval)
+                if not NATS_ANNOUNCE_AVAILABLE:
+                    continue
+                try:
+                    await announce_service(
+                        nats_url=NATS_URL,
+                        slug=slug,
+                        name=name,
+                        url=url,
+                        health_check=health_check,
+                        tier=ServiceTier.MEDIA,
+                        port=port,
+                        # fleet-sentinel gates staleness on announce_interval_s;
+                        # absent it, the heartbeat looks like a one-shot announcer.
+                        metadata={"version": "0.1.0", "publishes": ["tokenism.geometry.event.v1"], "announce_interval_s": interval},
+                        # retry=False: a retry=True announce loops with exponential
+                        # backoff inside this heartbeat tick, parking the task and
+                        # unbounding the very staleness the heartbeat exists to bound.
+                        retry=False,
+                    )
+                except Exception as e:  # noqa: BLE001 - heartbeat must survive transient NATS errors
+                    logger.warning("Announce heartbeat failed (will retry): %s", _scrub_exc(e, NATS_URL))
+
+        announce_task = asyncio.create_task(_announce_heartbeat())
     except Exception as e:
         logger.warning("NATS connection failed: %s (continuing without NATS)", _scrub_exc(e, NATS_URL))
         nats_client = None
@@ -597,6 +643,12 @@ async def lifespan(app: FastAPI):
 
     # Shutdown
     logger.info("Shutting down Flute Gateway...")
+    if announce_task and not announce_task.done():
+        announce_task.cancel()
+        try:
+            await announce_task
+        except asyncio.CancelledError:
+            pass
     if _cgp_task and not _cgp_task.done():
         _cgp_task.cancel()
         try:
