@@ -30,10 +30,12 @@ the mismatched lines, through the surgical single-line writer that
 
 What it will NOT do -- each a recorded decision, not an oversight:
 
-* SUPABASE_KEY: deliberately excluded. The label is oversubscribed:
-  PMOVES-transcribe-and-fetch reads it expecting the ANON role while
-  semantic-cache reads it as a service key, so overwriting it silently
-  escalates the transcribe stack past RLS (jwt-surface-survey 2026-12-17).
+* SUPABASE_KEY: deliberately excluded. The label is oversubscribed. Its 14
+  readers in PMOVES-transcribe-and-fetch document it as anon in 7 places and
+  as a service key elsewhere, most of them write with it, and none decodes
+  the token or asserts a role (measured 2026-12-20). Overwriting it would
+  pick a side in an undecided question; the role map owes it an explicit
+  adjudication.
 * JWT_SECRET / SUPABASE_JWT_SECRET: the mint secrets are not keys. Aligning
   them is an operator decision (register 2026-12-17T14:03:03Z) and
   ``make auth-alignment`` is their checker.
