@@ -170,3 +170,101 @@ def test_compose_var_regex_extracts_empty_defaults() -> None:
     assert m.group(1) == "MCP_SERVER_TOKEN"
     assert m.group(2) == ":-"
     assert m.group(3) == ""
+
+
+# --- per-node signing keys (ml.keys) -------------------------------------
+
+
+def _audit_module():
+    sys.path.insert(0, str(REPO_ROOT / "pmoves" / "scripts"))
+    try:
+        import audit_naming_drift as aud
+    finally:
+        sys.path.pop(0)
+    return aud
+
+
+def _card(**kw):
+    card = {
+        "card_id": "00000000-0000-4000-8000-0000000000a1",
+        "issued_at": "2026-12-20T00:00:00Z",
+        "active": True,
+        "ml": {"primary_method": "ssh"},
+        "h": {"agent_id": "mavis", "glyph": "M", "color": "#7C3AED", "role": "agent"},
+    }
+    card.update(kw)
+    return card
+
+
+def _run_cards(tmp_path, monkeypatch, cards, signatures=None):
+    import yaml
+
+    aud = _audit_module()
+    cards_path = tmp_path / "cards.yaml"
+    cards_path.write_text(yaml.safe_dump({"cards": cards}), encoding="utf-8")
+    sig_path = tmp_path / "agent_signatures.yaml"
+    sig_path.write_text(
+        yaml.safe_dump({"signatures": signatures or {"mavis": {}}}), encoding="utf-8"
+    )
+    vocab_path = tmp_path / "node-vocabulary.yaml"
+    vocab_path.write_text(
+        "nodes:\n- canonical: '5090'\n  aliases: ['5090']\n- canonical: z890\n  aliases: [z890]\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(aud, "SIGNING_CARDS", cards_path)
+    monkeypatch.setattr(aud, "AGENT_SIGNATURES", sig_path)
+    monkeypatch.setattr(aud, "NODE_VOCABULARY", vocab_path)
+    report = aud.Report()
+    aud.check_signing_cards(report)
+    return report
+
+
+def _checks(report):
+    return {f.check for f in report.findings}
+
+
+def test_valid_node_keys_raise_nothing(tmp_path, monkeypatch):
+    card = _card()
+    card["ml"]["keys"] = [
+        {"node": "5090", "ssh_allowed_signers_line": "a@example.com ssh-ed25519 K1 c"},
+        {"node": "z890", "ssh_allowed_signers_line": "b@example.com ssh-ed25519 K2 c"},
+    ]
+    report = _run_cards(tmp_path, monkeypatch, [card])
+    assert not {c for c in _checks(report) if c.startswith("card.key")}, _checks(report)
+
+
+def test_duplicate_key_node_is_p0(tmp_path, monkeypatch):
+    card = _card()
+    card["ml"]["keys"] = [
+        {"node": "z890", "ssh_allowed_signers_line": "a@example.com ssh-ed25519 K1 c"},
+        {"node": "z890", "ssh_allowed_signers_line": "b@example.com ssh-ed25519 K2 c"},
+    ]
+    report = _run_cards(tmp_path, monkeypatch, [card])
+    assert "card.key_node_unique" in _checks(report)
+
+
+def test_undeclared_key_node_is_p1(tmp_path, monkeypatch):
+    card = _card()
+    card["ml"]["keys"] = [
+        {"node": "not-a-node", "ssh_allowed_signers_line": "a@example.com ssh-ed25519 K1 c"},
+    ]
+    report = _run_cards(tmp_path, monkeypatch, [card])
+    assert "card.key_node_declared" in _checks(report)
+
+
+def test_key_without_line_is_p0(tmp_path, monkeypatch):
+    card = _card()
+    card["ml"]["keys"] = [{"node": "z890"}]
+    report = _run_cards(tmp_path, monkeypatch, [card])
+    assert "card.key_line" in _checks(report)
+
+
+def test_reused_allowed_signers_line_is_p1(tmp_path, monkeypatch):
+    line = "a@example.com ssh-ed25519 K1 c"
+    first = _card()
+    first["ml"]["keys"] = [{"node": "z890", "ssh_allowed_signers_line": line}]
+    second = _card(card_id="00000000-0000-4000-8000-0000000000a2")
+    second["h"] = {**second["h"], "agent_id": "other"}
+    second["ml"]["keys"] = [{"node": "5090", "ssh_allowed_signers_line": line}]
+    report = _run_cards(tmp_path, monkeypatch, [first, second], signatures={"mavis": {}, "other": {}})
+    assert "card.key_line_unique" in _checks(report)
