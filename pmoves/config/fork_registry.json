@@ -538,9 +538,9 @@
     },
     "PMOVES-a0liTTi": {
       "upstream": "agent0ai/a0lite",
-      "sync": true,
+      "sync": false,
       "branch": "main",
-      "reason": "registered 2026-12-20 from the MiniMax fork survey. measured 2026-12-20: fork head 222b333 (Release 0.16.0, 2026-12-18) is an upstream commit, so the fork carries no PMOVES delta, and upstream has since moved to 9e1744d (Release 0.18.0, 2026-12-20) - two releases in two days, which is faster than any manual bump can follow. sync:true, with the fork-sync.yml FORKS row and App-scope entry added in this same change, because a no-delta mirror fast-forwards safely and this is exactly the drift the registry exists to stop. The App-token scope widening is the deliberate, reviewable act this registry asks for rather than a default; if the App installation does not cover this repo the token mint fails loudly instead of silently, and the operator should confirm installation coverage on review."
+      "reason": "registered 2026-12-20 from the MiniMax fork survey. measured 2026-12-20: fork head 222b333 (Release 0.16.0, 2026-12-18) is an upstream commit, so the fork carries no PMOVES delta, and upstream has since moved to 9e1744d (Release 0.18.0, 2026-12-20) - two releases in two days, which is faster than any manual bump can follow. sync:false for now, NOT by preference: this is the fork that most obviously wants auto-sync, but promoting it needs a FORKS row plus an App-scope entry in .github/workflows/fork-sync.yml, and the App token this lane writes with is refused on workflow files (measured 2026-12-20: 403 'without workflows permission'). The two lines are recorded in the PR body so the operator can apply them and flip this to sync:true in one reviewable act."
     },
     "PMOVES-MiniMax-M2.7": {
       "upstream": "MiniMax-AI/MiniMax-M2.7",
@@ -550,9 +550,9 @@
     },
     "Pmoves-Minimax-skills": {
       "upstream": "MiniMax-AI/skills",
-      "sync": true,
+      "sync": false,
       "branch": "main",
-      "reason": "registered 2026-12-20 from the MiniMax fork survey. This fork IS consumed: skills/PMOVES-skills tracks it as a submodule under sources/ on PMOVES.AI-Edition-Hardened, and skills/README.md states that main on that fork stays byte-identical to upstream so fork-sync is always a fast-forward. measured 2026-12-20: fork head 60aaae5 (2026-04-18) is an upstream commit (no delta) while upstream head is 02853d8 (2026-11-10) - the fork is roughly seven months behind, which breaks that documented fast-forward contract precisely because an unregistered fork appears in no sync list at all. sync:true, with the fork-sync.yml FORKS row and App-scope entry added in this same change; same installation-coverage caveat as PMOVES-a0liTTi."
+      "reason": "registered 2026-12-20 from the MiniMax fork survey. This fork IS consumed: skills/PMOVES-skills tracks it as a submodule under sources/ on PMOVES.AI-Edition-Hardened, and skills/README.md states that main on that fork stays byte-identical to upstream so fork-sync is always a fast-forward. measured 2026-12-20: fork head 60aaae5 (2026-04-18) is an upstream commit (no delta) while upstream head is 02853d8 (2026-11-10) - the fork is roughly seven months behind, which breaks that documented fast-forward contract precisely because an unregistered fork appears in no sync list at all. sync:false for now, NOT by preference: promoting it needs a FORKS row plus an App-scope entry in .github/workflows/fork-sync.yml, and the App token this lane writes with is refused on workflow files (measured 2026-12-20: PUT .github/workflows/fork-sync.yml returns 403 'without workflows permission'). The two lines are recorded in the PR body so the operator can apply them and flip this to sync:true in one reviewable act; until then the drift is visible here instead of silent."
     },
     "Pmoves-awesome-minimax-h3-integration": {
       "upstream": "MiniMax-AI/awesome-minimax-h3-integration",
