@@ -52,7 +52,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 # Default paths; override via env or CLI flags.
-REPO_ROOT_DEFAULT = Path(os.environ.get("PMOVES_REPO_ROOT", Path.cwd()))
+# Resolved from this file (pmoves/tools/jwt_rotate.py), not the caller's cwd, so a
+# stray env.tier-supabase in whatever directory the shell is in is never rotated.
+REPO_ROOT_DEFAULT = Path(os.environ.get("PMOVES_REPO_ROOT") or Path(__file__).resolve().parents[2])
 TIER_SUPABASE_DEFAULT = REPO_ROOT_DEFAULT / "pmoves" / "env.tier-supabase"
 PMOVES_DIR = REPO_ROOT_DEFAULT / "pmoves"
 
@@ -67,6 +69,14 @@ ROTATION_VARS = (
     "SUPABASE_SERVICE_ROLE_KEY",
     "SUPABASE_SERVICE_KEY",
 )
+
+# Alias -> the primary whose new value it must carry after a rotation.
+ROTATION_ALIASES = {
+    "SUPABASE_JWT_SECRET": "JWT_SECRET",
+    "SUPABASE_ANON_KEY": "ANON_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY": "SERVICE_ROLE_KEY",
+    "SUPABASE_SERVICE_KEY": "SERVICE_ROLE_KEY",
+}
 
 # The 13 canonical Supabase self-hosted consumers enumerated by the survey
 # in `pmoves/tools/jwt_rotate.py::enumerate_consumers`. Pinned by the test
@@ -137,10 +147,9 @@ def keygen(secret: Optional[str] = None) -> Dict[str, str]:
 # Env-file I/O
 # ---------------------------------------------------------------------------
 def read_env(path: Path) -> Dict[str, str]:
-    """Parse a tier env file (KEY=VALUE) into a dict. Preserves comments and
-    blank lines via a separate index map. Returns a flat dict of keys; the
-    writer uses `replace_value` to mutate a single key in place when
-    possible."""
+    """Parse a tier env file (KEY=VALUE) into a flat dict. Comments and blank
+    lines are skipped, not kept; `write_env_replace` is what rewrites single
+    keys in place and leaves the rest of the file untouched."""
     if not path.exists():
         raise FileNotFoundError(f"env file not found: {path}")
     out: Dict[str, str] = {}
@@ -234,7 +243,7 @@ def write_env_replace(path: Path, replacements: Dict[str, str]) -> Path:
 # or env.shared, so the runbook can claim full coverage (not "the 4 the v0
 # happened to recreate").
 # ---------------------------------------------------------------------------
-SERVICE_TOP = re.compile(r"^  ([a-z0-9][a-z0-9_.-]*)\s*:\s*$")
+SERVICE_TOP = re.compile(r"^( +)([a-z0-9][a-z0-9_.-]*)\s*:\s*(#.*)?$")
 JWT_ANCHORS = (
     "tier-supabase-hardened",
     "tier-supabase-hardened-ro",
@@ -297,6 +306,7 @@ def parse_consumers(text: str) -> Dict[str, List[str]]:
     cur_service: Optional[str] = None
     cur_reasons: List[str] = []
     svc_indent = -1
+    service_indent: Optional[int] = None
 
     def flush() -> None:
         if cur_service is not None and cur_reasons:
@@ -319,9 +329,12 @@ def parse_consumers(text: str) -> Dict[str, List[str]]:
             cur_reasons = []
             continue
         m = SERVICE_TOP.match(stripped)
-        if m and indent == 2:
+        if m and service_indent is None:
+            # The first service line sets the indent for this file (2 or 4 spaces).
+            service_indent = len(m.group(1))
+        if m and indent == service_indent:
             flush()
-            cur_service = m.group(1)
+            cur_service = m.group(2)
             cur_reasons = []
             continue
         if cur_service is None:
@@ -330,7 +343,7 @@ def parse_consumers(text: str) -> Dict[str, List[str]]:
             if re.search(r"<<\s*:\s*\*" + re.escape(anchor), line):
                 cur_reasons.append(f"anchor:{anchor}")
         for ef in JWT_ENV_FILES:
-            if re.search(r"-\s*" + re.escape(ef) + r"\s*$", line):
+            if re.search(r"-\s*" + re.escape(ef) + r"\s*(#.*)?$", line):
                 cur_reasons.append(f"env_file:{ef}")
     flush()
     return out
@@ -460,7 +473,7 @@ def _build_argparser() -> argparse.ArgumentParser:
         description="PMOVES JWT secret rotation tool (companion to RUNBOOK-5090-JWT-ROTATION.md).",
     )
     p.add_argument("--repo-root", type=Path, default=REPO_ROOT_DEFAULT,
-                   help="Path to the PMOVES.AI repo root (default: $PMOVES_REPO_ROOT or cwd).")
+                   help="Path to the PMOVES.AI repo root (default: $PMOVES_REPO_ROOT, else this checkout).")
     sub = p.add_subparsers(dest="command", required=True)
 
     sub.add_parser("backup", help="Back up env.tier-supabase to a timestamped copy.")
@@ -552,13 +565,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("# dry-run: no backup taken, no file written")
             return 0
         backup = backup_env(tier_supabase)
-        # Build the replacement map. For each rotation var, also update the
-        # SUPABASE_-prefixed alias if it exists in the file.
-        replacements: Dict[str, str] = {}
-        for key in ROTATION_VARS:
-            replacements[key] = new.get(key, "")
-        # Don't blank keys that weren't generated; remove entries with "".
-        replacements = {k: v for k, v in replacements.items() if v}
+        # Build the replacement map: the three primaries always, plus every
+        # SUPABASE_-prefixed alias that already exists in the file, so no alias
+        # is left carrying the old secret or keys signed with it.
+        replacements: Dict[str, str] = dict(new)
+        for alias, primary in ROTATION_ALIASES.items():
+            if alias in existing:
+                replacements[alias] = new[primary]
         write_env_replace(tier_supabase, replacements)
         # Print the operator-actionable summary
         print(f"rotated: {tier_supabase}")

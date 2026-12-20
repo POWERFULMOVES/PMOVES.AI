@@ -140,32 +140,48 @@ class BackupFirstTests(unittest.TestCase):
 
     def test_rotate_takes_backup_before_writing(self):
         """A regression where rotate writes before backing up would lock the
-        operator out of the rollback path. The script's `rotate` command
-        must call backup_env BEFORE write_env_replace. Pinned by a CLI-level
-        test that runs the script directly (not as -m pmoves.*) and asserts
-        the backup exists after a successful rotate call."""
-        # Stage a fake env.tier-supabase in the tmp dir
-        # Run the script's backup subcommand directly
+        operator out of the rollback path. Runs the real `rotate` command
+        against a fake repo and checks that the backup holds the OLD values
+        while the file holds new ones."""
         script_path = REPO / "pmoves" / "tools" / "jwt_rotate.py"
-        # Set the env file path to live in self.tmp
-        tier = self.tmp / "env.tier-supabase"
-        tier.write_text("JWT_SECRET=old\nANON_KEY=old\n", encoding="utf-8")
-        # Build a fake "repo root" with the expected env path layout
-        fake_repo = self.tmp / "fake_repo"
-        fake_pmoves = fake_repo / "pmoves"
+        fake_pmoves = self.tmp / "fake_repo" / "pmoves"
         fake_pmoves.mkdir(parents=True)
-        (fake_pmoves / "env.tier-supabase").write_text(
-            "JWT_SECRET=old\nANON_KEY=old\n", encoding="utf-8"
-        )
+        tier = fake_pmoves / "env.tier-supabase"
+        tier.write_text("JWT_SECRET=old\nANON_KEY=old\nSERVICE_ROLE_KEY=old\n", encoding="utf-8")
         result = subprocess.run(
-            [sys.executable, str(script_path), "--repo-root", str(fake_repo), "backup"],
-            capture_output=True, text=True, timeout=30,
+            [sys.executable, str(script_path), "--repo-root", str(fake_pmoves.parent), "rotate"],
+            capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(result.returncode, 0, msg=result.stderr)
-        self.assertIn("backup written:", result.stdout)
-        # The backup file should now exist
-        backups = list((fake_pmoves).glob("env.tier-supabase.bak.*"))
+        backups = list(fake_pmoves.glob("env.tier-supabase.bak.*"))
         self.assertEqual(len(backups), 1, f"expected 1 backup, got {len(backups)}")
+        self.assertEqual(jwt_rotate.read_env(backups[0])["JWT_SECRET"], "old")
+        self.assertNotEqual(jwt_rotate.read_env(tier)["JWT_SECRET"], "old")
+
+    def test_rotate_updates_supabase_aliases_present_in_file(self):
+        """SUPABASE_-prefixed aliases must carry the new values, or consumers
+        that read them (Archon/cipher read SUPABASE_SERVICE_KEY) keep the old
+        secret. Aliases that are absent are not added."""
+        script_path = REPO / "pmoves" / "tools" / "jwt_rotate.py"
+        fake_pmoves = self.tmp / "alias_repo" / "pmoves"
+        fake_pmoves.mkdir(parents=True)
+        tier = fake_pmoves / "env.tier-supabase"
+        tier.write_text(
+            "JWT_SECRET=old\nSUPABASE_JWT_SECRET=old\nANON_KEY=old\nSUPABASE_ANON_KEY=old\n"
+            "SERVICE_ROLE_KEY=old\nSUPABASE_SERVICE_KEY=old\n",
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            [sys.executable, str(script_path), "--repo-root", str(fake_pmoves.parent), "rotate"],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        env = jwt_rotate.read_env(tier)
+        self.assertEqual(env["SUPABASE_JWT_SECRET"], env["JWT_SECRET"])
+        self.assertEqual(env["SUPABASE_ANON_KEY"], env["ANON_KEY"])
+        self.assertEqual(env["SUPABASE_SERVICE_KEY"], env["SERVICE_ROLE_KEY"])
+        self.assertNotEqual(env["JWT_SECRET"], "old")
+        self.assertNotIn("SUPABASE_SERVICE_ROLE_KEY", env)
 
 
 # ---------------------------------------------------------------------------
@@ -184,6 +200,19 @@ class ConsumerEnumerationTests(unittest.TestCase):
         }
         self.assertEqual(set(jwt_rotate.CANONICAL_SUPABASE_CONSUMERS), expected)
         self.assertEqual(len(jwt_rotate.CANONICAL_SUPABASE_CONSUMERS), 13)
+
+    def test_parse_consumers_handles_four_space_indent_and_trailing_comment(self):
+        text = (
+            "services:\n"
+            "    supabase-kong:\n"
+            "        env_file:\n"
+            "            - env.tier-supabase # see notes\n"
+            "    other:\n"
+            "        image: busybox\n"
+        )
+        found = jwt_rotate.parse_consumers(text)
+        self.assertIn("supabase-kong", found)
+        self.assertNotIn("other", found)
 
     def test_enumerate_finds_canonical_supabase_consumers(self):
         consumers = jwt_rotate.enumerate_consumers()
