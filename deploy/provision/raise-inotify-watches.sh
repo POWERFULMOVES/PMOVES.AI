@@ -38,18 +38,23 @@ if (( current_watches >= TARGET_WATCHES && current_instances >= TARGET_INSTANCES
   exit 0
 fi
 
-sysctl -w "fs.inotify.max_user_watches=${TARGET_WATCHES}"
-sysctl -w "fs.inotify.max_user_instances=${TARGET_INSTANCES}"
+# Never lower a limit that is already above its target: each limit becomes
+# max(current, target) on its own, so raising one does not reduce the other.
+new_watches=$(( current_watches > TARGET_WATCHES ? current_watches : TARGET_WATCHES ))
+new_instances=$(( current_instances > TARGET_INSTANCES ? current_instances : TARGET_INSTANCES ))
+
+sysctl -w "fs.inotify.max_user_watches=${new_watches}"
+sysctl -w "fs.inotify.max_user_instances=${new_instances}"
 
 cat > "$CONF_FILE" <<EOF
 # PMOVES fleet: watcher-heavy agent harnesses (kimi-code, OpenCode, VS Code)
 # exhaust the 65536 default watching the 60+-submodule repo trees.
 # Applied 2026-12-17 after kimi-pmoves ENOSPC on PMOVES-SPARK.
-fs.inotify.max_user_watches=${TARGET_WATCHES}
-fs.inotify.max_user_instances=${TARGET_INSTANCES}
+fs.inotify.max_user_watches=${new_watches}
+fs.inotify.max_user_instances=${new_instances}
 EOF
 chmod 644 "$CONF_FILE"
 
-echo "Raised: watches ${current_watches} -> ${TARGET_WATCHES}, instances ${current_instances} -> ${TARGET_INSTANCES}"
+echo "Raised: watches ${current_watches} -> ${new_watches}, instances ${current_instances} -> ${new_instances}"
 echo "Persisted to ${CONF_FILE}"
 echo "Verify any launcher that failed with ENOSPC (kimi-pmoves) now starts."

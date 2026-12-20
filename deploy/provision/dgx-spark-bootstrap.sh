@@ -222,18 +222,22 @@ raise_inotify_watches() {
   # See deploy/provision/raise-inotify-watches.sh for the standalone form.
   local target_watches=524288
   local target_instances=512
-  local current
-  current="$(sysctl -n fs.inotify.max_user_watches)"
-  if (( current >= target_watches )); then
-    log "fs.inotify.max_user_watches already ${current} — nothing to do"
+  local cur_watches cur_instances new_watches new_instances
+  cur_watches="$(sysctl -n fs.inotify.max_user_watches)"
+  cur_instances="$(sysctl -n fs.inotify.max_user_instances)"
+  if (( cur_watches >= target_watches && cur_instances >= target_instances )); then
+    log "fs.inotify already watches=${cur_watches} instances=${cur_instances} — nothing to do"
     return 0
   fi
 
-  sysctl -w "fs.inotify.max_user_watches=${target_watches}"
-  sysctl -w "fs.inotify.max_user_instances=${target_instances}"
+  # Check each limit on its own and never lower one that is already higher.
+  new_watches=$(( cur_watches > target_watches ? cur_watches : target_watches ))
+  new_instances=$(( cur_instances > target_instances ? cur_instances : target_instances ))
+  sysctl -w "fs.inotify.max_user_watches=${new_watches}"
+  sysctl -w "fs.inotify.max_user_instances=${new_instances}"
   printf 'fs.inotify.max_user_watches=%s\nfs.inotify.max_user_instances=%s\n' \
-    "${target_watches}" "${target_instances}" > /etc/sysctl.d/99-pmoves-inotify.conf
-  log "inotify raised: watches ${current} -> ${target_watches} (persisted)"
+    "${new_watches}" "${new_instances}" > /etc/sysctl.d/99-pmoves-inotify.conf
+  log "inotify raised: watches ${cur_watches} -> ${new_watches}, instances ${cur_instances} -> ${new_instances} (persisted)"
 }
 
 # ------------------------------------------------------------------
