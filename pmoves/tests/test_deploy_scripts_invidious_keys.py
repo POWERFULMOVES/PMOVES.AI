@@ -43,12 +43,12 @@ def _stubs(tmp_path: Path, preflight_rc: int) -> dict:
     work = tmp_path / "work"
     (work / "tools").mkdir(parents=True)
     (work / "tools" / "invidious_keys_preflight.py").write_text(
-        "import sys\nprint('preflight', ' '.join(sys.argv[1:]))\nsys.exit(%d)\n" % preflight_rc
+        "import sys\nprint('preflight', ' '.join(sys.argv[1:]))\nsys.exit(%d)\n" % preflight_rc, encoding="utf-8"
     )
     bindir = tmp_path / "bin"
     bindir.mkdir()
     docker = bindir / "docker"
-    docker.write_text('#!/bin/sh\necho "docker $*"\n')
+    docker.write_text('#!/bin/sh\necho "docker $*"\n', encoding="utf-8")
     docker.chmod(docker.stat().st_mode | stat.S_IEXEC)
     env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}")
     return {"work": work, "env": env}
@@ -127,7 +127,7 @@ def _keys_compose(tmp_path: Path, env_text, mode: str, *compose_args: str):
     # Reports only the SHAPE of what it received -- never a value.
     stub.write_text(
         '#!/bin/sh\n'
-        'echo "stub-docker $* companion-len=${#INVIDIOUS_COMPANION_KEY} hmac-len=${#INVIDIOUS_HMAC_KEY}"\n'
+        'echo "stub-docker $* companion-len=${#INVIDIOUS_COMPANION_KEY} hmac-len=${#INVIDIOUS_HMAC_KEY}"\n', encoding="utf-8"
     )
     stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
     text = LOCAL.read_text(encoding="utf-8")
