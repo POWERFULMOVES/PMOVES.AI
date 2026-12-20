@@ -32,9 +32,10 @@ DERIVATION, not random material (mk/codex.mk above the list) — this step is
 that derivation road for the durable source.
 
 SUPABASE_KEY is never written, present or absent: the label is oversubscribed
-(the transcribe stack reads it expecting the ANON role) while the role map
-calls it service_role, so a write would silently escalate that stack past RLS.
-See EXCLUDED_KEYS; that part of the role map still awaits adjudication.
+(readers document it as anon and as a service key, most write with it, none
+asserts a role) while the role map calls it service_role, so a write would
+pick a side in an undecided question. See EXCLUDED_KEYS; that part of the
+role map still awaits adjudication.
 
 Gates and announcements are inherited, not reinvented:
 
@@ -84,17 +85,21 @@ if str(REPO_ROOT) not in sys.path:
 ENV_SHARED = PMOVES / "env.shared"
 
 # SUPABASE_KEY is NEVER written to the durable source, present or absent.
-# The label is oversubscribed: PMOVES-transcribe-and-fetch reads it in ~8
-# modules EXPECTING THE ANON ROLE (jwt-surface-survey 2026-12-17), while the
-# funnel's role map (_SUPABASE_JWT_KEYS) calls it service_role. fill_self_generated
-# therefore computes a service_role re-mint on any node holding an anon token
-# there -- measured on SPARK 2026-12-20: a zero-write dry run reported "would
-# converge ... SUPABASE_KEY ... role_mismatch" -- and writing it would silently
-# escalate the transcribe stack past RLS. The label keeps whatever the node
-# holds until the role map is adjudicated. scripts/supabase/converge_jwt_keys.py
-# and tools/promote_jwt_tiers.py exclude it for the same reason. The funnel's
-# in-memory pass still fills an absent SUPABASE_KEY into the tier OUTPUTS; that
-# is pre-existing behaviour and belongs to the same adjudication.
+# The label is oversubscribed. Its readers in PMOVES-transcribe-and-fetch
+# document it as the anon key in 7 places and as a service key elsewhere, most
+# of them WRITE with it, and none decodes the token or asserts a role
+# (measured 2026-12-20 on submodule 581e0a8: 14 readers; the earlier "about 8
+# modules expecting anon" survey note of 2026-12-17 is a documentation
+# convention, not a property of the source). Meanwhile the funnel's role map
+# (_SUPABASE_JWT_KEYS) calls it service_role, so fill_self_generated computes
+# a service_role re-mint on any node holding an anon token there -- measured
+# on SPARK 2026-12-20: a zero-write dry run reported "would converge ...
+# SUPABASE_KEY ... role_mismatch". Writing it would pick a side in an
+# undecided question. The label keeps whatever the node holds until the role
+# map is adjudicated. tools/promote_jwt_tiers.py (PR 3604) excludes it for the
+# same reason. The funnel's in-memory pass still fills an absent SUPABASE_KEY
+# into the tier OUTPUTS; that is pre-existing behaviour and belongs to the
+# same adjudication.
 EXCLUDED_KEYS = frozenset({"SUPABASE_KEY"})
 
 # The context keys the verifier gate judges, and where each came from -- the
@@ -252,6 +257,9 @@ def announce(
         local_services=local_services,
         written_labels=set(written),
     )
+    refused = [e for e in durable_plan.events
+               if e.get("label") not in EXCLUDED_KEYS and e.get("action") == "left_unchanged"]
+
     if dry_run:
         if durable_plan.changes:
             print(
@@ -259,6 +267,9 @@ def announce(
                 "INTO env.shared (durable source): " + ", ".join(sorted(durable_plan.changes)),
                 file=out,
             )
+        elif refused:
+            print(f"[{tag}] DRY RUN -- nothing to converge: {len(refused)} label(s) left unchanged "
+                  "and announced above (not live on this node, not writable here)", file=out)
         else:
             print(f"[{tag}] DRY RUN -- env.shared already live: nothing to converge", file=out)
         return
@@ -282,8 +293,14 @@ def announce(
     elif not failed and not durable_plan.changes:
         # Keyed on the durable WRITE SET, not on events: an excluded label
         # (EXCLUDED_KEYS) emits an event on every run, and keying on events
-        # would silence this line for good on such nodes.
-        print(f"[{tag}] env.shared already live -- nothing to converge (next funnel is a no-op)", file=out)
+        # would silence this line for good on such nodes. A REFUSED label is
+        # different again: nothing was written because nothing could be, and
+        # that is not "already live" (Archon review of a632712f1, 2026-12-20).
+        if refused:
+            print(f"[{tag}] nothing written to env.shared: {len(refused)} label(s) left unchanged "
+                  "and announced above (not live on this node, not writable here)", file=out)
+        else:
+            print(f"[{tag}] env.shared already live -- nothing to converge (next funnel is a no-op)", file=out)
 
 
 def main(argv: list | None = None) -> int:

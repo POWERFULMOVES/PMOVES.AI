@@ -1139,3 +1139,27 @@ def test_durable_never_writes_supabase_key(tmp_path, monkeypatch, capsys):
     assert parse_env_file(p)["SUPABASE_KEY"] == tokens["donor"]
     out = capsys.readouterr().out
     assert "SUPABASE_KEY" in out and tokens["donor"] not in out  # named, never shown
+
+
+def test_refused_labels_are_not_reported_as_already_live(capsys):
+    """Archon review of a632712f1 (2026-12-20), D1: with the summary keyed on the
+    write set, a node holding a REFUSED foreign label would read "env.shared
+    already live" -- for a key that is not live and was not written."""
+    foreign = {"label": "SERVICE_ROLE_KEY", "role": "service_role",
+               "action": "left_unchanged", "reason": "divergent-foreign"}
+    excluded = {"label": "SUPABASE_KEY", "role": "service_role",
+                "action": "filled", "reason": "absent"}
+    context = {"SUPABASE_RUNTIME": "compose"}
+    sources = {k: "secret map" for k in dc._CONTEXT_KEYS}
+
+    def run(events, dry_run):
+        dc.announce(dc.DurablePlan(status="planned", changes={}, events=events,
+                                   context=context, sources=sources),
+                    written=set(), failed=[], dry_run=dry_run,
+                    local_services=_SERVICES, docs=[])
+        return capsys.readouterr().out
+
+    out = run([foreign], dry_run=False)
+    assert "already live" not in out and "nothing written to env.shared: 1 label(s)" in out
+    assert "already live" in run([excluded], dry_run=False)
+    assert "already live" not in run([foreign], dry_run=True)
