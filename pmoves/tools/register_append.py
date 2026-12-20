@@ -63,6 +63,7 @@ import importlib.util
 import json
 import re
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -1128,6 +1129,24 @@ def _as_text(line: bytes) -> str:
     return _strip_eol(line).decode("utf-8", "surrogateescape")
 
 
+_DOUBLED_BULLET = "- - `"
+
+
+def _match_form(text: str) -> str:
+    """The row as it is MATCHED: one extra leading `- ` stripped, nothing else.
+
+    Three CRUSH rows on main begin with a doubled bullet (`- - ``ts`` ...`),
+    a hand-filing slip. `_SYNC_ROW_RE` needs the backtick straight after the
+    first bullet, so those rows were not ledger rows to this module: a
+    checkout holding the single-bullet copy of the same row classified it
+    KEEP and would have re-filed it. The gate's `open_claims_in` reads them
+    fine (its CLAIM/RELEASE regexes are unanchored), so only this module
+    disagreed. MATCHING ONLY -- the rows on main are not rewritten, and every
+    byte this module writes is still the input line verbatim.
+    """
+    return text[2:] if text.startswith(_DOUBLED_BULLET) else text
+
+
 def _row_key(text: str):
     """(ts, kind, owner, header-branch) of a ledger row, or None.
 
@@ -1147,13 +1166,16 @@ def _row_key(text: str):
 
 def classify_uncommitted(lines: list[bytes], *ref_blobs: bytes) -> list[tuple[str, bytes]]:
     """Class of each uncommitted line against the LEDGER ROWS of the given blobs."""
-    ref_rows = [t for blob in ref_blobs for t in map(_as_text, _split_lines(blob))
+    # Both sides in MATCH form (see `_match_form`): a doubled-bullet row on
+    # the ref and its single-bullet copy here are one row, in either direction.
+    ref_rows = [t for blob in ref_blobs
+                for t in (_match_form(_as_text(ln)) for ln in _split_lines(blob))
                 if _SYNC_ROW_RE.match(t)]
     ref_set = set(ref_rows)
     ref_keys = [(_row_key(r), r) for r in ref_rows]
     out = []
     for line in lines:
-        text = _as_text(line)
+        text = _match_form(_as_text(line))
         key = _row_key(text)
         if key is None:
             out.append((KEEP, line))          # not a ledger row: never guessed about
@@ -1649,6 +1671,53 @@ def _print_lane_delta(before: dict, after: dict) -> None:
                   file=sys.stderr)
 
 
+class ArgsRefused(ValueError):
+    """REGISTER_ARGS carried a token this tool does not take from ARGS."""
+
+
+# FLAGS ONLY, FROM ARGS (review of #3574, P1-c). The make targets hand ARGS to
+# the tool as REGISTER_ARGS -- data, never a recipe word -- and this is the
+# whole set of things it may say. A token outside it refuses rather than being
+# guessed at: `;`, a positional, an unknown flag.
+_ENV_ARG_FLAGS = frozenset({"--dry-run", "--i-have-coordinated",
+                            "--literal-assignments", "--all-lanes", "--apply",
+                            "--hold"})
+_ENV_ARG_VALUES = frozenset({"--scope-file", "--repo", "--ref", "--reapply"})
+
+
+def args_from_env(name: str = "REGISTER_ARGS", flags=_ENV_ARG_FLAGS,
+                  values=_ENV_ARG_VALUES) -> list[str]:
+    """The allow-listed argv carried in `name`, shlex-split; ArgsRefused otherwise."""
+    raw = os.environ.get(name, "")
+    if not raw.strip():
+        return []
+    try:
+        toks = shlex.split(raw)
+    except ValueError as exc:
+        raise ArgsRefused(f"ARGS does not parse as arguments ({exc})") from None
+    out, i = [], 0
+    while i < len(toks):
+        tok = toks[i]
+        key = tok.split("=", 1)[0]
+        if key in values:
+            if "=" in tok:
+                out.append(tok)
+            elif i + 1 < len(toks):
+                out += [tok, toks[i + 1]]
+                i += 1
+            else:
+                raise ArgsRefused(f"ARGS flag {tok} needs a value")
+        elif tok in flags:
+            out.append(tok)
+        else:
+            raise ArgsRefused(
+                f"ARGS token {tok!r} is not a flag this tool takes from ARGS "
+                f"(allowed: {', '.join(sorted(flags | values))}). ARGS is passed "
+                "as data, never as shell, so it carries flags and nothing else")
+        i += 1
+    return out
+
+
 def _dispatch(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.splitlines()[0],
@@ -1765,7 +1834,31 @@ def _dispatch(argv: list[str] | None = None) -> int:
                              "(or set REGISTER_BATON_FROM)")
     parser.add_argument("--dry-run", action="store_true",
                         help="render and check the row, write nothing")
+    env_args = []
+    if argv is None:
+        try:
+            env_args = args_from_env()
+        except ArgsRefused as exc:
+            print(f"register-append: NOT MEASURED - {exc}. Nothing was read or "
+                  "written.", file=sys.stderr)
+            return EXIT_UNMEASURED
+        argv = sys.argv[1:] + env_args
     args = parser.parse_args(argv)
+
+    # `ARGS=--repo=...` THROUGH MAKE may not move a sync (review of #3574). The
+    # command line says `make -C pmoves`; a --repo carried in ARGS would rewrite
+    # ANOTHER checkout's register without the command naming it, so it must
+    # resolve to this tool's own checkout -- the one -C named. A --repo typed on
+    # this tool's own command line is visible and unchanged.
+    # register-sync rewrites the working register of the checkout it is pointed
+    # at, so a --repo carried in ARGS must be the checkout `make -C` ran in.
+    if args.kind == "sync" and any(t.split("=", 1)[0] == "--repo" for t in env_args):
+        if not args.repo or Path(args.repo).resolve() != REPO_ROOT.resolve():
+            print(f"register-{args.kind}: NOT MEASURED - ARGS carries --repo naming "
+                  "a checkout other than the one `make -C` ran in; this road "
+                  "writes the register of the checkout the command names. Nothing "
+                  "was read or written.", file=sys.stderr)
+            return EXIT_UNMEASURED
 
     if args.kind == "sync":
         repo = Path(args.repo).resolve() if args.repo else REPO_ROOT
@@ -1965,66 +2058,9 @@ def _dispatch(argv: list[str] | None = None) -> int:
                   "refusal -- exit 3, never 1.", file=sys.stderr)
             return EXIT_UNMEASURED
 
-        if verdict.collisions:
-            print("register-append: refusing to add a CLAIM for a lane another "
-                  "owner holds.", file=sys.stderr)
-            for lane, other, lineno in verdict.collisions:
-                print(f"  - lane `{lane}` is already claimed by `{other}` "
-                      f"(open CLAIM at line {lineno})", file=sys.stderr)
-            print("Either coordinate a handoff, wait for their RELEASE, or pick a "
-                  "different branch (see Village Rule in AGNOTE4482PHI.t1.md).",
-                  file=sys.stderr)
-            return EXIT_REFUSED
-
-        # A CONSENTED SHARE IS ALLOWED AND ANNOUNCED. An allow that prints nothing
-        # cannot be told apart from a gate that did not run.
-        for lane, other, lineno in verdict.shared:
-            print(f"register-append: SHARED LANE - `{lane}` is held by `{other}` "
-                  f"(open CLAIM at line {lineno}), whose own row declares this "
-                  "claimant as a co-owner. Allowing: the incumbent declared it.",
-                  file=sys.stderr)
-
-        # UNILATERAL. The hook emits `permissionDecision: "ask"` here and a human
-        # answers. This tool has nobody to ask, so it refuses and names the flag
-        # that answers the question -- rather than being the one path on which the
-        # question is never put.
-        if verdict.one_sided and not args.i_have_coordinated:
-            print("register-append: refusing - this row does not collide only "
-                  "because of something IT declares. Nobody on the other side has "
-                  "said so:", file=sys.stderr)
-            for owner, lane, other, lineno, witnesses in verdict.one_sided:
-                print(f"  - `{owner}` claims lane `{lane}`, held by `{other}` "
-                      f"(open CLAIM at line {lineno}); `{other}`'s open row does "
-                      f"not declare `{owner}` back, so the sharing is UNILATERAL "
-                      f"(shared participants: {', '.join(witnesses)}).",
-                      file=sys.stderr)
-            print("If you have coordinated -- or the incumbent is offline and you "
-                  "are picking the lane up -- re-run with --i-have-coordinated. "
-                  "The incumbent's own reciprocation is "
-                  "`make -C pmoves register-amend`.", file=sys.stderr)
-            return EXIT_REFUSED
-
-        if verdict.unreadable_co_owners:
-            print("register-append: NOT MEASURED - this row declares `co-owners:` "
-                  "and names none the parser can read, so the shared-lane check ran "
-                  "WITHOUT them. Write each ID in backticks.", file=sys.stderr)
-            return EXIT_UNMEASURED
-
-        if verdict.unkeyed:
-            for owner in verdict.unkeyed:
-                print(f"register-append: NOT MEASURED - CLAIM by `{owner}` names no "
-                      "branch the gate can read, so no lane was compared.",
-                      file=sys.stderr)
-            return EXIT_UNMEASURED
-
-        # The hook ASKS here; this tool has nobody to ask, and the fallback
-        # (the identity's home key) is the key under which one machine's
-        # RELEASE closed another machine's lanes. Could-not-measure, not a pass.
-        if getattr(verdict, "node_unmeasured", None):
-            for owner, why in verdict.node_unmeasured:
-                print(f"register-append: NOT MEASURED - `{owner}`: {why}. The row "
-                      "was NOT written.", file=sys.stderr)
-            return EXIT_UNMEASURED
+        rc = _claim_verdict_refusal(verdict, args.i_have_coordinated)
+        if rc is not None:
+            return rc
 
         if args.kind == "release":
             rc = _check_release_reading(row, existing, args, gate)
@@ -2045,6 +2081,77 @@ def _dispatch(argv: list[str] | None = None) -> int:
         print(f"register-append: appended to {where}", file=sys.stderr)
         _warn_if_invisible(REGISTER)
         return EXIT_OK
+
+
+def _claim_verdict_refusal(verdict, coordinated: bool):
+    """Report the gate's verdict on a proposed CLAIM; an exit code to stop with, or None.
+
+    ONE COPY of how the CLAIM road reports the gate's verdict; any future
+    road that appends a CLAIM reuses it. The messages are the ones `claim` always printed; extracting them
+    is what keeps a second road from growing a second, drifting reading of the
+    same verdict object.
+    """
+    if verdict.collisions:
+        print("register-append: refusing to add a CLAIM for a lane another "
+              "owner holds.", file=sys.stderr)
+        for lane, other, lineno in verdict.collisions:
+            print(f"  - lane `{lane}` is already claimed by `{other}` "
+                  f"(open CLAIM at line {lineno})", file=sys.stderr)
+        print("Either coordinate a handoff, wait for their RELEASE, or pick a "
+              "different branch (see Village Rule in AGNOTE4482PHI.t1.md).",
+              file=sys.stderr)
+        return EXIT_REFUSED
+
+    # A CONSENTED SHARE IS ALLOWED AND ANNOUNCED. An allow that prints nothing
+    # cannot be told apart from a gate that did not run.
+    for lane, other, lineno in verdict.shared:
+        print(f"register-append: SHARED LANE - `{lane}` is held by `{other}` "
+              f"(open CLAIM at line {lineno}), whose own row declares this "
+              "claimant as a co-owner. Allowing: the incumbent declared it.",
+              file=sys.stderr)
+
+    # UNILATERAL. The hook emits `permissionDecision: "ask"` here and a human
+    # answers. This tool has nobody to ask, so it refuses and names the flag
+    # that answers the question -- rather than being the one path on which the
+    # question is never put.
+    if verdict.one_sided and not coordinated:
+        print("register-append: refusing - this row does not collide only "
+              "because of something IT declares. Nobody on the other side has "
+              "said so:", file=sys.stderr)
+        for owner, lane, other, lineno, witnesses in verdict.one_sided:
+            print(f"  - `{owner}` claims lane `{lane}`, held by `{other}` "
+                  f"(open CLAIM at line {lineno}); `{other}`'s open row does "
+                  f"not declare `{owner}` back, so the sharing is UNILATERAL "
+                  f"(shared participants: {', '.join(witnesses)}).",
+                  file=sys.stderr)
+        print("If you have coordinated -- or the incumbent is offline and you "
+              "are picking the lane up -- re-run with --i-have-coordinated. "
+              "The incumbent's own reciprocation is "
+              "`make -C pmoves register-amend`.", file=sys.stderr)
+        return EXIT_REFUSED
+
+    if verdict.unreadable_co_owners:
+        print("register-append: NOT MEASURED - this row declares `co-owners:` "
+              "and names none the parser can read, so the shared-lane check ran "
+              "WITHOUT them. Write each ID in backticks.", file=sys.stderr)
+        return EXIT_UNMEASURED
+
+    if verdict.unkeyed:
+        for owner in verdict.unkeyed:
+            print(f"register-append: NOT MEASURED - CLAIM by `{owner}` names no "
+                  "branch the gate can read, so no lane was compared.",
+                  file=sys.stderr)
+        return EXIT_UNMEASURED
+
+    # The hook ASKS here; this tool has nobody to ask, and the fallback
+    # (the identity's home key) is the key under which one machine's
+    # RELEASE closed another machine's lanes. Could-not-measure, not a pass.
+    if getattr(verdict, "node_unmeasured", None):
+        for owner, why in verdict.node_unmeasured:
+            print(f"register-append: NOT MEASURED - `{owner}`: {why}. The row "
+                  "was NOT written.", file=sys.stderr)
+        return EXIT_UNMEASURED
+    return None
 
 
 def _check_release_reading(row: str, existing: str, args, gate):
@@ -2078,14 +2185,20 @@ def _check_release_reading(row: str, existing: str, args, gate):
         print(f"register-append: refusing - {problem}. Nothing was written.",
               file=sys.stderr)
         return EXIT_UNMEASURED
-    events = gate.baton_events_in(ledger + row)
-    event = events[-1] if events else None
-    if event is None or event.problem:
+    # EVERY event on the new row, not `events[-1]`: the new row is the last
+    # line, and the last EVENT is only that row's if nothing else is read as a
+    # baton after it. Matched by line number, which cannot be wrong that way.
+    new_line = (ledger + row).count("\n")
+    mine = [e for e in gate.baton_events_in(ledger + row) if e.lineno == new_line]
+    bad = [e for e in mine if e.problem]
+    if len(mine) != 1 or bad:
         print("register-append: NOT MEASURED - the rendered row does not read "
-              "back as a valid baton ("
-              + (event.problem if event else "no baton event") + "). "
+              "back as exactly one valid baton ("
+              + ("; ".join(e.problem for e in bad) if bad
+                 else f"{len(mine)} baton events on the row") + "). "
               "Nothing was written.", file=sys.stderr)
         return EXIT_UNMEASURED
+    event = mine[0]
     # A baton closes every lane it DECLARES with `branch:`, and a scope may
     # carry more `branch:` markers than --branch. The write road is narrower:
     # one baton row, one lane.

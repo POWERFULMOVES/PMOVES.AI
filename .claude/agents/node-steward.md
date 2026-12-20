@@ -80,10 +80,8 @@ disallowedTools:
   - mcp__supabase-db             # postgres-mcp --access-mode=unrestricted
   - mcp__pmoves-supabase         # PostgREST under the service-role key
   # Edge, DNS, and hosting.
-  - mcp__cloudflare
   - mcp__cloudflare-api          # entire Cloudflare API, all of DNS
   - mcp__hostinger
-  - mcp__hostinger-mcp
   # Fleet control plane. The steward's claim goes through the pmoves-chit-sign
   # skill, not a subject of its own, and tailscale carries ACL and node removal.
   - mcp__pmoves-nats-fleet
@@ -316,7 +314,7 @@ Measure the three terms in this order, and name the one you measured:
    gone no matter what the roster carried. There is none here, deliberately.
    A `mcp__<server>` entry under `disallowedTools` removes every tool from that
    one server; there are several, and they are deliberate too — `docker`,
-   `supabase-db`, `cloudflare`, `tailscale` and the rest are withheld from this
+   `supabase-db`, `cloudflare-api`, `tailscale` and the rest are withheld from this
    role on purpose, so their absence is the design working, not a defect to
    chase. The frontmatter comment says why, and why `*` is not a middle ground.
    If you need one of them, that is a delegation, not a missing tool.

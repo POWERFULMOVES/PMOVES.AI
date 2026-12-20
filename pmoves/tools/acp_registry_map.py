@@ -54,6 +54,7 @@ EXPLICIT_BRIDGES: dict[str, str] = {
     "claude-acp": "claude_code",
     "codex-acp": "codex_cli",
     "opencode": "opencode",
+    "minimax-code": "minimax_code",
     # NOT bridged on purpose: the registry's `kimi` entry pins the archived
     # Python kimi-cli (MoonshotAI/kimi-cli 1.50.0). The harness PMOVES runs is
     # Kimi Code CLI (registry row `kimi_code`), which also answers `kimi acp`
