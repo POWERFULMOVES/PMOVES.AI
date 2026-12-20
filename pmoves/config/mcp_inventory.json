@@ -261,6 +261,82 @@
             "crush"
           ],
           "notes": "Upstream fork POWERFULMOVES/Pmoves-pipecat-context-hub; index at ~/.pipecat-context-hub. Fork ships claude-code/cursor/vscode/zed client configs — hermes config is via this inventory render."
+        },
+        {
+          "key": "pmoves-hirag-mcp",
+          "description": "Hi-RAG v2 MCP bridge (hybrid vector + graph + full-text retrieval with cross-encoder reranking)",
+          "transport": "stdio",
+          "command": "uv",
+          "args": [
+            "--directory",
+            "./pmoves-hirag-mcp",
+            "run",
+            "python",
+            "-m",
+            "hirag_mcp.server"
+          ],
+          "clients": [
+            "claude"
+          ],
+          "_note": "STDIO per the submodule's own README (\"Thin stdio MCP bridge\") and the invocation it documents. First registered as SSE against http://pmoves-hirag-mcp:8080/sse — no compose service by that name exists, the submodule ships no Dockerfile and no SSE server, so the endpoint was unreachable. If an SSE container is built later, switch this back and add the compose service in the same change. Source of truth for the active flag: pmoves/config/agent_registry.yaml `pmoves_hirag_mcp.status` (active, grounding_source). Added to inventory 2026-12-18 during roster reconciliation so the roster's hand-added entry is generated from the single source of truth."
+        },
+        {
+          "key": "pmoves-4090-web",
+          "description": "D-Proxy SSE gateway for the pmoves_4090_web Docker MCP profile (localhost:8090)",
+          "transport": "sse",
+          "endpoint": "local",
+          "endpoint_pinned": true,
+          "url": "http://localhost:8090/sse",
+          "headers": {
+            "Authorization": "Bearer ${MCP_GATEWAY_AUTH_TOKEN}"
+          },
+          "clients": [
+            "claude"
+          ],
+          "_note": "D-Proxy SSE gateway for the pmoves_4090_web profile; requires `make -C pmoves mcp-4090-gateway-start` first. Claude Code skips gracefully when the gateway is not running. The 4090 open-findings handoff (pmoves/docs/handoffs/4090-open-findings-2026-08-31.md) records that this entry is not wrong and must not be deleted; port 8090 is shared with pmoves-docker-gateway-sse (different client set and auth token)."
+        },
+        {
+          "key": "cloudflare-api",
+          "description": "Cloudflare official remote API MCP (OAuth; search()/execute() over the full Cloudflare API)",
+          "transport": "http",
+          "endpoint": "external",
+          "url": "https://mcp.cloudflare.com/mcp",
+          "clients": [
+            "claude"
+          ],
+          "_note": "Official remote API MCP (https://mcp.cloudflare.com/mcp): the entire Cloudflare API (2,500+ endpoints incl. all DNS) via Code-Mode search()/execute(); OAuth on first connect uses the operator's admin-scoped account. Supersedes the retired stdio `cloudflare` entry, whose CLOUDFLARE_API_TOKEN was empty in env.shared; node-steward lists mcp__cloudflare-api as a deliberate deny."
+        },
+        {
+          "key": "comfy",
+          "description": "Official ComfyUI MCP (hosted cloud endpoint; workflows, model/node search, generation)",
+          "transport": "http",
+          "endpoint": "external",
+          "url": "https://cloud.comfy.org/mcp",
+          "clients": [
+            "claude"
+          ],
+          "_note": "Hosted Comfy cloud endpoint; OAuth sign-in on first use in Claude Code (no key). For the self-hosted fleet ComfyUI, a local ComfyUI-API MCP via /prompt is a separate follow-up. node-steward permits `comfy`; creator-operator computer-use fallback per the plugin review."
+        },
+        {
+          "key": "docker",
+          "description": "Docker Engine MCP via local Docker socket (mcp/docker)",
+          "transport": "stdio",
+          "command": "docker",
+          "args": [
+            "run",
+            "--rm",
+            "-i",
+            "--mount",
+            "type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock",
+            "mcp/docker"
+          ],
+          "env": {
+            "MSYS_NO_PATHCONV": "1"
+          },
+          "clients": [
+            "claude"
+          ],
+          "_note": "Direct Docker Engine MCP (`mcp/docker`) over the local socket; BOOTSTRAP MCP Entrypoints and .claude/CLAUDE.md list it. Distinct from the Docker MCP Toolkit gateway (pmoves-docker-gateway / pmoves-docker-gateway-sse), which is the per-node profile surface. node-steward denies mcp__docker (socket binding)."
         }
       ]
     },
