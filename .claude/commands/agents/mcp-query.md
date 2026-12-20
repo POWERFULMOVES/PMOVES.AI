@@ -73,11 +73,15 @@ at runtime.
 
 ## MCP protocol server
 
-The real MCP protocol server runs inside the A0 runtime and is token-pathed:
+The real MCP protocol server runs inside the A0 runtime and is token-pathed.
+It is mounted on the **same port as the Web UI**, under the `/mcp` prefix
+(upstream A0 `helpers/ui_server.py`: `Mount("/mcp", app=mcp_app)`):
 
-- `http://localhost:8081/t-$AGENT_ZERO_MCP_TOKEN/sse`
-- `http://localhost:8081/t-$AGENT_ZERO_MCP_TOKEN/http`
-- `http://localhost:8081/t-$AGENT_ZERO_MCP_TOKEN/messages/`
+- `http://localhost:8081/mcp/t-$AGENT_ZERO_MCP_TOKEN/sse`
+- `http://localhost:8081/mcp/t-$AGENT_ZERO_MCP_TOKEN/http`
+- `http://localhost:8081/mcp/t-$AGENT_ZERO_MCP_TOKEN/messages/`
+
+The `/mcp` prefix is required — `/t-<token>/sse` without it returns 404.
 
 The token comes from `MCP_SERVER_TOKEN` (`AGENT_ZERO_MCP_TOKEN` in compose);
 when unset, A0 derives one per instance and the path changes.

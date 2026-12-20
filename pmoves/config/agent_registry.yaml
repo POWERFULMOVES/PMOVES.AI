@@ -531,6 +531,61 @@ agents:
       compose_profile: null
     description: "Anthropic Claude Code CLI as a PMOVES harness. Settings precedence and --mcp-config are the seam; .claude/mcp.json is the roster it is handed."
 
+  minimax_code:
+    name: "MiniMax Code"
+    class: standard
+    kind: harness
+    primary_type: agent
+    secondary_type: llm
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_2
+    role_class: worker
+    signature: "minimax-code"
+    # overlay: the harness's OWN surfaces, read by the launchers and by
+    # pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md. PMOVES hydrates THROUGH these
+    # (identity, env.shared, MCP roster, routing) and never around them.
+    #
+    # Measured 2026-10-30 on Z890 (Windows):
+    #   settings    ~/.minimax/mcp/mcp.json (MCP roster), ~/.minimax/config.yaml,
+    #               ~/.minimax/permission.json, ~/.minimax/hooks.json (user scope)
+    #   instructions AGENTS.md at the repo root (projectInstructions), plus
+    #               .claude/BOOTSTRAP.md and .claude/CLAUDE.md by convention
+    #   skills_dir  .claude/skills -- read NATIVELY, which is why this harness
+    #               has no skills seam. .minimax/skills is the MiniMax-native
+    #               project dir and holds the 5 MiniMax content skills
+    #               (minimax-docx/pdf/pptx/xlsx + pocket-init).
+    #   launcher    pmoves/scripts/mcp-minimax/launch.py -- the secret-safe
+    #               stdio launcher; it resolves the node env the way the fleet
+    #               launcher does so no credential lands in the MCP config.
+    overlay:
+      acp: {registry_id: null, command: null, args: [], note: "MiniMax Code ships no ACP adapter; the registry has no minimax entry. A PMOVES-side bridge would be a registry PR, not a launcher change."}
+      settings: ["~/.minimax/mcp/mcp.json", "~/.minimax/config.yaml", "~/.minimax/permission.json", "~/.minimax/hooks.json", "<project root>/.minimax/hooks.json", "<project root>/.minimax/mcp.json"]
+      instructions: ["AGENTS.md", ".claude/BOOTSTRAP.md", ".claude/CLAUDE.md"]
+      skills_dir: ".claude/skills"
+      launcher: "pmoves/scripts/mcp-minimax/launch.py"
+    nats:
+      publishes: []
+      subscribes: []
+    chit_toggles:
+      delta_sensitive: true
+      kappa_sensitive: true
+      hz_sensitive: false
+      swarm_participant: true
+      attribution_gated: true
+    resilience:
+      context_budget: large
+      checkpoint_frequency: per_wave
+      recovery_strategy: cipher_resumable
+      cipher_categories: [agent_checkpoint, agent_completion]
+    topology:
+      node_affinity: []
+      team: implementation
+      ci_runner: ai-lab
+      compose_profile: null
+    description: "MiniMax Code (the MiniMax Agent desktop + CLI runtime) as a PMOVES harness. Reads .claude/skills/ natively so it has no skills seam; the MCP roster is stdio servers that resolve credentials at launch, never as config values."
+
   codex_cli:
     name: "Codex CLI"
     class: standard

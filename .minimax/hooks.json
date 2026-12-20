@@ -1,0 +1,140 @@
+{
+  "enabled": true,
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \".minimax/hooks/pmoves-hook-adapter.py\" --python \".claude/hooks/damage-control/bash-tool-damage-control.py\"",
+            "commandWindows": "python \".minimax/hooks/pmoves-hook-adapter.py\" --python \".claude/hooks/damage-control/bash-tool-damage-control.py\"",
+            "timeout": 8
+          }
+        ]
+      },
+      {
+        "matcher": "edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \".minimax/hooks/pmoves-hook-adapter.py\" --python \".claude/hooks/damage-control/edit-tool-damage-control.py\"",
+            "commandWindows": "python \".minimax/hooks/pmoves-hook-adapter.py\" --python \".claude/hooks/damage-control/edit-tool-damage-control.py\"",
+            "timeout": 8
+          }
+        ]
+      },
+      {
+        "matcher": "write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \".minimax/hooks/pmoves-hook-adapter.py\" --python \".claude/hooks/damage-control/write-tool-damage-control.py\"",
+            "commandWindows": "python \".minimax/hooks/pmoves-hook-adapter.py\" --python \".claude/hooks/damage-control/write-tool-damage-control.py\"",
+            "timeout": 8
+          }
+        ]
+      },
+      {
+        "matcher": "bash|edit|write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \".minimax/hooks/pmoves-hook-adapter.py\" --python \".claude/hooks/governance/claim-collision-pre.py\"",
+            "commandWindows": "python \".minimax/hooks/pmoves-hook-adapter.py\" --python \".claude/hooks/governance/claim-collision-pre.py\"",
+            "timeout": 8
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \".minimax/hooks/pmoves-hook-adapter.py\" --python \".claude/hooks/damage-control/effect_check.py\"",
+            "commandWindows": "python \".minimax/hooks/pmoves-hook-adapter.py\" --python \".claude/hooks/damage-control/effect_check.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "edit|write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/post-tool-sign-trail.sh\"",
+            "commandWindows": "python \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/post-tool-sign-trail.sh\"",
+            "timeout": 8
+          }
+        ]
+      },
+      {
+        "matcher": "skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/post-review-chit.sh\"",
+            "commandWindows": "python \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/post-review-chit.sh\"",
+            "timeout": 8
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/pr-skill-reminder.sh\"",
+            "commandWindows": "python \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/pr-skill-reminder.sh\"",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "python3 \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/env-known-roads-reminder.sh\"",
+            "commandWindows": "python \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/env-known-roads-reminder.sh\"",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "python3 \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/prompt-keyword-surfacer.sh\"",
+            "commandWindows": "python \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/prompt-keyword-surfacer.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/session-env-check.sh\"",
+            "commandWindows": "python \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/session-env-check.sh\"",
+            "timeout": 8
+          },
+          {
+            "type": "command",
+            "command": "python3 \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/persona-session-hook.sh\"",
+            "commandWindows": "python \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/persona-session-hook.sh\"",
+            "timeout": 8
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/persona-session-hook.sh\"",
+            "commandWindows": "python \".minimax/hooks/pmoves-hook-adapter.py\" --sh \".claude/hooks/persona-session-hook.sh\"",
+            "timeout": 8
+          }
+        ]
+      }
+    ]
+  }
+}

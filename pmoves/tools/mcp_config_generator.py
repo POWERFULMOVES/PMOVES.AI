@@ -5,6 +5,7 @@ Reads pmoves/config/mcp_inventory.json and emits client-native snippets for:
   - KiloCode                    ->  kilo.json fragment (mcp + permission)
   - Hermes Agent                ->  Hermes config.yaml mcp_servers block
   - Crush CLI                   ->  crush.json mcp block
+  - MiniMax Code                ->  ~/.minimax/mcp/mcp.json (mcpServers)
 
 The generator is idempotent and safe to run from any bootstrap path.
 """
@@ -14,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 from dataclasses import dataclass, field
@@ -39,6 +41,12 @@ DEFAULT_OUTPUTS = {
     "opencode": PROJECT_ROOT / ".opencode" / "config.json",
     "hermes": Path.home() / ".hermes" / "profiles" / "pmoves-hermes" / "config.yaml",
     "crush": Path.home() / ".config" / "crush" / "crush.json",
+    # MiniMax Code keeps TWO files under the runtime data dir:
+    #   ~/.minimax/mcp.json    -- the USER-ROSTER (this is the one to write)
+    #   ~/.minimax/mcp/mcp.json -- the runtime's BUILT-IN servers
+    #                             (matrix, playwright, cu, trash), owned by
+    #                             the runtime. Writing here would clobber them.
+    "minimax": Path.home() / ".minimax" / "mcp.json",
 }
 
 
@@ -325,6 +333,160 @@ def render_crush(specs: List[ServerSpec], context: Dict[str, str], **kw: Any) ->
     return {"mcp": mcp}
 
 
+MINIMAX_LAUNCHER = PROJECT_ROOT / "pmoves" / "scripts" / "mcp-minimax" / "launch.py"
+
+
+def _auth_spec(headers: Dict[str, str]) -> tuple[Optional[str], str, str]:
+    """The credential variable, header name and value prefix of a remote entry.
+
+    PMOVES is not uniform about auth. Cipher wants
+    ``Authorization: Bearer <token>``; the flute gateway wants
+    ``X-API-Key: <token>`` with no prefix. The inventory records the header
+    map, so the shape is derived from it rather than assumed.
+
+    Returns ``(var, header_name, value_prefix)``; ``var`` is None when the
+    entry carries no credential.
+    """
+    for name, value in (headers or {}).items():
+        match = re.search(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", value or "")
+        if not match:
+            continue
+        prefix = ""
+        head = (value or "").split("${", 1)[0].strip()
+        if head:
+            # "Bearer " or "Token " style prefix sits before the placeholder.
+            prefix = head if head.endswith((" ", "-")) else head + " "
+        return match.group(1), name, prefix
+    return None, "", ""
+
+
+_CREDENTIAL_SUFFIXES = ("_TOKEN", "_KEY", "_SECRET", "_PASSWORD", "_CREDENTIAL", "_API_KEY")
+
+
+def _url_credential_vars(url: str) -> set:
+    """Credential variables embedded in a URL.
+
+    Agent Zero mounts its token in the URL PATH
+    (``/mcp/t-<token>/sse``) rather than in a header, so a header-only
+    check would miss it and leave a live placeholder in the generated
+    config. Names are matched on PMOVES' credential naming convention.
+    """
+    found = set()
+    for match in re.finditer(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", url or ""):
+        name = match.group(1)
+        if name.endswith(_CREDENTIAL_SUFFIXES):
+            found.add(name)
+    return found
+
+
+def _expand_except(value: str, context: Dict[str, str], skip: set, **kw: Any) -> str:
+    """Expand every ${VAR} in *value* except the names in *skip*.
+
+    Non-secret references (node hostnames, ports) are resolved at generation
+    time so the emitted entry is concrete. A secret reference is left
+    literal so the launcher can resolve it at launch.
+    """
+    if not value:
+        return value
+
+    def repl(match: "re.Match[str]") -> str:
+        name = match.group(1)
+        if name in skip:
+            return match.group(0)
+        return _expand(match.group(0), context, **kw)
+
+    return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", repl, value)
+
+
+def render_minimax(
+    specs: List[ServerSpec],
+    context: Dict[str, str],
+    *,
+    launcher: Optional[Path] = None,
+    **kw: Any,
+) -> Dict[str, Any]:
+    """Render the MiniMax Code MCP roster.
+
+    MiniMax Code reads ``~/.minimax/mcp/mcp.json``. Its entry shape is close
+    to Claude Code's, with two differences that matter:
+
+    * a remote http entry is typed ``streamable-http``, not ``http``;
+    * a remote entry carries its Authorization header IN THE CONFIG FILE.
+
+    The second is why this renderer does not reuse ``render_claude_kimi``.
+    PMOVES credentials do not belong in a config file an agent can read, so
+    every entry that needs a credential is emitted as a stdio entry that
+    hands the credential's NAME to
+    ``pmoves/scripts/mcp-minimax/launch.py``, which resolves it from the
+    node environment at launch. That is the same seam the fleet launcher
+    uses, so the MiniMax roster and the Claude roster stop being two
+    different exposure stories for one credential.
+
+    stdio entries are wrapped too, for the same reason: their ``env`` block
+    is a list of placeholders, and the launcher is what turns those into
+    real values.
+
+    Unauthenticated remote entries are rendered natively, because there is no
+    secret to move.
+    """
+    launcher_path = launcher or MINIMAX_LAUNCHER
+    servers: Dict[str, Any] = {}
+    for spec in specs:
+        entry: Dict[str, Any] = {}
+        if spec.transport == "stdio":
+            command, args = _split_command_args(spec.command or "", spec.args)
+            entry["command"] = "uv"
+            entry["args"] = [
+                "run",
+                "--quiet",
+                str(launcher_path),
+                "stdio",
+                command,
+                *args,
+            ]
+            # The launcher owns the environment: it loads the node env the
+            # way the fleet launcher does. The declared env block is NOT
+            # re-emitted here -- an unresolved ${VAR} in this file would
+            # OVERRIDE the real value the launcher just exported, and the
+            # server would receive the literal placeholder.
+            entry["env"] = {}
+        elif spec.transport in ("sse", "http"):
+            header_var, header_name, prefix = _auth_spec(spec.headers)
+            path_vars = _url_credential_vars(spec.url or "")
+            if header_var or path_vars:
+                # Secret-safe: the launcher resolves the credential at launch.
+                skip = {header_var} if header_var else set()
+                skip |= path_vars
+                url = _expand_except(spec.url or "", context, skip, **kw)
+                transport = "sse-only" if spec.transport == "sse" else "http-only"
+                entry["command"] = "uv"
+                entry["args"] = [
+                    "run",
+                    "--quiet",
+                    str(launcher_path),
+                    "bridge",
+                    transport,
+                    url,
+                    header_var or "-",
+                    header_name or "-",
+                    prefix,
+                ]
+                entry["env"] = {}
+            else:
+                entry["type"] = "sse" if spec.transport == "sse" else "streamable-http"
+                entry["url"] = _expand(spec.url or "", context, **kw)
+                if spec.headers:
+                    entry["headers"] = _render_headers(spec.headers, context, **kw)
+        else:
+            continue
+        if spec.description:
+            entry["description"] = spec.description
+        # MiniMax disables a server with `enabled: false`, not `disabled`.
+        entry["enabled"] = not spec.disabled
+        servers[spec.key] = entry
+    return {"mcpServers": servers}
+
+
 RENDERERS = {
     "claude": render_claude_kimi,
     "kimi": render_claude_kimi,
@@ -332,6 +494,7 @@ RENDERERS = {
     "kilocode": render_kilocode,
     "hermes": render_hermes,
     "crush": render_crush,
+    "minimax": render_minimax,
 }
 
 

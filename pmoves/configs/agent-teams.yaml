@@ -59,6 +59,7 @@ teams:
     - codex_cli
     - kimi_code
     - opencode
+    - minimax_code       # MiniMax Code harness — reads .claude/skills/ natively
     - delivery_agent     # AGNOTE4482 Delivery Body (.claude/agents/delivery-agent.md)
   research:
     name: Research & Knowledge

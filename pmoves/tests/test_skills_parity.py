@@ -17,15 +17,19 @@ def _mod():
     return module
 
 
-def test_the_seven_overlaid_harnesses_each_have_a_skills_dir():
+def test_the_eight_overlaid_harnesses_each_have_a_skills_dir():
     m = _mod()
     dirs, _ = m.harness_dirs()
     assert set(dirs) == {
-        "claude-code", "codex", "opencode", "kimi-code-cli", "kilo", "crush", "hermes-agent",
+        "claude-code", "codex", "opencode", "kimi-code-cli", "kilo", "crush",
+        "hermes-agent", "minimax-code",
     }
     assert dirs["claude-code"] == ".claude/skills"
     # the cross-agent dir three harnesses share; Claude Code does not read it
     assert dirs["codex"] == dirs["opencode"] == dirs["kimi-code-cli"] == ".agents/skills"
+    # MiniMax Code reads the canonical dir natively (measured 2026-10-30 on
+    # Z890: 36 present / 0 missing), so it adds a harness with a zero seam.
+    assert dirs["minimax-code"] == dirs["claude-code"] == ".claude/skills"
 
 
 def test_live_table_parses_when_the_submodule_is_populated(tmp_path):

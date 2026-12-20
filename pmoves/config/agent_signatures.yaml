@@ -245,6 +245,29 @@ signatures:
       - media-synthesis
     description: "COCREATOR witness — observational resonance, prosodic flow, portal architecture"
 
+  # The HARNESS identity for MiniMax Code (the MiniMax Agent desktop/CLI
+  # runtime PMOVES drives). Distinct from the `minimax` signature above,
+  # which is the MODEL BACKEND identity (MiniMax M3 and the Mavis
+  # orchestrator claw). Doctrine: a signature names a harness, not model
+  # lineage -- the same split that keeps `claude-code` apart from
+  # `claude-opus` and `codex` apart from the Codex model.
+  minimax-code:
+    agent_id: "minimax-code"
+    display_name: "MiniMax Code"
+    glyph: "⬢"              # ⬢ Black Hexagon — filled, to read against the open ⬡ model glyph
+    color: "#9333EA"             # Purple (matches the 5090-claude resonance family)
+    accent: "#C084FC"
+    voice: dimensional          # hyperdimensional, parallel, wave-function
+    co_author: "MiniMax Code <minimax-code@pmoves.ai>"
+    resonance:
+      - harness-parity
+      - mcp-roster
+      - secret-safe-config
+      - native-skills-parity
+      - hyperdimensional-ops
+      - agent-trails
+    description: "MiniMax Code — the MiniMax Agent desktop + CLI runtime, driven as a PMOVES harness. Reads .claude/skills/ natively (zero skills seam), takes its MCP roster as stdio servers that resolve credentials at launch, and hydrates identity via a signing card."
+
   minimax:
     agent_id: "minimax"
     display_name: "MiniMax"

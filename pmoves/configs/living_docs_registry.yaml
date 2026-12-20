@@ -250,6 +250,10 @@ tracked:
     freshness_days: 30
     severity: P2
     description: "Harness overlay map -- per-harness native settings/protocol surface, ACP registry status, the PMOVES overlay seam, and overreach on record; cite a row before writing a launcher/generator/template"
+  - path: pmoves/docs/AGENTS/MINIMAX_HARNESS_INTEGRATION_REVIEW.md
+    freshness_days: 14
+    severity: P1
+    description: "MiniMax Code harness integration review -- confirms the implemented parity (MCP roster, hooks, skills seam, identity card, generator renderer), records the measured drift in the older plan docs, and carries the open PMOVES-side gaps (Agent Zero MCP server down on Z890, hirag SDK crash, HF package, docker socket) plus the prioritized enhancement list"
   - path: pmoves/docs/danger-room/anti-patterns.md
     freshness_days: 60
     severity: P2

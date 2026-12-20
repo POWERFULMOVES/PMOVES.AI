@@ -157,7 +157,9 @@ services:
     # depends_on: T0 is now an optional lane inside the generated presets.
     - A0_SET_a2a_server_enabled=true
     # Expose Agent Zero's MCP SSE server so external clients (Crush, Archon,
-    # other nodes) can connect via standard MCP transport at /t-{token}/sse.
+    # other nodes) can connect via standard MCP transport at
+    # /mcp/t-{token}/sse — the /mcp mount prefix is required (A0 mounts the
+    # MCP proxy beside the Web UI on the same port; /t-{token}/sse 404s).
     - A0_SET_mcp_server_enabled=true
     # A0_SET_mcp_server_token: soft default (CANONICAL_NAMES.md §5). The previous
     # ${MCP_SERVER_TOKEN:?...} hard-require made *every* compose invocation on the

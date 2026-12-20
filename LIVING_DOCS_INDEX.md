@@ -22,6 +22,7 @@
 | Active claim register | [`pmoves/docs/AGENTS/AGNOTE4482PHI.t1.md`](./pmoves/docs/AGENTS/AGNOTE4482PHI.t1.md) | Who's working on what right now (Village Rule) | **3d / P1** |
 | Cold-start sitrep | [`pmoves/docs/AGENTS/AGNOTE4482_SITREP.md`](./pmoves/docs/AGENTS/AGNOTE4482_SITREP.md) | Current convergence state for fresh sessions | **7d / P1** |
 | Multi-agent gateway | [`pmoves/docs/AGENTS/AGNOTE4482.md`](./pmoves/docs/AGENTS/AGNOTE4482.md) | Three-Body, signoff gate, audit trail | 14d / P1 |
+| MiniMax harness review | [`pmoves/docs/AGENTS/MINIMAX_HARNESS_INTEGRATION_REVIEW.md`](./pmoves/docs/AGENTS/MINIMAX_HARNESS_INTEGRATION_REVIEW.md) | MiniMax Code as a PMOVES harness — confirmed parity, stale-plan-doc drift, open PMOVES-side gaps | **14d / P1** |
 
 ## Tier 2 — Reference patterns (stable, periodic)
 

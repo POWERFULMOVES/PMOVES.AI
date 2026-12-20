@@ -45,6 +45,12 @@ PINNED_DIRS: dict[str, str] = {
     "kilo": ".kilocode/skills",
     "crush": ".crush/skills",
     "hermes-agent": ".hermes/skills",
+    # MiniMax Code reads .claude/skills/ NATIVELY -- measured 2026-10-30 on
+    # Z890: every skill in that directory is visible to the runtime with no
+    # projection step. That makes this the ONE pinned harness with a zero
+    # skills seam, and it is why the parity gap does not grow when MiniMax
+    # joins the roster.
+    "minimax-code": ".claude/skills",
 }
 
 _ENTRY = re.compile(

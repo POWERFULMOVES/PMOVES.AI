@@ -73,6 +73,25 @@ cards:
     voice: terse
     role: agent
 
+# ---- Harness: MiniMax Code ----
+# The MiniMax Agent desktop + CLI runtime PMOVES drives as a harness.
+# The H half mirrors pmoves/config/agent_signatures.yaml `minimax-code`.
+# The ML half is operator-provided: like every other harness card today the
+# key fields are null and the audit reports this card as h-only / pending-ml.
+- card_id: "00000000-0000-4000-8000-000000000056"
+  issued_at: "2026-10-30T00:00:00Z"
+  active: true
+  ml:
+    primary_method: github-app
+    github_app_installation_id:
+  h:
+    agent_id: "minimax-code"
+    display_name: "MiniMax Code"
+    glyph: "⬢"          # ⬢ Black Hexagon
+    color: "#9333EA"
+    voice: dimensional
+    role: agent
+
 - card_id: "00000000-0000-4000-8000-000000000040"
   issued_at: "2026-05-22T00:00:00Z"
   active: true
