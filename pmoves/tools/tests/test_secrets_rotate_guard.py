@@ -39,6 +39,19 @@ MANIFEST = textwrap.dedent(
           label: SUPABASE_REALTIME_SECRET
           aliases:
             - JWT_SECRET
+      - id: supabase_realtime_key
+        source:
+          type: cgp
+          label: SUPABASE_REALTIME_KEY
+          aliases:
+            - SUPABASE_ANON_KEY
+            - ANON_KEY
+      - id: some_unlisted_entry
+        source:
+          type: cgp
+          label: SOME_UNLISTED_LABEL
+          aliases:
+            - NEXT_PUBLIC_SUPABASE_ANON_KEY
       - id: postgres_password
         source:
           type: cgp
@@ -71,6 +84,14 @@ class GuardTests(unittest.TestCase):
         # JWT_SECRET is an alias of supabase_realtime_secret in this fixture, but
         # the refusal must still fire - aliasing JWT_SECRET anywhere is disqualifying.
         self.assertEqual(self.check("JWT_SECRET"), 3)
+
+    def test_anon_key_alias_of_realtime_entry_refused(self):
+        # secrets_manifest.yaml gives ANON_KEY to supabase_realtime_key (Codex #3507).
+        self.assertEqual(self.check("ANON_KEY"), 3)
+
+    def test_jwt_label_refused_on_an_unlisted_entry(self):
+        # Refusal follows the JWT label, not only the id list.
+        self.assertEqual(self.check("NEXT_PUBLIC_SUPABASE_ANON_KEY"), 3)
 
     def test_plain_password_allowed(self):
         self.assertEqual(self.check("POSTGRES_PASSWORD"), 0)

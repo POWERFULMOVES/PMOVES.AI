@@ -58,6 +58,20 @@ JWT_MINTED_IDS = frozenset({
     "supabase_service_key",
     "supabase_service_role_key",
     "next_public_supabase_anon_key",
+    # Owns ANON_KEY / SUPABASE_ANON_KEY as aliases in secrets_manifest.yaml.
+    "supabase_realtime_key",
+})
+
+# Labels whose value is a signed Supabase JWT. An entry that answers to any of
+# them is refused even when its id is not listed above, so a manifest entry
+# that picks up one of these keys as an alias is still protected.
+JWT_LABELS = frozenset({
+    "ANON_KEY",
+    "SUPABASE_ANON_KEY",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "SERVICE_ROLE_KEY",
+    "SUPABASE_SERVICE_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY",
 })
 
 # The signing secret itself: rotating it is a full re-issue, not a value swap.
@@ -114,7 +128,7 @@ def refuse_reason(entry: Dict[str, Any]) -> Optional[str]:
             "Use `python pmoves/tools/jwt_rotate.py rotate` (backup-first, re-mints "
             "anon + service_role, verifies new=200/old=401, rolls back on failure)."
         )
-    if entry_id in JWT_MINTED_IDS:
+    if entry_id in JWT_MINTED_IDS or labels & JWT_LABELS:
         return (
             "this value must be a JWT signed by JWT_SECRET, not a random string. "
             "A random value is rejected by every client with a generic 401. "
