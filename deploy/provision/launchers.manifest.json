@@ -351,6 +351,27 @@
       "sha256": "6e38429d29a5e725544248f90b62e186a4c683b254febf2b7720b775830039a0"
     },
     {
+      "bytes": 1529,
+      "executable": true,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/crush-pmoves-spark.sh",
+      "sha256": "b944337be519cdc9afb4b58ce3f181b4ae249ae15171d06343a3a482fe301ea5"
+    },
+    {
+      "bytes": 1137,
+      "executable": false,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/crush-pmoves-spark.ps1",
+      "sha256": "b156e30d422001a30938498a0558941bd738cf6a926887d7ab6baf66f7773c21"
+    },
+    {
+      "bytes": 774,
+      "executable": false,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/crush-pmoves-spark.cmd",
+      "sha256": "335d91c4029637cc09596fa02928eedf2b421b5d46951023d80bd8b7c585ae94"
+    },
+    {
       "bytes": 1469,
       "executable": true,
       "managed_by": "generator",
@@ -421,18 +442,18 @@
       "sha256": "29c7bc0768f1557fe50389bc5f1c9b8d370f0aa34481e42c12578e4798ff5a0b"
     },
     {
-      "bytes": 11356,
+      "bytes": 13272,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/minimax-pmoves.sh",
-      "sha256": "235e23d89c64b1b01294462a8be85e1e8d5d5e83b4382f4c2aa16dcc5a4f76cc"
+      "sha256": "5f7d4d1f3edd9ec42ecc06fd055b62cc66fccc41d0534b1213e5d39cd1654323"
     },
     {
-      "bytes": 10316,
+      "bytes": 14740,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/minimax-pmoves.ps1",
-      "sha256": "f53b258c482e05e36098ea3ea3f97e7376ae44b5a3ee40fe38c576774a2e2b0e"
+      "sha256": "35ea974917d2cb61d36a0c75f03bec0bc4e5e81effc57b6be109d27b2f3054cb"
     },
     {
       "bytes": 750,
@@ -443,6 +464,6 @@
     }
   ],
   "generator_version": "1.0.0",
-  "identity_count": 11,
+  "identity_count": 12,
   "tool_count": 8
 }
