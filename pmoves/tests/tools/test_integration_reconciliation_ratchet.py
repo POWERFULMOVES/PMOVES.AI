@@ -93,9 +93,10 @@ things:
 
 So the rule is DERIVED FROM THE INVENTORY, not hard-coded: an entry is in
 scope when ``transport`` is ``http`` or ``sse`` AND ``endpoint`` is ``local``
-or ``fleet``. That resolves to seven keys today:
+or ``fleet``. That resolves to nine keys today:
 ``agent-zero``, ``composio-local``, ``flute-voice``, ``flute-voice-mcp``,
-``pmoves-cipher``, ``pmoves-cipher-local``, ``pmoves-docker-gateway-sse``.
+``notebook-mcp``, ``pmoves-4090-web``, ``pmoves-cipher``,
+``pmoves-cipher-local``, ``pmoves-docker-gateway-sse``.
 The scope rule is a MODULE CONSTANT below, so a change to the inventory that
 widens or narrows the hosted set is visible in the diff rather than buried
 in a literal.
