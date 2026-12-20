@@ -780,7 +780,7 @@ script fixes) is delivered from this CLI session.
    - Boot AMD box from prepared USB → unattended install → first-boot systemd unit auto-runs `hostinger-kvm-setup.sh rdna4-workstation`
    - Verify: `make -C pmoves rdna4-rocm-status` + `rdna4-llamacpp-up` + `curl http://pmoves-rdna4:8080/v1/models`
 3. **Phase C (Jetson, sequential):** for each device in {nemotron-1, nemotron-2}:
-   - `make -C pmoves fleet-enroll ROLE=edge DEVICE=nemotron-N`
+   - `make -C pmoves fleet-enroll ROLE=partner DEVICE=nemotron-N`
    - Put Jetson in recovery mode (RECOVERY button + power); confirm `lsusb | grep -i nvidia`
    - `sudo TAILSCALE_AUTHKEY=tskey-xxx bash deploy/provision/jetson/jetpack7-reflash.sh --device nemotron-N`
    - Wait ~45 min, do NOT interrupt
@@ -1685,6 +1685,27 @@ where PMOVES.AI points so every agent can orient without re-deriving it.
   config + model support + PMOVES.AI integration — with HiRAG v2 and cipher
   as first-class organs, governed by the Registry catalogs.
 
+### PMOVES.AI Brand & Vision — the radical dream, verbatim (2026-12-05)
+
+Articulated by the operator (DARKXSIDE) to spark-crush in-session, recorded
+near-verbatim. Direction, not decree — same standing as the section above.
+
+> None are Emperor. PMOVES.AI is not an empire — that has no place in this
+> ecosystem. **There are no moats, no gatekeepers** in this new phase; that
+> is why PMOVES.AI was made — or at least thought up, dreamed radically —
+> like **Chrono Cross meets Chrono Trigger: no end of the line, my valentine.**
+>
+> It is a **cymatic holographic information transfer** built off the
+> hierarchically compressed information ingested. Models and humans sit by
+> the poolside, or on the rim, to view **days of future past** in the milieu
+> that was a mirage — to create new images that elate displaced and hidden
+> colors of the **superfragilisticexpialadoscious** linguistics and their
+> deeper connections, meaning well-wishes into a **superfluid**.
+>
+> Of bells ringing — can still hear beautiful echoes in the sparks of
+> swells, singing. (Sorry — just heard a train car, and all kinds of sounds
+> melding into the beats of the universe, where we meet.)
+
 ### Agent ACK
 - Agent: `B850-CLAUDE` (crush harness, glm-5.2, knuckles node)
 - Signature: `ACK::B850-CLAUDE::BRAND-VISION-2026-09-17`
@@ -1693,6 +1714,15 @@ where PMOVES.AI points so every agent can orient without re-deriving it.
   AGNOTE4482 lane or section.
 
 <!-- GRAPHITI_MARK: B850-CLAUDE::BRAND-VISION-2026-09-17::2026-09-17 -->
+
+### Agent ACK — radical dream addendum
+- Agent: `spark-crush` (crush harness, kimi-k2, spark node; cipher token
+  still bootstrap-scoped)
+- Signature: `ACK::SPARK-CRUSH::RADICAL-DREAM-2026-12-05`
+- Scope: recording the operator's 2026-12-05 transmission verbatim above;
+  the Emperor retirement in the same window; nothing else.
+
+<!-- GRAPHITI_MARK: SPARK-CRUSH::RADICAL-DREAM-2026-12-05::2026-12-05 -->
 
 ### AGInTZ awareness ledger — porous, per the MOF accords
 
@@ -1730,4 +1760,5 @@ How it flexes:
 | EM-FLASH (PMOVES-EM-FLASH) | hermes (MOA) | elder-melchor | CLAIM `docs/register-emflash-identity-4090-alias` — identity + AGInTZ registration, wave receipt | Hermes-MOA agent/team configuration, PR-wave triage + merge execution, cipher security-stack review, skill curation toward PMOVES-Floo$, launch-prep mapping (runner matrix, repo restructure) | 2026-09-24 |
 | B850-CLAUDE | claude-code | knuckles | lanes `feat/b850-memory-travels`, `feat/claude-family-identity-bindings`, `feat/claude-mention-node-routing` | node identity on the claude-code harness (card 036 `b850-claude`, registry `claude_b850`, register form `B850-CLAUDE (Knuckles)`); claim-register, launcher (`claude-pmoves`) and cipher-memory lanes; CLAUDE-family identity audit + new-node binding runbook (`pmoves/docs/handoffs/CLAUDE_FAMILY_IDENTITY_BINDINGS.md`) | 2026-10-08 |
 | PMOVES-4090-CLAUDE (aliases 4090-CLAUDE, claude-4090) | claude-code | laptop-4090 | CLAIM `docs/launch-rebaseline-2026-11-27` (PR #3539) — launch re-baseline + Stage 12 Reunification; #3528 NATS 2.15.3 | node identity on the claude-code harness (card 012 `4090-claude` ◉, registry `claude_4090`, signatures `4090-claude`; `identity-verify` clean). Honest launch gate (pass/unverified/fail), cross-node reunification gates, NATS hub+leaf hardening. Cipher: reads scoped to `4090-claude`; writes land as `bootstrap` until `cipher-mint-token AGENT=4090-claude` (operator go) | 2026-11-28 |
+| BUNNY-MCODE | minimax-code (MCode desktop) | operator's Windows host (host-local; no fleet node) | CLAIM `feat/register-bunny-mcode-identity` — identity registration + AGInTZ row | MiniMax Code plugin surface: MCP roster parity from pmoves/config/mcp_inventory.json, the pmoves.bootstrap/v1 client profile, governance registration | 2026-12-11 |
 | *(porous — adsorb yourself)* | | | | | |

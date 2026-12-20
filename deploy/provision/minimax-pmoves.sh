@@ -150,6 +150,40 @@ fi
 
 # --- NAME BRIDGES (operator-facing alias to upstream SDK name) -------------
 # (no name bridges for this CLI)
+# --- NODE IDENTITY + CIPHER TOKEN BIND ------------------------------------
+# The session wakes as the node identity declared in
+# pmoves/configs/node-vocabulary.yaml under the `minimax-code` harness key. The
+# shared fragment (pmoves/scripts/pm-node-identity.sh) resolves the identity,
+# cipher agentId and register form and exports PMOVES_NODE /
+# PMOVES_NODE_IDENTITY. FAIL-OPEN, ALWAYS LOUD: an unresolved identity prints
+# why and never costs the launch.
+#
+# ORDERING IS LOAD-BEARING.
+#   * AFTER env.shared -- env.shared carries the node bootstrap bearer, which
+#     would overwrite the per-agent token bound below.
+#   * BEFORE the MCP roster generation -- the roster expands the bound token.
+if [ -f "$ROOT/pmoves/scripts/pm-node-identity.sh" ]; then
+  # shellcheck source=../../pmoves/scripts/pm-node-identity.sh
+  . "$ROOT/pmoves/scripts/pm-node-identity.sh"
+  pm_node_identity "$ROOT" minimax-code "minimax-pmoves" || true
+  echo "${PM_IDENT_LINE}" >&2
+  # Export the resolver outputs so child tools and any ACP/hook surface read
+  # the same resolution this launcher printed.
+  export PMOVES_NODE PMOVES_NODE_IDENTITY PMOVES_RESOLVED_IDENTITY \
+         PMOVES_IDENTITY_WHY PMOVES_CIPHER_AGENT_ID PMOVES_CIPHER_AGENT_WHY \
+         PMOVES_IDENTITY_NAME PMOVES_REGISTER_FORM PMOVES_REGISTER_WHY \
+         PMOVES_HOST_ROOTS PMOVES_HOST_WHY \
+         PM_IDENT_DISPLAY PM_IDENT_REGISTER_FORM PM_IDENT_CIPHER_ID \
+         PM_IDENT_CIPHER_WHY PM_IDENT_DISPLAY_WHY
+  if [ -f "$ROOT/pmoves/scripts/pm-cipher-token-bind.sh" ]; then
+    # shellcheck source=../../pmoves/scripts/pm-cipher-token-bind.sh
+    . "$ROOT/pmoves/scripts/pm-cipher-token-bind.sh"
+    pm_cipher_token_bind "$ROOT" "${PM_IDENT_CIPHER_ID:-}" || true
+    echo "[minimax-pmoves] ${PM_CARRY_BIND_LINE}" >&2
+  fi
+else
+  echo "[minimax-pmoves] WARN: pm-node-identity.sh missing at $ROOT/pmoves/scripts/ -- node identity not resolved." >&2
+fi
 
 # --- MCP ROSTER GENERATION ------------------------------------------------
 # WHY THIS BLOCK EXISTS. minimax-pmoves does NOT read the tracked

@@ -99,6 +99,8 @@ If `--dry-run`, show what would be written/published without executing.
 
 ## Related
 
+- `.claude/skills/pmoves-regression-provenance/SKILL.md`: root-cause findings for red checks (error, introducing PR, A/B, class) feed this sweep like any other review learning
+
 - `/pr-monitor` — Collect PR state and learnings
 - `/chit:floos validate pr-monitor-graphiti-chit` — Validate the full pipeline
 - `/chit:encode` — Manual CGP encoding

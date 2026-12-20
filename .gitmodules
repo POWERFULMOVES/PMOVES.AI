@@ -487,3 +487,7 @@
 	path = PMOVES-Mike
 	url = https://github.com/POWERFULMOVES/PMOVES-Mike.git
 	branch = main
+[submodule "PMOVES-Cf-a-CliZe"]
+	path = PMOVES-Cf-a-CliZe
+	url = https://github.com/POWERFULMOVES/PMOVES-Cf-a-CliZe.git
+	branch = main
