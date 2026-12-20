@@ -69,6 +69,12 @@ deploy-tenant:
 	@mkdir -p "$(A2UI_STAGE_ROOT)/$(TENANT)"
 	@cp -r "$(A2UI_DEPLOY_DIR)/." "$(A2UI_STAGE_ROOT)/$(TENANT)/"
 	@cp -r "$(A2UI_COMPONENTS_DIR)" "$(A2UI_STAGE_ROOT)/$(TENANT)/components"
+	@# Bake this deploy's tenant as the page default. The template ships with
+	@# fordham-hill (the pilot) as default so the dev preview matches the
+	@# original demo; a deployed page should open on ITS OWN tenant — a node
+	@# branding page (CF-a-CLiZE) that defaulted to a community tenant would
+	@# be the wrong sibling's face.
+	@sed -i "s/'fordham-hill'/'$(TENANT)'/g" "$(A2UI_STAGE_ROOT)/$(TENANT)/index.html"
 	@echo "[deploy-tenant] deploying $(TENANT) to CF Pages (project: pmoves-$(TENANT))"
 	@cd $(PMOVES_ROOT) && wrangler pages deploy "$(A2UI_STAGE_ROOT)/$(TENANT)" --project-name pmoves-$(TENANT) --branch main
 	@rm -rf "$(A2UI_STAGE_ROOT)/$(TENANT)"

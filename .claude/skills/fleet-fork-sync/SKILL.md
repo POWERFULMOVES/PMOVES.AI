@@ -37,7 +37,7 @@ gh workflow run fork-sync.yml --ref main -f dry_run=false -f max_forks=12
 
 ## Step 3 — review/merge fork PRs, then promote gitlinks
 
-Merge fork sync PRs with a **merge commit** (`gh pr merge <n> --repo POWERFULMOVES/<fork> --merge --admin`) — NEVER squash (squashing severs shared upstream history → every future sync re-conflicts).
+Merge fork sync PRs with a **merge commit** (`gh pr merge <n> --repo POWERFULMOVES/<fork> --merge --admin`) — NEVER squash (squashing severs shared upstream history → every future sync re-conflicts). This App-token merge route is for **other repositories** (`POWERFULMOVES/<fork>`) only: a pull request against `POWERFULMOVES/PMOVES.AI` itself — including a gitlink-promotion PR — goes through the guarded closeout preflight (`.claude/skills/pmoves-pr-merge`, `make -C pmoves pr-closeout-merge`), which outranks this generic route on PMOVES.AI.
 
 Promote each gitlink ONLY when it's a clean fast-forward:
 ```bash
