@@ -275,7 +275,7 @@ other but toward shared goals. Win-win, not zero-sum. That is the PMOVES diff.
 - Model Integration Framework additions across configs and tooling
 
 ### ClaWZ / BoTZ Transition
-ClaWZ is now the active Discord agent (PMOVES-ClawZ submodule). All BoTZ Gateway references in this document and linked TAC trees are historical. The BOTZ_GATEWAY_AGENT_INTEGRATION.md document has been archived to `pmoves/docs/archive/founding-strategy/`.
+ClaWZ is now the active Discord agent (PMOVES-ClawZ submodule). Only the BoTZ Gateway's Discord-agent role is historical; PMOVES-BoTZ itself stays canonical platform substrate (gateway, features tree, compose surface), so its compose and security findings in this document and linked TAC trees still apply (see the 2026-10-31 correction above). BOTZ_GATEWAY_AGENT_INTEGRATION.md in `pmoves/docs/archive/founding-strategy/` records the founding integration pattern, not a retirement.
 
 ### New Reference Paths
 - **Model Integration Framework**: `pmoves/docs/PMOVES_MODEL_INTEGRATION_FRAMEWORK.md`
