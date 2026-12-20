@@ -77,6 +77,18 @@ Mint via the reusable `.github/workflows/_app-token.yml` (SHA-pinned, scoped). N
 - ❌ Squash-merging fork sync PRs.
 - ❌ `/merges` API for cross-repo upstream→fork (use local git).
 - ❌ `rm -rf` / `git push --force` (guard-blocked) / chaining commit+force-push.
+- ❌ Resolving manual-merge conflicts by wholesale `ours`/`theirs`. **PMOVES
+  deltas overlay upstream; they never replace it** (operator doctrine,
+  2026-12-20). Resolve as upstream-base + PMOVES-delta, or PMOVES-base +
+  upstream-delta — a wholesale pick drops the other side's real content and
+  re-conflicts every future sync. Measured on PMOVES-crush#22: a
+  theirs-wholesale for the workflow files silently dropped the
+  `git submodule update --init pmoves-catwalk` step that lint/schema-update
+  need (go.mod's catwalk replace), and an ours-wholesale would have dropped
+  upstream's go-version matching, token-permission scoping, and the CC-BY-4.0
+  license allowlist. Per-file rule: extract the fork's delta since the
+  merge-base (`git diff <merge-base>..<fork-tip> -- <file>`), re-apply it onto
+  the upstream version.
 
 ## Citations
 - `pmoves/docs/operations/GITHUB_APP.md`, `.github/workflows/fork-sync.yml`, `_app-token.yml`
