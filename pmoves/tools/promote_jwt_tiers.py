@@ -148,7 +148,12 @@ def tier_status(env_path: Path = ENV_SHARED) -> tuple[list[Row], bool]:
     Statuses: match, MISMATCH, UNSOURCED, REF, NOT_LIVE (module docstring).
     The second element is False when no verifier secret is resolvable from
     env.shared, in which case JWT liveness could not be judged.
+
+    A missing env file raises FileNotFoundError. It must never read as "no
+    rows": a wrong --env-file path would then report a clean, converged node.
     """
+    if not env_path.is_file():
+        raise FileNotFoundError(f"env file not found: {env_path}")
     shared = parse_env_file(env_path)
     verifier = verifier_secret(shared)
     measured = bool(verifier)
@@ -227,7 +232,14 @@ def main(argv: list[str] | None = None) -> int:
                       help="mirror env.shared's JWT alias keys into tier files")
     args = parser.parse_args(argv)
 
-    rows, measured = tier_status(args.env_file)
+    try:
+        rows, measured = tier_status(args.env_file)
+    except FileNotFoundError as exc:
+        # Measured on SPARK 2026-12-20: a relative --env-file that did not
+        # exist from the caller's cwd read as "no rows", exit 0.
+        print(f"jwt-tier: FAIL {exc} (pass --env-file <pmoves>/env.shared); nothing was read or written")
+        return 2
+
     if not measured and any(r.status in (MISMATCH, NOT_LIVE) for r in rows):
         print("jwt-tier: WARN no verifier secret resolvable in env.shared; "
               "JWT liveness UNMEASURED, equality decides")

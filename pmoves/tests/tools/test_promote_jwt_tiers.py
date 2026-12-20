@@ -14,6 +14,8 @@ import re
 import time
 from pathlib import Path
 
+import pytest
+
 from pmoves.tools import promote_jwt_tiers as p
 from pmoves.tools._secrets_common import parse_env_file
 from pmoves.tools.secrets_self_generated import derive_supabase_jwt, verifier_secret
@@ -231,6 +233,21 @@ def test_dry_run_reports_would_rewrite_and_writes_nothing(tmp_path, capsys):
     assert "DRY RUN - no writes" in out
     assert ui.read_text(encoding="utf-8") == f"SUPABASE_SERVICE_ROLE_KEY={older_live}\n"
     assert live not in out and older_live not in out
+
+
+def test_a_missing_env_file_is_an_error_never_an_empty_ok(tmp_path, capsys):
+    absent = tmp_path / "env.shared"
+    _write(tmp_path, "env.tier-ui", f"SUPABASE_SERVICE_ROLE_KEY={_jwt('service_role')}\n")
+
+    assert p.main(["--check", "--env-file", str(absent)]) == 2
+    assert p.main(["--promote", "--env-file", str(absent)]) == 2
+    assert p.main(["--promote", "--dry-run", "--env-file", str(absent)]) == 2
+    out = capsys.readouterr().out
+    assert out.count("nothing was read or written") == 3
+    assert "no tier file declares" not in out and "already matches" not in out
+    assert not absent.exists()
+    with pytest.raises(FileNotFoundError):
+        p.promote(absent)
 
 
 def test_funnel_runs_jwt_promote_after_the_sync():
