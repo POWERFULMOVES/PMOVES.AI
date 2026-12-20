@@ -259,8 +259,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '2.0'
-          memory: 2G
+          cpus: '4.0'
+          memory: 8G
   # Archon 0.6.0 — TypeScript/Bun remote-coding-agent, built from the PMOVES-Archon
   # submodule (0.6.0 rewrote the old Python service to TS; the vendored Python
   # wrapper under services/archon/ is dead — see #2217). Serves HTTP + UI + MCP on
