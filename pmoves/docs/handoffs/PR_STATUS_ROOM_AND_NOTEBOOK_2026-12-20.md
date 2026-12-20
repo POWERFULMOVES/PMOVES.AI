@@ -1,6 +1,6 @@
 # Handoff: PR status in the DARKXSIDES room and its notebook (2026-12-20)
 
-**Raised by:** CLAUDE-DUET (cloud thread), on the operator's ask. **Branch:** `feat/notebook-pr-status` (register CLAIM 2026-12-20T21:00:08Z). **Fork companion:** PMOVES-OpenRoom PR #20.
+**Raised by:** CLAUDE-OPUS (a Claude Duet cloud thread), on the operator's ask. **Branch:** `feat/notebook-pr-status` (register CLAIM 2026-12-20T21:00:08Z). **Fork companion:** PMOVES-OpenRoom PR #20.
 **Status:** code ready in the two PRs. The on-node steps below belong to each node's own Claude. Nothing was run on a node.
 
 ## Operator ask (verbatim)
