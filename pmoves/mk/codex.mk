@@ -349,6 +349,13 @@ secrets-nats-check: ## Compare NATS_URL/NATS_USER/NATS_PASSWORD in every env.tie
 secrets-nats-promote: ## Mirror env.shared's NATS keys into each env.tier-* that declares them (never adds a key; never prints values)
 	@$(CODEX_PY) tools/derive_nats_url.py --promote
 
+.PHONY: secrets-jwt-check secrets-jwt-promote
+secrets-jwt-check: ## Compare the Supabase JWT alias keys in every env.tier-* with env.shared (prints match/MISMATCH only, never a key; exit 1 on MISMATCH or a key that is not live)
+	@$(CODEX_PY) tools/promote_jwt_tiers.py --check
+
+secrets-jwt-promote: ## Mirror env.shared's Supabase JWT alias keys into each env.tier-* that declares them (never adds a key; never promotes a dead key; never prints values)
+	@$(CODEX_PY) tools/promote_jwt_tiers.py --promote
+
 secrets-funnel: ## Portable secrets flow: env repair -> local hydrate -> CHIT export -> manifest sync -> urlencode -> audit gates (FORCE=1 to overwrite stale)
 	@$(MAKE) --no-print-directory env-shared-repair
 	@$(MAKE) --no-print-directory secrets-local-hydrate
@@ -373,6 +380,13 @@ secrets-funnel: ## Portable secrets flow: env repair -> local hydrate -> CHIT ex
 	@# After the sync: it writes most tiers but not all (env.tier-ui), and a
 	@# tier's stale NATS_URL overrides env.shared's for that tier's services.
 	@$(MAKE) --no-print-directory secrets-nats-promote
+	@# Same stale-override class, heavier key: the Supabase JWT alias keys. The
+	@# sync writes only manifest-targeted tiers and compose resolves env files
+	@# last-wins with env.tier-ui last, so a stale tier key overrides
+	@# env.shared's for EVERY service. Measured on SPARK 2026-12-17..20: Kong
+	@# came up on one service key, cipher-api presented another, live lookup
+	@# 401 for three days (register lane ops/spark-jwt-secret-reconcile-2026-12-17).
+	@$(MAKE) --no-print-directory secrets-jwt-promote
 	@$(CODEX_PY) tools/credential_urlencoder.py
 	@$(MAKE) --no-print-directory secrets-audit
 	@$(MAKE) --no-print-directory tooling-audit
