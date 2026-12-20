@@ -18,13 +18,13 @@ SCRIPT = REPO / "deploy" / "provision" / "host-sysctl.sh"
 def _run(tmp_path: Path, instances: str, watches: str, extra: dict[str, str] | None = None):
     proc = tmp_path / "proc"
     (proc / "fs" / "inotify").mkdir(parents=True)
-    (proc / "fs" / "inotify" / "max_user_instances").write_text(instances + "\n")
-    (proc / "fs" / "inotify" / "max_user_watches").write_text(watches + "\n")
+    (proc / "fs" / "inotify" / "max_user_instances").write_text(instances + "\n", encoding="utf-8")
+    (proc / "fs" / "inotify" / "max_user_watches").write_text(watches + "\n", encoding="utf-8")
     etc = tmp_path / "sysctl.d"
     etc.mkdir()
-    (etc / "README.sysctl").write_text("See sysctl.d(5).\n")
+    (etc / "README.sysctl").write_text("See sysctl.d(5).\n", encoding="utf-8")
     for name, body in (extra or {}).items():
-        (etc / name).write_text(body)
+        (etc / name).write_text(body, encoding="utf-8")
     env = dict(os.environ, PMOVES_PROC_SYS=str(proc), PMOVES_SYSCTL_DIR=str(etc))
     return subprocess.run(["bash", str(SCRIPT), "check"], capture_output=True, text=True, env=env)
 
