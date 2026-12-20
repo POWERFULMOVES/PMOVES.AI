@@ -250,6 +250,13 @@ MUTATIONS: list[Mutation] = [
                 "**pmoves-docker-gateway-sse** – *Docker MCP Toolkit gateway, SSE surface.*",
                 "*Docker MCP Toolkit gateway, SSE surface.*",
             ),
+            # The pmoves-4090-web entry names this one in passing, so a
+            # mutation that only drops the heading leaves the name in the
+            # doc and the target test (rightly) still passes. Un-name both.
+            (
+                "independently of the `pmoves-docker-gateway-sse` entry",
+                "independently of the SSE gateway entry above",
+            ),
         ),
         target_test="test_every_pmoves_hosted_mcp_server_is_named_in_the_services_doc",
         rationale=(
