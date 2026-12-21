@@ -1,0 +1,192 @@
+# Qwen3-Coder 30B (A3B) — local via Ollama
+# =============================================================================
+# Added 2026-12-21 (OpenCode V2 lane, PMOVES-SPARK) as the INTERACTIVE default
+# for SPARK coding-harness sessions. It was already the fleet's declared local
+# coding model -- it simply had no suit:
+#   pmoves/config/model_strengths_seed.yaml:172   primary_strength coding (seed scores)
+#   pmoves/config/gpu-models.yaml:219             id qwen3-coder:30b, context_length 262144
+#   pmoves/tensorzero/config/tensorzero.toml:95   [models.qwen3_coder_30b_local]
+#   pmoves/config/profiles/laptop-4090.yaml       local_fallback for five coding models
+#   pmoves/config/identity_vocabulary.yaml:376    SPARK Crush "config default ... (large)"
+#   .claude/skills/model-pull/SKILL.md             pmoves/qwen3-coder-30b (apache-2.0)
+#
+# A SUIT IS A SERVING PATH, NOT A TAG. The `serving:` block below states the
+# provider surface, the server, and the model, each with what is MEASURED on
+# this node and what is UNMEASURED. Nothing behavioral has been measured: no
+# benchmark that loads a model was run, no chat model was resident, and no
+# vLLM was listening (2026-12-21). The two-part fit verdict is recorded as
+# unmeasured under `fit_verdict`, and there is deliberately NO `fit:` block
+# (fittings.py: an unmeasured pairing has no observation).
+#
+# Distillation: config_tuning (configuration only; no tuning has been validated)
+
+name: qwen3-coder-30b
+provider: ollama_local
+provider_display: "Ollama (Local)"
+distillation_stage: config_tuning
+
+model_config:
+  model_name: qwen3-coder:30b
+  endpoint: http://localhost:11434/v1   # measured on PMOVES-SPARK 2026-12-21 (GET /api/tags 200)
+  api_key_env: null
+  context_window: 262144   # DECLARED: Ollama tag details.context_length and gpu-models.yaml:225. The context Ollama allocates at run time is unmeasured.
+  ollama_config:            # framework §9 house defaults; NOT benchmarked on this model
+    num_gpu: 999
+    num_batch: 4096
+    ubatch: 1024
+    quantization: Q4_K_M
+
+prompt_style:
+  format: markdown
+  system_prompt_template: null
+  preferred_language: en
+  notes: >
+    Parser flags the Qwen family is served with, per
+    Pmoves-vllm-recipes@53d2e913e0ab Qwen/Qwen3.5.md: `--reasoning-parser
+    qwen3`; for tool calling `--enable-auto-tool-choice --tool-call-parser
+    qwen3_coder`. DECLARED, not exercised here: no tool call was made.
+
+agent_zero:
+  role: chat
+  a0_set_prefix: A0_SET_chat_model
+  subordinate_profile: spark_claw
+  strengths:      # seed data, model_strengths_seed.yaml:172-181 -- informational, not measured on this node
+  - coding (0.95), context_handling (0.92), speed (0.85), reasoning (0.75)
+  limitations:
+  - no benchmark on this node; fit verdict unmeasured
+  - Q4_K_M quantization (18.6 GB on disk)
+
+pinokio_p7:
+  discoverable: true
+  pbnj_launch: false
+  tac_node: p7.nats.model-discovery
+  nats_subject: mesh.gpu.model.loaded.v1
+
+local_fallback:
+  available: true
+  reason: "Local model -- IS a fallback target (the laptop-4090 profile names it local_fallback for five coding models)"
+  fallback_model_suit: null
+
+fine_tuning:
+  possible: true
+  method: lora
+  target_platform: dgx-spark
+  notes: >
+    Open weights (Qwen/Qwen3-Coder-30B-A3B-Instruct, apache-2.0 per the
+    model-pull skill). Not attempted.
+
+cross_agent:
+  agent_zero: untested
+  clawz: untested
+  typer: untested
+  pinokio: untested
+
+# NO `fit:` block on purpose. The harness fit is UNMEASURED (see fit_verdict);
+# fittings.py allows no "untested" verdict and requires that an unmeasured
+# pairing carry no observation at all.
+
+# The two-part fit verdict (G2, /tmp/opencode/opencode-agint/g2-vllm-inference.md §5;
+# operator note on Pmoves-lm-evaluation-harness: "suit fit for model, model fit for suit").
+# Recorded HERE rather than under `fit` because the fitting gate
+# (pmoves/scripts/validate_agent_registry.py:395-400) accepts only
+# method `hand` | `measured` and fittings.py FIT_ORDER has no `unmeasured`
+# verdict. Both halves require a model to be loaded; neither was run.
+fit_verdict:
+  protocol: "A: harness-fits-model -- lm-eval --model local-chat-completions against the SAME OpenAI endpoint the harness uses (--apply_chat_template --fewshot_as_multiturn, --max_length <= min(server max-model-len, context_window)); checks: /v1/models id == model_name, canary task above chance, tool-call probe returns finish_reason tool_calls, reasoning parser splits. B: model-fits-suit -- the suit's task scores + GuideLLM at context_window, concurrency 1 and 8, the suit's output length; every component measured (no 0.5 defaults), normalized by normalize_model_fitness(). A harness failure is unmeasured, never fail."
+  status: unmeasured
+  harness_fit: unmeasured
+  model_fit: unmeasured
+  method: lm-eval@0.4.13+guidellm@0.9.0
+  run: none
+  why_unmeasured: "Both halves load a model. On 2026-12-21 Ollama had only qwen3-embedding:4b resident (GET /api/ps) and no vLLM was listening; this lane is read-only and runs no benchmark that loads a model."
+  pins:
+    lm_eval: 0.4.13            # EleutherAI ddd67220430a; the vllm-project fork is 148 commits behind
+    guidellm: 0.9.0            # vllm-project/guidellm, 2026-12-08
+    ollama: 0.30.0             # measured: GET /api/version, 2026-12-21
+
+# The serving path: provider surface -> server -> model, each path with its
+# evidence. `default` is what .opencode/opencode.jsonc pins for OpenCode.
+serving:
+  placement: interactive
+  harness: opencode
+  opencode_model_ref: ollama/qwen3-coder:30b
+  size:
+    tag_bytes: 18556700761    # MEASURED: Ollama /api/tags size, 2026-12-21 (18.6 GB)
+    node_mem_available_gib: 33.3   # MEASURED: /proc/meminfo MemAvailable with the stack running, 33.3 GiB (11 GiB already in swap)
+    co_resident: true         # arithmetic on the two measured numbers, before KV cache; the load itself was not performed
+  paths:
+    - id: ollama-direct
+      state: default
+      provider_surface: "OpenCode's built-in `ollama` provider: OpenAI-compatible http://127.0.0.1:11434/v1, auto-discovered as ollama/<tag> (https://opencode.ai/docs/models)"
+      server: "Ollama 0.30.0 (GET /api/version), native on the node"
+      model: qwen3-coder:30b
+      measured:
+        - "tag pulled: 18.6 GB, family qwen3moe, 30.5B params, Q4_K_M (GET /api/tags)"
+        - "tag declares context_length 262144"
+        - "Ollama answers on localhost:11434 and pmoves-spark:11434 (GET /api/tags 200)"
+        - "18.6 GB < 33.3 GiB MemAvailable: can co-reside with the stack"
+      unmeasured:
+        - "harness fit: canary, tool-call finish_reason, reasoning split through /v1/chat/completions (Half A)"
+        - "model fit: lm-eval task scores, GuideLLM at 262144 / concurrency 1 and 8 (Half B)"
+        - "the context Ollama allocates at run time; tokens/s; KV size"
+    - id: tensorzero
+      state: registered
+      provider_surface: "providers.tensorzero in .opencode/opencode.jsonc: @opencode/ai/providers/openai-compatible at http://localhost:3030/openai/v1, id tensorzero::model_name::qwen3_coder_30b_local"
+      server: "TensorZero 2026.1.8 (GET /status) -> provider ollama_local at http://host.docker.internal:11434/v1 (pmoves/tensorzero/config/tensorzero.toml:95-101)"
+      model: qwen3-coder:30b
+      measured:
+        - "gateway /health 200; /openai/v1/chat/completions answers 405 on GET (route exists)"
+        - "the key qwen3_coder_30b_local is declared in tensorzero.toml with model_name qwen3-coder:30b"
+      unmeasured:
+        - "whether the gateway accepts the id (no inference call was made)"
+        - "both fit halves through the gateway endpoint"
+    - id: vllm
+      state: candidate
+      provider_surface: "an OpenAI-compatible provider (built-in package, or a PMOVES provider package built from the sdk-provider shape) at the vLLM server's /v1"
+      server: "vLLM. No recipe for this model in Pmoves-vllm-recipes@53d2e913e0ab (Qwen/ has Qwen3.5.md, Qwen3.md, Qwen3-Coder-480B-A35B.md). NVIDIA's validated 128 GB Spark pin is nvcr.io/nvidia/vllm:26.10.pre1-py3@sha256:cb38bbefdbc3e9fe045f931dd72cbd58cd48985c7e09916bcc6c15c10f39b929 for nvidia/Qwen3.8-27B-NVFP4@482ca0f3832238542f8f5295dde86b5f22711d80 -- a different model. Family flags to vendor when a recipe exists: --reasoning-parser qwen3, --enable-auto-tool-choice --tool-call-parser qwen3_coder, --max-model-len <= context_window."
+      model: Qwen/Qwen3-Coder-30B-A3B-Instruct (not downloaded)
+      measured:
+        - "no vLLM is listening: 8131 (tensorzero's vllm_spark) has no listener and is NATS_EVENT_BUS_PORT in ports.yaml:1326-1328; 8000/8083/8100 belong to other services"
+        - "no vLLM image is present on the node (docker images)"
+      unmeasured:
+        - "everything: image pull, checkpoint download, a registered port, serve, both fit halves"
+    - id: opencode-provider-plugin
+      state: not-needed
+      provider_surface: "a PMOVES provider package for OpenCode (providers.<id>.package), built from the shape of PMOVES-opencode-ai-sdk-provider src/index.ts (a ProviderV4 whose chat() is OpenAI Chat via @ai-sdk/openai-compatible; createOpenCode({apiKey, baseURL, headers, fetch, sessionId}))"
+      server: any of the above
+      model: any
+      measured:
+        - "the shape exists upstream (src/index.ts)"
+      unmeasured:
+        - "the package itself is not written"
+      note: "For OpenAI-compatible routes the built-in @opencode/ai/providers/openai-compatible already does this; a PMOVES package buys something only for a non-OpenAI surface (Claude-shaped /v1/messages from Pmoves-vllm-agentic-api) or PMOVES routing/telemetry in the request path."
+
+huggingface:
+  model_id: Qwen/Qwen3-Coder-30B-A3B-Instruct
+
+metadata:
+  source:
+    - ollama_api_tags_2026-12-21
+    - pmoves/config/model_strengths_seed.yaml
+    - pmoves/config/gpu-models.yaml
+    - pmoves/tensorzero/config/tensorzero.toml
+  last_verified: 2026-12-21
+  benchmark_data: []   # none measured; the "SWE-Bench SOTA" wording in gpu-models.yaml / tensorzero.toml comments is upstream's claim
+  runtime_note: "Interactive default for SPARK coding-harness sessions while the stack is up. Nemotron-3-Super (86.8 GB) cannot co-reside and is the offline suit."
+
+ecosystem_role: |
+  The interactive local coding model for SPARK harness sessions: MoE, 3.3B
+  active, 18.6 GB on disk, so it fits beside the running PMOVES stack where the
+  heavyweight suits do not. Selected for OpenCode V2 as the serving path
+  ollama-direct; the TensorZero route is registered for observability, and the
+  vLLM path is a candidate pending a recipe, an image and a registered port.
+
+nats:
+  publish:
+    - mesh.gpu.model.loaded.v1
+    - mesh.gpu.model.unloaded.v1
+  subscribe:
+    - mesh.gpu.command.v1
+
+health:
+  endpoint: http://localhost:11434/api/tags

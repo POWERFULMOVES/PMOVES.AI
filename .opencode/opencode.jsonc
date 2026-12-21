@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "ollama/nemotron-3-super:120b",
+  "model": "ollama/qwen3-coder:30b",
   "providers": {
     "tensorzero": {
       "name": "TensorZero Gateway",
@@ -9,8 +9,15 @@
         "baseURL": "http://localhost:3030/openai/v1"
       },
       "models": {
+        "qwen3_coder_30b_local": {
+          "name": "Qwen3-Coder 30B via TensorZero (suit qwen3-coder-30b)",
+          "modelID": "tensorzero::model_name::qwen3_coder_30b_local",
+          "limit": {
+            "context": 262144
+          }
+        },
         "ollama_spark_nemotron3_super_120b_nvfp4": {
-          "name": "Nemotron-3 Super 120B via TensorZero (suit nemotron-3-super)",
+          "name": "Nemotron-3 Super 120B via TensorZero -- OFFLINE (86.8 GB; not co-resident with the stack)",
           "modelID": "tensorzero::model_name::ollama_spark_nemotron3_super_120b_nvfp4",
           "capabilities": {
             "tools": true

@@ -18,8 +18,10 @@
 # from the suit (the endpoint), both are written and the difference is named.
 #
 # Sealed 2026-12-21 on PMOVES-SPARK by a delivery subagent on
-# PMOVES-SPARK-OPENCODE's brief, read-only. Harness doc:
-# pmoves/docs/operations/OPENCODE_HARNESS.md.
+# PMOVES-SPARK-OPENCODE's brief, read-only. Revised the same day after operator
+# review: the first revision bound nemotron-3-super because its tag was pulled;
+# a suit is a serving path, and this one could not co-reside with the stack.
+# Harness doc: pmoves/docs/operations/OPENCODE_HARNESS.md.
 
 name: opencode_spark
 role: opencode-harness-claw
@@ -28,36 +30,50 @@ description: "The SPARK (DGX Spark, GB10) OpenCode V2 identity: the harness's ow
 node_affinity:
   - spark
 
-# THE BINDING. One source per field:
-#   model_suit / model        -> configs/model-suits/nemotron-3-super.yaml (model_config.model_name)
-#   endpoint                  -> the suit's declared endpoint; the MEASURED one on this node is below
-#   fallback_model_suit       -> the suit's own local_fallback.fallback_model_suit
-#   opencode.model_ref        -> what .opencode/opencode.jsonc pins (provider/model)
-#   opencode.fit              -> the harness-fit observation this binding rests on
-# Why this suit: of the three local-first suits it is the only one whose tag is
-# PULLED on this node (read-only GET /api/tags, 2026-12-21; 86.8 GB on disk).
-# gemma4-dense (gemma4:31b) and qwen3.6 (qwen3.6:27b-q4_K_M) are not pulled,
-# so the framework's default Spark pairing is not servable here today.
+# THE BINDING IS A SERVING PATH, NOT A TAG. Each path states the provider
+# surface OpenCode uses, the server behind it, and the model, with the
+# evidence living in the suit's `serving:` block (the one source per fact):
+#   model / endpoint / fallback      -> configs/model-suits/qwen3-coder-30b.yaml
+#   opencode.model_ref               -> what .opencode/opencode.jsonc pins
+#   size                             -> Ollama /api/tags size vs /proc/meminfo MemAvailable
+# Two local suits are pulled on this node; whether each can be the SESSION
+# DEFAULT is decided by co-residency with the running stack, not by the tag:
+#   qwen3-coder-30b        18.6 GB  -> fits beside the stack (33.3 GiB available) -> interactive default
+#   nemotron-3-super       86.8 GB  -> cannot co-reside                                 -> offline work only
 model:
-  model_suit: nemotron-3-super
-  provider: ollama_spark
-  model: nemotron-3-super:120b
-  endpoint: http://pmoves-dgx-spark:11434/v1   # the suit's declaration (it carries a TODO for this hostname)
+  model_suit: qwen3-coder-30b
+  provider: ollama_local
+  model: qwen3-coder:30b
+  endpoint: http://localhost:11434/v1
   fallback: tensorzero
-  fallback_model_suit: gemma4-dense            # declared by the suit; NOT pulled on this node today
+  fallback_model_suit: null                # the suit declares none; it IS a fallback target
   measured:
     on: 2026-12-21
     node: PMOVES-SPARK
-    ollama_api: http://localhost:11434          # answers; OpenCode V2 probes 127.0.0.1:11434 by default
+    ollama_version: 0.30.0                 # GET /api/version
+    ollama_api: http://localhost:11434      # answers; OpenCode V2 probes 127.0.0.1:11434 by default
     tag_pulled: true
-    size_on_disk_gb: 86.8
+    tag_bytes: 18556700761
+    node_mem_available_gib: 33.3           # /proc/meminfo, stack running, 11 GiB already in swap
+    co_resident: true                      # 18.6 GB < 33.3 GiB, before KV cache; the load was not performed
+
+# The heavyweight suit stays available for OFFLINE work (stack quiesced, batch
+# jobs, scheduled lanes). It is reachable as ollama/nemotron-3-super:120b and
+# through the gateway key ollama_spark_nemotron3_super_120b_nvfp4; neither is
+# the session default.
+offline:
+  model_suit: nemotron-3-super
+  model: nemotron-3-super:120b
+  tag_bytes: 86827834104
+  co_resident: false                       # 86.8 GB > 33.3 GiB MemAvailable
 
 opencode:
   config: .opencode/opencode.jsonc
   version_measured: 2.6.5
-  model_ref: ollama/nemotron-3-super:120b
-  gateway_provider: tensorzero                   # registered in the config, not the default
-  fit: configs/model-suits/nemotron-3-super.yaml#fit.opencode
+  model_ref: ollama/qwen3-coder:30b
+  provider_surface: "OpenCode built-in `ollama` provider (serving path ollama-direct)"
+  gateway_provider: tensorzero              # registered for observability (key qwen3_coder_30b_local), not the default
+  fit: unmeasured                           # two-part verdict (lm-eval + GuideLLM) not run: see the suit's fit_verdict
   bootstrap_check: make -C pmoves opencode-bootstrap-check
   agents:
     - delivery

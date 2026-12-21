@@ -148,7 +148,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     _write(root / ".claude" / "skills" / "known-roads" / "SKILL.md", "---\nname: known-roads\n---\n")
     _write(
         root / "pmoves" / "configs" / "model-suits" / "nemotron-3-super.yaml",
-        "name: nemotron-3-super\nmodel_config:\n  model_name: nemotron-3-super:120b\n",
+        "name: nemotron-3-super\nmodel_config:\n  model_name: nemotron-3-super:120b\nserving:\n  placement: offline\n",
     )
     net = FakeNet(dict(GREEN_ROUTES))
     monkeypatch.setattr(obc.cipher_preflight, "_urlopen", net)
@@ -385,7 +385,9 @@ def test_green_world_exits_zero(world, capsys: pytest.MonkeyPatch) -> None:
                  "tensorzero.gateway", "tensorzero.openai_route", "suit.bound", "suit.tags", "skills"):
         assert lines[item].status == "ok", (item, lines[item].detail)
     assert report.exit_code() == 0
-    assert report.facts["suit"] == {"name": "nemotron-3-super", "tag": "nemotron-3-super:120b", "via": "ollama"}
+    assert report.facts["suit"] == {"name": "nemotron-3-super", "tag": "nemotron-3-super:120b", "via": "ollama", "placement": "offline"}
+    assert lines["suit.fit"].status == "skip" and lines["suit.fit"].required is False  # unmeasured is not a pass
+    assert lines["suit.size"].status == "skip" and lines["suit.size"].required is False  # the fake tags carry no size
     assert report.facts["model"] == {"provider": "ollama", "model": "nemotron-3-super:120b"}
     obc._print(report)
     assert "exit 0" in capsys.readouterr().out
@@ -579,3 +581,66 @@ def test_skill_roots_are_low_to_high_with_config_entries(tmp_path: Path) -> None
     project = [(rel, path) for scope, rel, path in roots if scope == "project"]
     assert project[1] == (".claude/skills", start / ".claude" / "skills")
     assert project[3][1].parent.parent == start.parent  # then the parent's
+
+
+def test_size_rule_a_default_that_cannot_be_resident_is_red(world, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Weights vs MemAvailable: the 86.8 GB tag on a 33 GiB node is red; an 18.6 GB tag is green."""
+    gib = 1 << 30
+    monkeypatch.setattr(obc, "mem_available_bytes", lambda: 33 * gib + 300 * (1 << 20))
+    world["net"].routes["http://localhost:11434/api/tags"] = (
+        200,
+        json.dumps({"models": [{"name": "nemotron-3-super:120b", "size": 86827834104}, {"name": "qwen3-coder:30b", "size": 18556700761}]}).encode(),
+    )
+    report, _ = world["run"]()  # the world pins the heavyweight
+    line = _by_item(report)["suit.size"]
+    assert line.status == "FAIL" and line.required and "CANNOT co-reside" in line.detail and "offline" in line.detail
+    assert report.exit_code() == 1
+
+    config = world["root"] / ".opencode" / "opencode.jsonc"
+    data = obc.jsonc_loads(config.read_text(encoding="utf-8"))
+    data["model"] = "ollama/qwen3-coder:30b"
+    config.write_text(json.dumps(data), encoding="utf-8")
+    _write(world["root"] / "pmoves" / "configs" / "model-suits" / "qwen3-coder-30b.yaml",
+           "name: qwen3-coder-30b\nmodel_config:\n  model_name: qwen3-coder:30b\nserving:\n  placement: interactive\n")
+    report, _ = world["run"]()
+    line = _by_item(report)["suit.size"]
+    assert line.status == "ok" and "17.3 GiB < 33.3 GiB" in line.detail and "before KV cache" in line.detail
+    assert report.facts["suit"]["placement"] == "interactive"
+
+
+def test_size_rule_is_unmeasured_not_green_when_a_number_is_missing(world, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No MemAvailable (non-Linux) or no tag size: SKIP and advisory, so the exit code is not decided by ignorance."""
+    world["net"].routes["http://localhost:11434/api/tags"] = (
+        200, json.dumps({"models": [{"name": "nemotron-3-super:120b", "size": 86827834104}]}).encode(),
+    )
+    monkeypatch.setattr(obc, "mem_available_bytes", lambda: None)
+    report, _ = world["run"]()
+    line = _by_item(report)["suit.size"]
+    assert line.status == "skip" and not line.required and "not readable" in line.detail
+    assert report.exit_code() == 0  # the heavyweight is not waved through; it is simply not this platform's question
+
+    monkeypatch.setattr(obc, "mem_available_bytes", lambda: 1 << 40)
+    world["net"].routes["http://localhost:11434/api/tags"] = (200, json.dumps({"models": [{"name": "nemotron-3-super:120b"}]}).encode())
+    line = _by_item(world["run"]()[0])["suit.size"]
+    assert line.status == "skip" and "no size" in line.detail
+
+    config = world["root"] / ".opencode" / "opencode.jsonc"
+    data = obc.jsonc_loads(config.read_text(encoding="utf-8"))
+    data["model"] = {"providerID": "tensorzero", "model": "chat_default"}
+    data["providers"]["tensorzero"]["models"] = {"chat_default": {"modelID": "tensorzero::model_name::chat_default"}}
+    config.write_text(json.dumps(data), encoding="utf-8")
+    # the size rule is about Ollama-served models: a gateway id has no tag to weigh
+    assert _by_item(world["run"]()[0])["suit.bound"].status == "FAIL"
+
+
+def test_fit_line_reads_the_gate_block_and_names_the_pending_method(world) -> None:
+    """A recorded fit.opencode is reported with its method; none is reported UNMEASURED with the pending method."""
+    suit = world["root"] / "pmoves" / "configs" / "model-suits" / "nemotron-3-super.yaml"
+    _write(suit, "name: nemotron-3-super\nmodel_config:\n  model_name: nemotron-3-super:120b\n"
+                 "fit_verdict:\n  status: unmeasured\n  method: lm-eval@0.4.13+guidellm@0.9.0\n  run: none\n")
+    line = _by_item(world["run"]()[0])["suit.fit"]
+    assert line.status == "skip" and "UNMEASURED" in line.detail and "lm-eval@0.4.13+guidellm@0.9.0" in line.detail
+    _write(suit, "name: nemotron-3-super\nmodel_config:\n  model_name: nemotron-3-super:120b\n"
+                 "fit:\n  opencode:\n    \"*\":\n      - {verdict: limited, by: someone, method: measured, \"on\": 2026-01-01}\n")
+    line = _by_item(world["run"]()[0])["suit.fit"]
+    assert line.status == "ok" and "limited/measured by someone" in line.detail and not line.required

@@ -840,8 +840,8 @@ def bound_suit(model_id: str, suits: Mapping[str, Mapping[str, Any]]) -> Optiona
     return None
 
 
-def ollama_tags(base: str, timeout: float) -> Optional[set[str]]:
-    """Tag names Ollama reports, or None when it did not answer. Names only."""
+def ollama_tags(base: str, timeout: float) -> Optional[dict[str, Optional[int]]]:
+    """Tag name -> bytes on disk, as Ollama reports them, or None when it did not answer."""
     status, body = http_get(f"{base}/api/tags", timeout)
     if status != 200:
         return None
@@ -852,7 +852,90 @@ def ollama_tags(base: str, timeout: float) -> Optional[set[str]]:
     models = payload.get("models") if isinstance(payload, dict) else None
     if not isinstance(models, list):
         return None
-    return {str(m.get("name")) for m in models if isinstance(m, dict) and m.get("name")}
+    tags: dict[str, Optional[int]] = {}
+    for model in models:
+        if isinstance(model, dict) and model.get("name"):
+            size = model.get("size")
+            tags[str(model["name"])] = size if isinstance(size, int) else None
+    return tags
+
+
+def mem_available_bytes() -> Optional[int]:
+    """``MemAvailable`` from ``/proc/meminfo`` in bytes, or None where there is none.
+
+    On this unified-memory node (DGX Spark) the GPU and the CPU share one pool,
+    so this is the memory a model can actually be resident in beside the
+    running stack. ``MemAvailable`` already discounts what is reclaimable.
+    """
+    try:
+        with open("/proc/meminfo", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def _gib(value: float) -> str:
+    """Render bytes as GiB with one decimal."""
+    return f"{value / (1 << 30):.1f} GiB"
+
+
+def check_suit_size(tag: str, tag_bytes: Optional[int], provider_id: str, report: Report) -> None:
+    """Can the pinned model be RESIDENT beside the running stack?
+
+    The lesson this exists for: a suit was once bound because its Ollama tag
+    was pulled, and the tag was 86.8 GB on a node with 33 GiB available. A
+    default that cannot be loaded is not a default. Weights alone are compared
+    with ``MemAvailable`` -- before any KV cache or compute buffer -- so a
+    ``fits`` here is a ceiling, not a load test. When either number cannot be
+    read the item is UNMEASURED and advisory, never green by ignorance.
+    """
+    if provider_id != "ollama":
+        report.add("suit.size", "skip", "size rule applies to Ollama-served models only", required=False)
+        return
+    if tag_bytes is None:
+        report.add("suit.size", "skip", f"Ollama reported no size for `{tag}`", required=False)
+        return
+    available = mem_available_bytes()
+    if available is None:
+        report.add("suit.size", "skip", "MemAvailable not readable on this platform", required=False)
+        return
+    report.facts["suit_size"] = {"tag_bytes": tag_bytes, "mem_available_bytes": available}
+    if tag_bytes < available:
+        report.add("suit.size", "ok", f"`{tag}` {_gib(tag_bytes)} < {_gib(available)} MemAvailable: can co-reside with the stack (before KV cache)")
+    else:
+        report.add(
+            "suit.size",
+            "FAIL",
+            f"`{tag}` {_gib(tag_bytes)} > {_gib(available)} MemAvailable: CANNOT co-reside with the stack -- "
+            "pin a model that fits and reserve this one for offline work",
+        )
+
+
+def check_suit_fit(suit: Mapping[str, Any], harness: str, report: Report) -> None:
+    """Is a harness fit RECORDED for this suit, and by what method? Advisory.
+
+    Reads the fitting gate's own block (``fit.<harness>``). No observation
+    means the pairing is unmeasured -- the gate's rule, not a gap to fill --
+    and the two-part verdict's declared method and pins are named from
+    ``fit_verdict`` so a reader sees what has to run.
+    """
+    fit = (suit.get("fit") or {}).get(harness)
+    observations = [obs for role in (fit or {}).values() if isinstance(role, list) for obs in role if isinstance(obs, dict)]
+    if observations:
+        summary = "; ".join(f"{obs.get('verdict')}/{obs.get('method')} by {obs.get('by')} on {obs.get('on')}" for obs in observations)
+        report.add("suit.fit", "ok", f"recorded for `{harness}`: {summary}", required=False)
+        return
+    verdict = suit.get("fit_verdict") if isinstance(suit.get("fit_verdict"), dict) else {}
+    report.add(
+        "suit.fit",
+        "skip",
+        f"UNMEASURED: no fit.{harness} observation in the suit"
+        + (f"; two-part verdict {verdict.get('status', 'unmeasured')} (method {verdict.get('method', 'n/a')}, run {verdict.get('run', 'n/a')})" if verdict else ""),
+        required=False,
+    )
 
 
 def wire_model_id(config: Mapping[str, Any], provider_id: str, model_id: str) -> str:
@@ -886,18 +969,25 @@ def check_suit(
         report.add("suit.bound", "FAIL", f"no suit in configs/model-suits/ names `{forwarded}` (model_config.model_name)")
         return
     name, tag = found
-    report.facts["suit"] = {"name": name, "tag": tag, "via": provider_id}
-    report.add("suit.bound", "ok", f"{name} (model_config.model_name `{tag}`; pinned as {provider_id}/{model_id})")
+    suits = load_suits(suits_dir)
+    placement = ((suits.get(name) or {}).get("serving") or {}).get("placement")
+    report.facts["suit"] = {"name": name, "tag": tag, "via": provider_id, "placement": placement}
+    report.add("suit.bound", "ok", f"{name} (model_config.model_name `{tag}`; pinned as {provider_id}/{model_id}; serving placement {placement or 'undeclared'})")
+    check_suit_fit(suits.get(name) or {}, HARNESS, report)
     if not probe_enabled:
         report.add("suit.tags", "skip", "not probed (--no-probe)")
+        report.add("suit.size", "skip", "not probed (--no-probe)", required=False)
         return
     tags = ollama_tags(ollama_base(config, environ), timeout)
     if tags is None:
         report.add("suit.tags", "FAIL", f"Ollama did not answer; cannot say whether `{tag}` is pulled")
+        report.add("suit.size", "skip", "Ollama did not answer; no tag size", required=False)
     elif tag in tags:
         report.add("suit.tags", "ok", f"`{tag}` pulled ({len(tags)} tags on this Ollama)")
+        check_suit_size(tag, tags[tag], provider_id, report)
     else:
         report.add("suit.tags", "FAIL", f"`{tag}` NOT pulled ({len(tags)} tags on this Ollama)")
+        report.add("suit.size", "skip", f"`{tag}` is not pulled; no size to compare", required=False)
 
 
 def count_skills(root: Path) -> int:
