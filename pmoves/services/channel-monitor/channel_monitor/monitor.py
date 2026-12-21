@@ -749,12 +749,9 @@ class ChannelMonitor:
             try:
                 self._pool = await asyncpg.create_pool(self.database_url, min_size=1, max_size=5)
             except (asyncpg.PostgresConnectionError, OSError) as exc:
-                # The URL carries the database password: log and raise the redacted form.
-                LOGGER.critical(
-                    "Failed to connect to database at %s: %s",
-                    redact_url_credentials(self.database_url),
-                    redact_credentials(str(exc)),
-                )
+                # The URL carries the database password: the log line stays static,
+                # the raised error keeps the redacted URL.
+                LOGGER.critical("Failed to connect to the channel-monitor database")
                 raise RuntimeError(
                     f"Database connection failed for channel-monitor. "
                     f"Check network connectivity and Supabase status. "
@@ -1126,9 +1123,9 @@ class ChannelMonitor:
                     resp.raise_for_status()
                 except Exception as exc:  # pragma: no cover
                     # httpx formats the request URL, password included, into
-                    # HTTPStatusError: redact before the log and the stored error.
+                    # HTTPStatusError: redact before storing. The log line stays static.
                     safe_error = redact_credentials(str(exc))
-                    LOGGER.error("Failed to queue %s: %s", video["video_id"], safe_error)
+                    LOGGER.error("Failed to queue %s", video["video_id"])
                     await self._update_status(
                         video["video_id"],
                         "failed",
@@ -2328,9 +2325,9 @@ class ChannelMonitor:
             )
         except Exception as exc:  # pragma: no cover - best effort
             # The error is stored on the action row and repeated in the
-            # approval notification, so it gets the same redaction as the log.
+            # approval notification, so it gets redacted. The log line stays static.
             safe_error = redact_credentials(str(exc))
-            LOGGER.warning("Failed to publish YouTube control notebook artifact for %s: %s", action_id, safe_error)
+            LOGGER.warning("Failed to publish YouTube control notebook artifact for %s", action_id)
             return _compact(
                 {
                     "error": safe_error,
@@ -2430,12 +2427,8 @@ class ChannelMonitor:
                 response = await client.post(messaging_url, json=payload)
                 response.raise_for_status()
             return True
-        except Exception as exc:  # pragma: no cover - best effort
-            LOGGER.warning(
-                "Failed to notify messaging gateway for YouTube control request %s: %s",
-                action_id,
-                redact_credentials(str(exc)),
-            )
+        except Exception:  # pragma: no cover - best effort
+            LOGGER.warning("Failed to notify messaging gateway for YouTube control request %s", action_id)
             return False
 
     async def list_pending_youtube_control_actions(

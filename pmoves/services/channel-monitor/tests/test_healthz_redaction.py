@@ -599,10 +599,10 @@ def test_channels_listing_omits_the_oauth_refresh_token(
 # =============================================================================
 
 
-async def test_database_connect_failure_logs_and_raises_the_redacted_url(
+async def test_database_connect_failure_log_is_static_and_raises_the_redacted_url(
     service: _Service, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The CRITICAL log line and the ``RuntimeError`` text both carry ``***``."""
+    """The CRITICAL log line is static; the ``RuntimeError`` text carries ``***``."""
     asyncpg = service.monitor_module.asyncpg
 
     async def refuse(*_args: Any, **_kwargs: Any) -> None:
@@ -614,20 +614,20 @@ async def test_database_connect_failure_logs_and_raises_the_redacted_url(
     with caplog.at_level(logging.DEBUG, logger=LOGGER_NAME):
         with pytest.raises(RuntimeError) as raised:
             await service.main.monitor.start()
-    assert f"Failed to connect to database at {REDACTED_DATABASE_URL}" in caplog.text
+    assert "Failed to connect to the channel-monitor database" in caplog.text
     assert str(raised.value).endswith(f"URL: {REDACTED_DATABASE_URL}")
     _assert_absent(service.passwords["database"], caplog.text, "database connect log")
     _assert_absent(service.passwords["database"], str(raised.value), "database connect error")
 
 
 @pytest.mark.parametrize("connect_fails", [False, True], ids=["connected", "connection-failed"])
-async def test_nats_publisher_logs_the_redacted_url(
+async def test_nats_publisher_logs_are_static(
     service: _Service,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     connect_fails: bool,
 ) -> None:
-    """The publisher's connect log, and the failure text it quotes, carry ``***``."""
+    """The publisher's connect and failure log lines are static: no URL in either."""
     fake_nats = SimpleNamespace()
     if connect_fails:
         # nats-py-style failure text that happens to quote the server address
@@ -648,12 +648,9 @@ async def test_nats_publisher_logs_the_redacted_url(
         async with service.main.lifespan(fake_app):
             pass
     if connect_fails:
-        assert (
-            f"content.raw.v1 publisher connection failed (non-fatal): "
-            f"connect failed for {REDACTED_NATS_URL}"
-        ) in caplog.text
+        assert "content.raw.v1 publisher connection failed (non-fatal)" in caplog.text
     else:
-        assert f"content.raw.v1 publisher connected to {REDACTED_NATS_URL}" in caplog.text
+        assert "content.raw.v1 publisher connected" in caplog.text
     _assert_absent(service.passwords["nats"], caplog.text, "NATS publisher log")
 
 
@@ -717,10 +714,10 @@ async def test_notebook_publish_failure_is_redacted_before_it_is_stored_or_logge
     _assert_absent(password, caplog.text, "notebook publish failure log")
 
 
-async def test_messaging_failure_log_is_redacted(
+async def test_messaging_failure_log_is_static(
     service: _Service, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The messaging-gateway failure warning carries ``***``."""
+    """The messaging-gateway failure warning is static: the password never reaches it."""
     password = _secret()
     messaging_url = f"https://gateway:{password}@gateway.invalid/notify"
     monkeypatch.setenv("CHANNEL_MONITOR_MESSAGING_URL", messaging_url)
@@ -735,5 +732,5 @@ async def test_messaging_failure_log_is_redacted(
             platforms=["discord"],
         )
     assert delivered is False
-    assert f"gateway:{PASSWORD_MASK}@gateway.invalid" in caplog.text
+    assert "Failed to notify messaging gateway for YouTube control request" in caplog.text
     _assert_absent(password, caplog.text, "messaging failure log")

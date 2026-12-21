@@ -47,7 +47,7 @@ from pydantic import BaseModel, Field, validator
 
 from .config import config_path_from_env, ensure_config, save_config
 from .monitor import ChannelMonitor, build_manual_drop_raw_content
-from .redaction import redact_credentials, redact_url_credentials
+from .redaction import redact_url_credentials
 
 try:  # pragma: no cover - optional at import time
     import nats as nats_pkg
@@ -170,13 +170,11 @@ async def lifespan(app: FastAPI):
     if NATS_AVAILABLE and CONTENT_RAW_PUBLISH_ENABLED:
         try:
             _nats_client = await nats_pkg.connect(NATS_URL)
-            # NATS_URL carries the broker password: the log gets the redacted form.
-            LOGGER.info("content.raw.v1 publisher connected to %s", redact_url_credentials(NATS_URL))
-        except Exception as exc:
-            LOGGER.warning(
-                "content.raw.v1 publisher connection failed (non-fatal): %s",
-                redact_credentials(str(exc)),
-            )
+            # NATS_URL carries the broker password, so the log line stays static —
+            # no URL, redacted or otherwise.
+            LOGGER.info("content.raw.v1 publisher connected")
+        except Exception:
+            LOGGER.warning("content.raw.v1 publisher connection failed (non-fatal)")
     elif CONTENT_RAW_PUBLISH_ENABLED and not NATS_AVAILABLE:
         LOGGER.warning("CHANNEL_MONITOR_CONTENT_RAW_PUBLISH is enabled but nats-py is not installed")
     # Ensure metrics counters exist
