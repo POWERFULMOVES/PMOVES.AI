@@ -83,17 +83,49 @@ class _FakeResponse:
         return False
 
 
-class _FakeSession:
-    """Serves queued (status, payload) pages and records every request."""
+class _FakeWger:
+    """A wger list endpoint: DRF limit/offset pagination with `ordering`.
 
-    def __init__(self, pages):
-        self.pages = list(pages)
+    Serves `rows` (already in primary-key order) the way the real API does --
+    `count`, `results`, and a `next` URL carrying the query string -- and records
+    every request. `fail_on` makes the Nth request (0-based) answer 502.
+    """
+
+    def __init__(self, rows_by_path, fail_on=None):
+        self.rows_by_path = rows_by_path
+        self.fail_on = fail_on
         self.calls = []
 
     def get(self, url, params=None, headers=None, timeout=None):
-        self.calls.append({"url": url, "params": params, "headers": headers})
-        status, payload = self.pages.pop(0)
-        return _FakeResponse(status, payload)
+        from urllib.parse import parse_qsl, urlencode, urlsplit
+
+        parts = urlsplit(url)
+        query = dict(parse_qsl(parts.query))
+        query.update(params or {})
+        self.calls.append({"url": url, "params": params, "headers": headers, "query": query})
+        if self.fail_on is not None and len(self.calls) - 1 == self.fail_on:
+            return _FakeResponse(502, {})
+        path = parts.path.rstrip("/").rsplit("/", 1)[-1]
+        rows = list(self.rows_by_path.get(path, []))
+        if query.get("ordering") == "-id":
+            rows.reverse()
+        limit = int(query.get("limit", 20))
+        offset = int(query.get("offset", 0))
+        page = rows[offset:offset + limit]
+        nxt = None
+        if offset + limit < len(rows):
+            nxt_query = dict(query, offset=str(offset + limit))
+            nxt = f"{parts.scheme}://{parts.netloc}{parts.path}?{urlencode(nxt_query)}"
+        return _FakeResponse(200, {"count": len(rows), "next": nxt, "results": page})
+
+
+def _ids(kind, n):
+    """n primary keys in database order: ints, or UUIDs (wger's UUIDv7 pks)."""
+    import uuid
+
+    if kind == "int":
+        return list(range(1, n + 1))
+    return [str(uuid.UUID(int=(0x0190 << 112) + i)) for i in range(n)]
 
 
 def _bridge(main_mod, monkeypatch, token="tok-123"):
@@ -122,37 +154,99 @@ def test_placeholder_token_is_not_sent(main_mod, monkeypatch):
     assert bridge._api_headers() == {}
 
 
-def test_poll_asks_newest_first_and_stops_at_watermark(main_mod, monkeypatch):
+def _poll_bridge(main_mod, monkeypatch, tmp_path):
     bridge = _bridge(main_mod, monkeypatch)
-    session = _FakeSession([
-        (200, {"results": [{"id": 9}, {"id": 8}, {"id": 5}], "next": "http://wger/p2"}),
-    ])
-    got = asyncio.run(bridge._poll_endpoint(session, "workoutlog", after_id=7))
-    assert [r["id"] for r in got] == [9, 8]
-    assert len(session.calls) == 1  # the page reached the watermark: no `next`
-    assert session.calls[0]["url"].endswith("/api/v2/workoutlog/")
-    assert session.calls[0]["params"]["ordering"] == "-id"
-    assert session.calls[0]["headers"] == {"Authorization": "Token tok-123"}
+    bridge.watermark_file = str(tmp_path / "watermark.json")
+    published = []
+
+    async def _record(subject, payload):
+        published.append((subject, payload))
+
+    bridge._publish = _record
+    return bridge, published
 
 
-def test_poll_follows_next_until_watermark(main_mod, monkeypatch):
+@pytest.mark.parametrize("kind", ["int", "uuid"])
+def test_more_unseen_than_one_poll_reads_loses_nothing(main_mod, monkeypatch, tmp_path, kind):
+    """Codex P2 on #3634: 1,100 unseen records against a 10 x 100 per-poll cap.
+
+    Reading newest-first returned records 101..1100 and moved the watermark to
+    1100, so records 1..100 were never published. The bridge must publish all
+    1,100 across two polls, in order, each exactly once.
+    """
+    bridge, published = _poll_bridge(main_mod, monkeypatch, tmp_path)
+    ids = _ids(kind, 1101)
+    bridge.watermark["workout"] = ids[0]  # one already seen; 1,100 unseen
+    server = _FakeWger({"workoutlog": [{"id": i, "date": "2026-12-21"} for i in ids]})
+
+    asyncio.run(bridge._poll_and_publish(server))
+    first_poll = len(published)
+    asyncio.run(bridge._poll_and_publish(server))
+    asyncio.run(bridge._poll_and_publish(server))  # nothing left: publishes nothing
+
+    got = [payload["data"]["workout_id"] for _, payload in published]
+    # the per-poll cap truncated the first poll (its first page starts one page
+    # early, so slightly under 10 x 100 are new); the second poll finished
+    assert 0 < first_poll < 1100
+    assert got == ids[1:]
+    assert bridge.watermark["workout"] == ids[-1]
+
+
+def test_steady_state_costs_one_request(main_mod, monkeypatch):
     bridge = _bridge(main_mod, monkeypatch)
-    session = _FakeSession([
-        (200, {"results": [{"id": 30}, {"id": 29}], "next": "http://wger/api/v2/x/?offset=2"}),
-        (200, {"results": [{"id": 28}, {"id": 3}], "next": "http://wger/api/v2/x/?offset=4"}),
-    ])
-    got = asyncio.run(bridge._poll_endpoint(session, "x", after_id=10))
-    assert [r["id"] for r in got] == [30, 29, 28]
-    assert session.calls[1]["url"] == "http://wger/api/v2/x/?offset=2"
-    assert session.calls[1]["params"] is None
+    ids = _ids("uuid", 50)
+    server = _FakeWger({"workoutlog": [{"id": i} for i in ids]})
+    got = asyncio.run(bridge._poll_endpoint(server, "workoutlog", after=ids[-1]))
+    assert got == []
+    assert len(server.calls) == 1
+    assert server.calls[0]["query"]["ordering"] == "-id"
+    assert server.calls[0]["url"].endswith("/api/v2/workoutlog/")
+    assert server.calls[0]["headers"] == {"Authorization": "Token tok-123"}
 
 
-def test_poll_failure_midway_returns_nothing(main_mod, monkeypatch):
+def test_poll_returns_entries_above_watermark_oldest_first(main_mod, monkeypatch):
+    bridge = _bridge(main_mod, monkeypatch)
+    ids = _ids("uuid", 250)
+    server = _FakeWger({"workoutlog": [{"id": i} for i in ids]})
+    got = asyncio.run(bridge._poll_endpoint(server, "workoutlog", after=ids[199]))
+    assert [r["id"] for r in got] == ids[200:]
+
+
+def test_first_run_backfills_from_the_oldest(main_mod, monkeypatch):
+    bridge = _bridge(main_mod, monkeypatch)
+    ids = _ids("uuid", 30)
+    server = _FakeWger({"workoutlog": [{"id": i} for i in ids]})
+    got = asyncio.run(bridge._poll_endpoint(server, "workoutlog", after=None))
+    assert [r["id"] for r in got] == ids
+
+
+def test_legacy_int_watermark_does_not_hide_uuid_rows(main_mod, monkeypatch):
+    """A watermark persisted by an earlier build is an int; current wger pks are
+    UUIDs. Comparing the two used to raise TypeError inside the poll (swallowed),
+    so nothing was ever published."""
+    bridge = _bridge(main_mod, monkeypatch)
+    ids = _ids("uuid", 5)
+    server = _FakeWger({"workoutlog": [{"id": i} for i in ids]})
+    got = asyncio.run(bridge._poll_endpoint(server, "workoutlog", after=1234))
+    assert [r["id"] for r in got] == ids
+
+
+@pytest.mark.parametrize("fail_on", [0, 1, 3, 6])
+def test_any_failed_request_returns_nothing(main_mod, monkeypatch, fail_on):
     """A partial read must not reach the caller: it would advance the watermark
-    past the older rows the failed page never delivered."""
+    past rows a failed request never delivered. Covers the newest probe, the
+    binary search, and a page of the read."""
     bridge = _bridge(main_mod, monkeypatch)
-    session = _FakeSession([
-        (200, {"results": [{"id": 30}, {"id": 29}], "next": "http://wger/p2"}),
-        (502, {}),
-    ])
-    assert asyncio.run(bridge._poll_endpoint(session, "x", after_id=0)) == []
+    ids = _ids("uuid", 600)
+    server = _FakeWger({"workoutlog": [{"id": i} for i in ids]}, fail_on=fail_on)
+    assert asyncio.run(bridge._poll_endpoint(server, "workoutlog", after=ids[10])) == []
+
+
+def test_failed_poll_keeps_the_watermark(main_mod, monkeypatch, tmp_path):
+    bridge, published = _poll_bridge(main_mod, monkeypatch, tmp_path)
+    ids = _ids("uuid", 20)
+    bridge.watermark["workout"] = ids[4]
+    server = _FakeWger({"workoutlog": [{"id": i} for i in ids]}, fail_on=0)
+    asyncio.run(bridge._poll_and_publish(server))
+    assert published == []
+    assert bridge.watermark["workout"] == ids[4]
