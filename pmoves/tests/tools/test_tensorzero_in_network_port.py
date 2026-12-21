@@ -36,15 +36,20 @@ from urllib.parse import urlparse
 
 PMOVES_DIR = Path(__file__).resolve().parents[2]
 
-# Container DNS name + host port, as a value (not prose).
-BAD_URL = re.compile(r"""(?:["'=]|:-)https?://tensorzero(?:-gateway)?:3030\b""")
+# Container DNS name + host port, as a value (not prose). The URL may follow a
+# quote, `=`, `:` / `:-` (YAML key, shell default), whitespace (unquoted YAML
+# value), or start the line. An opening paren is deliberately NOT a value
+# boundary, so prose like "fallback (http://tensorzero:3030)" stays unflagged.
+BAD_URL = re.compile(r"""(?:^|[\s"'=:]|:-)https?://tensorzero(?:-gateway)?:3030\b""")
 
 # Registry DNS fallback built with the host port.
 BAD_FALLBACK = re.compile(
     r"""get_service_url\w*\(\s*["']tensorzero["']\s*,\s*default_port\s*=\s*3030\b"""
 )
 
-SCAN_ROOTS = ("services", "tools", "n8n-workflows")
+# supabase/migrations is deliberately excluded: an applied migration must not be
+# edited; a stale catalog row is corrected by a NEW migration.
+SCAN_ROOTS = ("services", "tools", "n8n-workflows", "configs")
 SCAN_SUFFIXES = {".py", ".yaml", ".yml", ".sh", ".toml", ".json"}
 SKIP_PARTS = {"node_modules", "__pycache__", ".venv", "venv"}
 
@@ -81,6 +86,8 @@ def test_scan_actually_covers_files():
     assert "services/botz-gateway/main.py" in rels
     assert "n8n-workflows/voice-shared-functions.json" in rels
     assert "services/flute-gateway/flute_pipecat/config.py" in rels
+    assert "configs/skill-pairings.yaml" in rels
+    assert not any(r.startswith("supabase/") for r in rels)
 
 
 def test_pattern_discriminates_host_from_container_port():
@@ -94,6 +101,12 @@ def test_pattern_discriminates_host_from_container_port():
     assert not BAD_URL.search("TENSORZERO_URL=http://host.docker.internal:3030")
     # Prose describing a discovery fallback is not a default value.
     assert not BAD_URL.search("3. Docker DNS fallback (http://tensorzero:3030)")
+    # Unquoted YAML values / keys.
+    assert BAD_URL.search("    url: http://tensorzero-gateway:3030")
+    assert BAD_URL.search("TENSORZERO_URL: http://tensorzero:3030/v1")
+    assert BAD_URL.search("http://tensorzero-gateway:3030/healthz")
+    assert not BAD_URL.search("    url: http://tensorzero-gateway:3000")
+    assert not BAD_URL.search("    url: http://localhost:3030")
     # n8n HTTP-node URL (in-network caller).
     assert BAD_URL.search('"url": "http://tensorzero-gateway:3030/v1/chat/completions",')
     # Registry fallback: default_port feeds http://{slug}:{port} (Docker DNS).
@@ -120,3 +133,23 @@ def test_credential_setup_branded_default_uses_container_port():
     parsed = urlparse(mod.BRANDED_DEFAULTS["TENSORZERO_URL"])
     assert parsed.hostname == "tensorzero-gateway"
     assert parsed.port == 3000
+
+
+def test_vllm_compose_override_maps_to_container_port():
+    """Behavioural: the generated override publishes host:3000, never host:3030.
+
+    `generate_docker_compose_override` writes a compose `ports:` entry
+    `"<host>:<container>"`. The container side must be the gateway's listen
+    port (3000); `:3030` there maps the host port onto nothing.
+    """
+    spec = importlib.util.spec_from_file_location(
+        "vllm_tz_under_test",
+        PMOVES_DIR / "services" / "vllm_orchestrator" / "tensorzero.py",
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    for host_port in (3030, 4040):
+        out = mod.generate_docker_compose_override([], tensorzero_port=host_port)
+        ports = re.findall(r'^\s*-\s*"(\d+):(\d+)"', out, re.MULTILINE)
+        assert ports, out
+        assert ports[0] == (str(host_port), "3000"), out

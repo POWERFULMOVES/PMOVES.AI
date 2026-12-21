@@ -74,7 +74,9 @@ def get_pipecat_config() -> PipecatConfig:
     URL resolution priority (for TensorZero):
     1. TENSORZERO_URL environment variable (explicit override)
     2. Service catalog (Supabase) via service registry
-    3. Docker DNS fallback (tensorzero:3000 -- container port)
+    3. Last-resort Docker DNS fallback http://tensorzero:3000 -- does NOT
+       resolve on the current network (only `tensorzero-gateway` exists);
+       set TENSORZERO_URL, which is the working path
     """
     # Resolve TensorZero URL using service registry fallback
     tensorzero_url = os.getenv("TENSORZERO_URL")

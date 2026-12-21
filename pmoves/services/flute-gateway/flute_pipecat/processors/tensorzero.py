@@ -6,7 +6,9 @@ and observability. Supports streaming for faster TTS handoff.
 Service URL resolution (in order of priority):
 1. TENSORZERO_URL environment variable (explicit override)
 2. Service catalog (Supabase) via service registry
-3. Docker DNS fallback (tensorzero:3000 -- container port)
+3. Last-resort Docker DNS fallback http://tensorzero:3000 -- does NOT
+   resolve on the current network (only `tensorzero-gateway` exists);
+   set TENSORZERO_URL, which is the working path
 """
 
 from __future__ import annotations
@@ -80,7 +82,9 @@ class TensorZeroLLMProcessor(FrameProcessor):
         If base_url is None or "auto", the URL is resolved via:
         1. TENSORZERO_URL environment variable
         2. Service catalog (Supabase) via service registry
-        3. Docker DNS fallback (tensorzero:3000 -- container port)
+        3. Last-resort Docker DNS fallback http://tensorzero:3000 -- does NOT
+           resolve on the current network (only `tensorzero-gateway` exists);
+           set TENSORZERO_URL, which is the working path
 
     Example:
         >>> llm = TensorZeroLLMProcessor(model="claude-sonnet-4-5")

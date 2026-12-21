@@ -110,7 +110,9 @@ class MACATensorZeroConsensus:
         If tensorzero_url is None or "auto", the URL is resolved via:
         1. TENSORZERO_URL environment variable
         2. Service catalog (Supabase) via service registry
-        3. Docker DNS fallback (http://tensorzero:3000 -- container port)
+        3. Last-resort Docker DNS fallback http://tensorzero:3000 -- does NOT
+           resolve on the current network (only `tensorzero-gateway` exists);
+           set TENSORZERO_URL, which is the working path
 
     Attributes:
         agent_id: This agent's identifier for voting

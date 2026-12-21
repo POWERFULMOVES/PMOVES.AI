@@ -10,8 +10,8 @@ Embedding worker for the Hi-RAG ingestion pipeline. Consumes text artifacts (tra
 
 **The embedding endpoint format is non-obvious — get it wrong and you get a 404:**
 
-- ✅ Correct: `http://tensorzero:3030/openai/v1/embeddings` with model `tensorzero::embedding_model_name::qwen3_embedding_4b_local`
-- ❌ Wrong: `http://tensorzero:3030/v1/embeddings` (returns 404)
+- ✅ Correct: `http://tensorzero-gateway:3000/openai/v1/embeddings` (in-network; container port 3000 — host port 3030 is for host-side callers only) with model `tensorzero::embedding_model_name::qwen3_embedding_4b_local`
+- ❌ Wrong: `http://tensorzero-gateway:3000/v1/embeddings` (returns 404)
 
 Vector dimensions (cite if you change models):
 - `qwen3_embedding_4b_local` → **2560d** (NOT 3072 — common mistake)
