@@ -62,6 +62,8 @@ env.spark-sidecar
 # Sidecar data directories (operator-private runtime state)
 data/darkxside/
 data/spark/
+# Named Agent Zero instances (docker-compose.a0-instances.yml): a0-darkxside + a0-spark
+data/a0-instances/
 
 # Sidecar user-config volume bind (created at container runtime by Agent Zero)
 # Both DARKXSIDE_USR_DIR and SPARK_USR_DIR default to ./usr in the compose files.

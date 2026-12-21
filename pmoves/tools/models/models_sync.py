@@ -441,6 +441,11 @@ A0_INSTANCE_USR_ENV = {
     "darkxside-vm": "A0VM_USR_DIR",              # docker-compose.agent-zero-darkxside-vm.yml
     "darkxside-inst": "A0INST_USR_DIR",          # docker-compose.agent-zero-instances.yml
     "spark": "SPARK_USR_DIR",                    # docker-compose.spark-sidecar.yml
+    # Named instances (docker-compose.a0-instances.yml). Their checked-in
+    # variants are the local-first / operator lanes; a sync targets them by
+    # stamp and rewrites Default (archive kept) -- see A0_INSTANCES.md.
+    "a0-darkxside": "A0_DARKXSIDE_USR_DIR",
+    "a0-spark": "A0_SPARK_USR_DIR",
 }
 
 # A0 v2 contract: the first preset is "Default". Without one, A0's startup

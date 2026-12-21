@@ -1,0 +1,87 @@
+# PMOVES model presets — a0-darkxside (Agent Zero named instance, operator)
+#
+# Checked-in per-instance variant (MODEL_PRESET_LIFECYCLE.md, Rules): the
+# generator (models_sync) does not read it. `make up-a0-darkxside` seeds it to
+#   ${A0_DARKXSIDE_USR_DIR:-data/a0-instances/darkxside/usr}/plugins/_model_config/presets.yaml
+# ONLY when that file does not exist; a live file is never overwritten.
+#
+# The OPERATOR instance (identity_vocabulary `darkxside`). Docked topology on
+# the pmoves networks, cloud chat direct on the Z.AI coding plan -- the same
+# lane as the checked-in DARKXSIDE sidecar variant (model-presets-darkxside.yaml)
+# so the operator gets one model behaviour across both instances.
+#
+#   chat / utility   zai_coding glm-5.3. The provider (fork registry) supplies
+#                    the coding api_base; the key resolves from
+#                    ZAI_CODING_API_KEY, which docker-compose.a0-instances.yml
+#                    maps from the tier-held credential. API keys never enter
+#                    this file.
+#   embedding        huggingface sentence-transformers/all-MiniLM-L6-v2, loaded
+#                    IN-CONTAINER. The sidecar variant embeds through
+#                    host.docker.internal:11434 (host Ollama); that path needs
+#                    a route to the host and is not what this instance is
+#                    built on, so the lane that needs no endpoint is used.
+#   'Cloud: GLM-5.3 (TensorZero)'  a second lane by name (in-network gateway),
+#                    selectable when the coding plan is unavailable.
+#
+# A preset named `Default` must exist (A0 v2 contract; without one A0's
+# migration installs upstream's paid OpenRouter default).
+- name: Default
+  chat:
+    provider: zai_coding
+    name: glm-5.3
+    api_base: ''
+    ctx_length: 128000
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: zai_coding
+    name: glm-5.3
+    api_base: ''
+    ctx_length: 128000
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
+- name: 'Cloud: GLM-5.3 (TensorZero)'
+  chat:
+    provider: tensorzero
+    name: tensorzero::model_name::chat_zai_glm53
+    api_base: http://tensorzero-gateway:3000/openai/v1
+    ctx_length: 128000
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: tensorzero
+    name: tensorzero::model_name::chat_zai_glm53
+    api_base: http://tensorzero-gateway:3000/openai/v1
+    ctx_length: 128000
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}

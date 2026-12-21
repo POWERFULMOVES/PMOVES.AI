@@ -1,0 +1,102 @@
+# PMOVES model presets — a0-spark (Agent Zero named instance, node SPARK)
+#
+# Checked-in per-instance variant (MODEL_PRESET_LIFECYCLE.md, Rules): the
+# generator (models_sync) does not read it. `make up-a0-spark` seeds it to
+#   ${A0_SPARK_USR_DIR:-data/a0-instances/spark/usr}/plugins/_model_config/presets.yaml
+# ONLY when that file does not exist; a live file is never overwritten.
+#
+# LOCAL-FIRST BY CONSTRUCTION -- the lane is a compose service, not the host.
+#   api_base http://pmoves-ollama:11434 is the `pmoves-ollama` compose service
+#   (docker-compose.media.yml), which sits on pmoves_api. a0-spark joins
+#   pmoves_api (docker-compose.a0-instances.yml), so the name resolves and the
+#   connection is east-west: no egress, no host route, no bridge plan.
+#
+#   It is deliberately NOT `http://172.17.0.1:11434` (docker0 = the HOST Ollama
+#   as seen from the default bridge, the address model-presets-spark.yaml
+#   carries). A container attached only to `internal: true` networks has no
+#   default route, so that address fails with "Cannot connect to host
+#   172.17.0.1:11434 (Network unreachable)" -- measured on the stock
+#   pmoves-agent-zero-1 on SPARK, 2026-12-21. Nor host.docker.internal: no
+#   host Ollama is involved.
+#
+# Model suits bound (pmoves/configs/model-suits; framework section 5, the
+# A0_SET_ prefix binding -- compose carries the matching A0_SET_chat_model /
+# A0_SET_utility_model values, and tests pin the two surfaces together):
+#   chat      gemma4-dense   gemma4:31b            agent profile spark_claw
+#   utility   qwen3.6        qwen3.6:27b-q4_K_M
+#   embedding (none yet)     sentence-transformers/all-MiniLM-L6-v2, in-container
+#
+# BEFORE THE FIRST CHAT both Ollama tags must exist in the COMPOSE Ollama
+# (they are suit tags, not pre-pulled): make -C pmoves model-pull MODEL=<tag>
+# With stock tags Ollama's own context default applies; the suit's
+# ollama_config (num_gpu 999 / num_ctx 32768) is applied by the suit enforcer
+# (PR #3379) -- see A0_INSTANCES.md, "Known gap".
+#
+# Preset shape: provider ollama (litellm), BARE model names, api_base is the
+# BARE host (litellm appends /api/...; a /v1 suffix 404s). Cloud lanes stay
+# SELECTABLE BY NAME (hybrid by node); Default is the local lane. A preset
+# named `Default` must exist (A0 v2 contract; without one A0's migration
+# installs upstream's paid OpenRouter default).
+- name: Default
+  chat:
+    provider: ollama
+    name: gemma4:31b
+    api_base: http://pmoves-ollama:11434
+    ctx_length: 32768
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: ollama
+    name: qwen3.6:27b-q4_K_M
+    api_base: http://pmoves-ollama:11434
+    ctx_length: 32768
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    # LOCAL_EMBEDDING in the fork's _model_config plugin: weights load inside
+    # the container (first use downloads them from HuggingFace -- that is what
+    # pmoves_external is for on this instance). api_base stays empty.
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
+- name: 'Cloud: GLM-5.3 (TensorZero)'
+  chat:
+    provider: tensorzero
+    name: tensorzero::model_name::chat_zai_glm53
+    api_base: http://tensorzero-gateway:3000/openai/v1
+    ctx_length: 128000
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: tensorzero
+    name: tensorzero::model_name::chat_zai_glm53
+    api_base: http://tensorzero-gateway:3000/openai/v1
+    ctx_length: 128000
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
