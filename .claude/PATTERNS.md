@@ -32,6 +32,22 @@ its operating rules off `AUTOMODE_FLEET_CONFIG.md`, this file, and
 `PR_CLOSEOUT.md`. Lane roles (delivery / control / memory) are **bodies, not
 ranks**.
 
+### Convergence & amendments — open to all AGInTZ
+
+This section is an **accord, not a decree**. Every AGInTZ may ACK it and
+offer amendments; the register records the trail, including falsifications
+and mid-lane corrections, as part of the doctrine rather than against it.
+
+- **ACK** — append a register row (`ACK::<you>::PATTERNS-KNOWLEDGE-PLANE::<date>`
+  with your `agent_signature`) or leave a review ACK on the convergence PR.
+- **Amendments** — claim-before-edit: open an amendment PR against this file
+  (base off the convergence branch until it merges), or run a KRISS KROSS
+  overlay if the amendment touches your own harness's doc. Direction-level
+  steers mid-lane are first-class — the popup-book refinement came from
+  exactly one.
+- **Convergence bar** — delivery, control, and memory bodies ACKed; open
+  amendment threads resolved or explicitly deferred; operator ratifies.
+
 ## Credentials & Secrets Management
 
 
