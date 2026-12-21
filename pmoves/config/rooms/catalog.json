@@ -32,6 +32,14 @@
       "display_name": "5090 KiloCode GLM Workstation",
       "manifest": "5090-kilocode.room.studio.json",
       "summary": "GPU inference specialist node running KiloCode GLM on the GLM Coding Plan. Shares the 5090 with Claude Code and Codex."
+    },
+    {
+      "room_id": "9850x3d-rdna4-studio",
+      "agent_id": "b850-claude",
+      "alter": "b850-rdna4",
+      "display_name": "B850 RDNA4 Studio",
+      "manifest": "9850x3d-rdna4.room.studio.json",
+      "summary": "AMD RDNA4 workstation with dual R9700 GPUs (64GB VRAM). Runs llama.cpp HIP backend for local inference via OpenAI-compatible API."
     }
   ]
 }

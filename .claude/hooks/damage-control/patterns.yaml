@@ -940,6 +940,14 @@ chitBypassPatterns:
   - 'ssh\s+.*sysctl'
   - 'ssh\s+.*\/etc\/sysctl'
   - 'ssh\s+.*tailscale\s+(up|set|status)'
+  # B850 provisioning — first-boot bootstrap for RDNA4 GPU node
+  # Handoff brief: pmoves/docs/handoffs/b850-sudoers-bootstrap.md
+  - 'b850-bootstrap\.sh'
+  - 'rdna4-gpu-install\.sh'
+  - 'rdna4-postinstall\.sh'
+  - 'deploy/provision/b850'
+  - 'deploy/provision/rdna4'
+  - '\/etc\/sudoers\.d\/pmoves-provision'
 
 # File paths that CHIT operations may create/write — bypass zero-access.
 # CGP archives contain hex-encoded secrets (NOT plaintext) and are safe to track.

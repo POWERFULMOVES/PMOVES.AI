@@ -39,10 +39,16 @@ def _is_compose_target(normalized_fwd: str) -> bool:
     return "/pmoves/" in normalized_fwd or normalized_fwd.startswith("pmoves/")
 
 
+def _is_system_target(normalized_fwd: str) -> bool:
+    """system domain: /etc/sudoers.d/ for provisioning bootstrap only."""
+    return normalized_fwd.startswith("/etc/sudoers.d/")
+
+
 # domain name -> predicate(normalized_forward_slash_path) -> bool
 # Extend here to open a new readOnlyPath class to Known Roads.
 DOMAIN_PATTERNS: Dict[str, Callable[[str], bool]] = {
     "compose": _is_compose_target,
+    "system": _is_system_target,
 }
 
 _REASON_RE = re.compile(r"^(handoff:[^/\\]+|pr:[0-9]+|issue:[0-9]+)$")

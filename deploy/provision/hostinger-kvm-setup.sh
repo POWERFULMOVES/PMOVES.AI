@@ -1,6 +1,15 @@
 #!/bin/bash
 # Hostinger KVM Provisioning Script
 #
+# OFFICIAL SOURCES:
+#   - Docker: https://docs.docker.com/engine/install/ubuntu/ (via https://get.docker.com)
+#   - Docker Compose: https://github.com/docker/compose/releases (v2.27.0)
+#   - Tailscale: https://tailscale.com/download/linux/ (via https://tailscale.com/install.sh)
+#   - GitHub Actions Runner: https://github.com/actions/runner (v2.332.0)
+#   - GitHub CLI: https://cli.github.com/manual/installation_linux
+#   - PMOVES.AI: https://github.com/POWERFULMOVES/PMOVES.AI
+#   - Internal docs: pmoves/docs/infrastructure/docker_proxmox_integration.md
+#
 # Single script to provision a fresh Hostinger KVM as a PMOVES.AI node:
 #   1. System update + hardening (ufw, fail2ban, sshd)
 #   2. Docker + Docker Compose v2
@@ -623,6 +632,90 @@ emit_provision_beacon() {
     fi
 }
 
+# Installation verification
+verify_installation() {
+    log_section "Verifying Installation"
+
+    local failed=0
+
+    # Check Docker
+    log_info "Checking Docker installation:"
+    if command -v docker >/dev/null 2>&1; then
+        log_info "  ✓ Docker installed: $(docker --version 2>/dev/null | head -1)"
+    else
+        log_error "  ✗ Docker NOT found"
+        failed=1
+    fi
+
+    if docker compose version >/dev/null 2>&1; then
+        log_info "  ✓ Docker Compose: $(docker compose version 2>/dev/null | head -1)"
+    else
+        log_error "  ✗ Docker Compose NOT found"
+        failed=1
+    fi
+
+    # Check Tailscale
+    log_info "Checking Tailscale:"
+    if command -v tailscale >/dev/null 2>&1; then
+        if tailscale status &>/dev/null; then
+            log_info "  ✓ Tailscale installed and connected"
+        else
+            log_warn "  ⚠ Tailscale installed but not connected (run: tailscale up)"
+        fi
+    else
+        log_warn "  ⚠ Tailscale not found (optional)"
+    fi
+
+    # Check GitHub Actions runner
+    log_info "Checking GitHub Actions runner:"
+    if systemctl list-unit-file actions-runner.service >/dev/null 2>&1; then
+        if systemctl is-active --quiet actions-runner.service; then
+            log_info "  ✓ Actions runner service running"
+        else
+            log_warn "  ⚠ Actions runner service registered but not active"
+        fi
+    else
+        log_info "  ⚠ Actions runner not installed (optional for KVM-only nodes)"
+    fi
+
+    # Check /opt/pmoves
+    log_info "Checking /opt/pmoves structure:"
+    if [ -d /opt/pmoves ]; then
+        log_info "  ✓ /opt/pmoves exists"
+        [ -d /opt/pmoves/bin ] && log_info "  ✓ /opt/pmoves/bin exists"
+        [ -d /opt/pmoves/lib ] && log_info "  ✓ /opt/pmoves/lib exists"
+        [ -d /opt/pmoves/etc ] && log_info "  ✓ /opt/pmoves/etc exists"
+        [ -d /opt/pmoves/logs ] && log_info "  ✓ /opt/pmoves/logs exists"
+        [ -d /opt/pmoves/data ] && log_info "  ✓ /opt/pmoves/data exists"
+    else
+        log_error "  ✗ /opt/pmoves NOT found"
+        failed=1
+    fi
+
+    # Check PMOVES.Flare config
+    log_info "Checking PMOVES.Flare config:"
+    local env_file="/opt/pmoves/pmoves/.env.local"
+    if [ -f "$env_file" ]; then
+        if grep -q "^MODEL_NAMESPACE=pmoves" "$env_file" 2>/dev/null; then
+            log_info "  ✓ MODEL_NAMESPACE=pmoves configured"
+        else
+            log_warn "  ⚠ MODEL_NAMESPACE not set in $env_file"
+        fi
+    else
+        log_warn "  ⚠ .env.local not found at $env_file"
+    fi
+
+    if [ $failed -eq 1 ]; then
+        log_warn ""
+        log_warn "⚠ Some components failed verification. Check output above."
+        return 1
+    fi
+
+    log_info ""
+    log_info "✓ All critical components verified successfully"
+    return 0
+}
+
 # Show summary
 show_summary() {
     log_section "========================================="
@@ -723,6 +816,7 @@ main() {
     install_pve_member_prep
     setup_flare_config
     emit_provision_beacon
+    verify_installation
     show_summary
 }
 
