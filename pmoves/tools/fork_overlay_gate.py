@@ -53,11 +53,24 @@ EXIT CODES (fleet doctrine)
 0  clean        -- every in-repo reference the overlay makes still resolves
 1  findings     -- at least one overlay reference points at something removed
 3  could-not-measure -- a ref did not resolve, git failed, the range is empty,
-   or an overlay file / a module it imports could not be parsed and there were
-   no findings. "Could not measure" is never a pass.
+   an overlay file / a module it imports could not be parsed, or the overlay
+   imports an in-repo module that exists neither at old-base nor at the target
+   (it was removed BEFORE the measured range -- see RANGE below), and there
+   were no findings. "Could not measure" is never a pass.
 
 Findings outrank could-not-measure (a finding is actionable either way); the
 unmeasured items are still listed.
+
+RANGE
+-----
+The resolved upstream range (old-base..new-tip, with its commit count) is
+printed on every run. When ``--old-base`` is not on upstream's history it is
+replaced by ``merge-base(old-base, new-tip)`` and a WARNING is printed: if the
+Hardened ref you passed already contains part of the upstream range (an
+earlier sync merge), that merge-base is LATER than the fork's original base and
+the measured range is narrower than intended. Deletions before it are not
+attributed; an overlay import of such a module is reported as could-not-measure
+(exit 3) rather than skipped.
 
 SCOPE LIMITS (disclosed, not implied away)
 ------------------------------------------
@@ -70,11 +83,44 @@ SCOPE LIMITS (disclosed, not implied away)
   Arbitrary instance flow (a model passed through three functions) is not
   traced. Members are compared against the class body plus same-module bases.
 
+Known FALSE NEGATIVES (removed things the gate cannot see):
+* ``importlib.import_module(name)`` / ``import_module(name)`` with a
+  NON-constant argument (a constant string IS checked as an import), and
+  ``__import__``.
+* ``apps.get_model(...)`` / string model references whose app label or model
+  name is computed at runtime, or whose app label differs from the directory
+  name of the app's ``models`` module (a custom ``AppConfig.label``).
+  Constant ``get_model('app', 'Model')``, ``get_model('app.Model')`` and
+  string literals of the exact form ``'<app>.<Model>'`` (e.g. a string
+  ``sender='weight.WeightEntry'`` or a ForeignKey target) ARE checked against
+  removed models (kind ``model-removed``).
+* Signal senders bound through a variable, a settings lookup, or
+  ``get_user_model()``.
+
+Known conservative FALSE POSITIVES (reported although they may not break boot):
+* imports inside ``try: ... except ImportError`` (or ModuleNotFoundError):
+  still reported, tagged "guarded by try/except ImportError";
+* imports under ``if TYPE_CHECKING:``: still reported, tagged
+  "guarded by TYPE_CHECKING" (they never run, but the annotation is stale).
+Both keep their finding kind and exit 1; a human decides whether the guard is
+intentional.
+
+REGISTRY LOOKUP
+---------------
+``--registry-lookup <submodule path>`` resolves a PMOVES.AI submodule path to
+its ``pmoves/config/fork_registry.json`` entry: exact key, then basename, then
+the repo name from ``.gitmodules`` url, then a case-insensitive match of
+basename or repo name; ``_first_party`` / ``_excluded`` are reported as such.
+Exit 0 resolved (fork, first-party or excluded) / 3 unmatched (named, never
+skipped silently).
+
 USAGE
 -----
     python3 pmoves/tools/fork_overlay_gate.py --repo <fork checkout> \\
         --upstream <new upstream tip ref> --hardened <overlay ref> \\
         [--old-base <ref>] [--json]
+    python3 pmoves/tools/fork_overlay_gate.py --registry-lookup <submodule path> \\
+        [--registry pmoves/config/fork_registry.json] [--gitmodules .gitmodules]
 
 ``--old-base`` defaults to ``merge-base(hardened, upstream)``. Passing the
 PREVIOUS Hardened commit is fine: a ref that is not on upstream's history is
@@ -86,6 +132,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import re
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, field
@@ -428,6 +475,17 @@ class Ref:
     module: str
     name: str | None
     line: int
+    guard: str | None = None
+
+
+@dataclass
+class ModelRef:
+    """A string reference to a Django model: 'app.Model' or get_model('app', 'Model')."""
+    app: str
+    model: str
+    line: int
+    via: str
+    guard: str | None = None
 
 
 @dataclass
@@ -456,16 +514,41 @@ def _root_name(node: ast.AST) -> str | None:
     return node.id if isinstance(node, ast.Name) else None
 
 
-def analyse_overlay_file(source: str, path: str) -> tuple[list[Ref], list[FieldUse]]:
+_IMPORT_ERRORS = {"ImportError", "ModuleNotFoundError"}
+MODEL_LABEL = re.compile(r"^([a-z_][a-z0-9_]*)\.([A-Z][A-Za-z0-9_]*)$")
+
+
+def _guards(tree: ast.AST) -> dict[int, str]:
+    """id(node) -> guard tag for nodes under try/except ImportError or if TYPE_CHECKING."""
+    tags: dict[int, str] = {}
+    for node in ast.walk(tree):
+        tag = None
+        if isinstance(node, ast.Try) or type(node).__name__ == "TryStar":
+            for h in node.handlers:
+                types = h.type.elts if isinstance(h.type, ast.Tuple) else [h.type]
+                if any((_dotted(t) or "").split(".")[-1] in _IMPORT_ERRORS for t in types if t is not None):
+                    tag = "try/except ImportError"
+        elif isinstance(node, ast.If) and (_dotted(node.test) or "").split(".")[-1] == "TYPE_CHECKING":
+            tag = "TYPE_CHECKING"
+        if tag:
+            for stmt in node.body:
+                for sub in ast.walk(stmt):
+                    tags.setdefault(id(sub), tag)
+    return tags
+
+
+def analyse_overlay_file(source: str, path: str) -> tuple[list[Ref], list[FieldUse], list[ModelRef]]:
     tree = ast.parse(source, filename=path)
+    guards = _guards(tree)
     refs: list[Ref] = []
     plain_modules: dict[str, str] = {}  # local binding prefix -> module (import a.b [as z])
     bound: dict[str, tuple[str, str]] = {}  # local name -> (module, name) via from-import
 
     for node in ast.walk(tree):
+        g = guards.get(id(node))
         if isinstance(node, ast.Import):
             for a in node.names:
-                refs.append(Ref(a.name, None, node.lineno))
+                refs.append(Ref(a.name, None, node.lineno, g))
                 plain_modules[a.asname or a.name] = a.name
         elif isinstance(node, ast.ImportFrom):
             mod = resolve_relative(path, node.level, node.module)
@@ -473,10 +556,40 @@ def analyse_overlay_file(source: str, path: str) -> tuple[list[Ref], list[FieldU
                 continue
             for a in node.names:
                 if a.name == "*":
-                    refs.append(Ref(mod, None, node.lineno))
+                    refs.append(Ref(mod, None, node.lineno, g))
                     continue
-                refs.append(Ref(mod, a.name, node.lineno))
+                refs.append(Ref(mod, a.name, node.lineno, g))
                 bound[a.asname or a.name] = (mod, a.name)
+        elif (
+            isinstance(node, ast.Call)
+            and (_dotted(node.func) or "").split(".")[-1] == "import_module"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+            and not node.args[0].value.startswith(".")
+        ):
+            # importlib.import_module('a.b') with a CONSTANT name is an import
+            refs.append(Ref(node.args[0].value, None, node.lineno, g))
+
+    model_refs: list[ModelRef] = []
+    get_model_args: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and (_dotted(node.func) or "").split(".")[-1] == "get_model":
+            consts = [a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+            get_model_args.update(id(a) for a in node.args)
+            label = None
+            if len(consts) >= 2 and len(node.args) >= 2:
+                label = (consts[0], consts[1])
+            elif len(consts) == 1 and len(node.args) == 1 and "." in consts[0]:
+                label = tuple(consts[0].split(".", 1))
+            if label:
+                model_refs.append(ModelRef(label[0], label[1], node.lineno, "get_model(...)", guards.get(id(node))))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in get_model_args:
+            m = MODEL_LABEL.match(node.value)
+            if m:
+                model_refs.append(ModelRef(m.group(1), m.group(2), node.lineno,
+                                           f"string '{node.value}'", guards.get(id(node))))
 
     # `import a.b` / `import a.b as z`: `a.b.X` / `z.X` reads name X from module a.b
     for node in ast.walk(tree):
@@ -487,7 +600,7 @@ def analyse_overlay_file(source: str, path: str) -> tuple[list[Ref], list[FieldU
             for prefix, module in plain_modules.items():
                 if dotted.startswith(prefix + "."):
                     rest = dotted[len(prefix) + 1:].split(".")
-                    refs.append(Ref(module, rest[0], node.lineno))
+                    refs.append(Ref(module, rest[0], node.lineno, guards.get(id(node))))
 
     uses: list[FieldUse] = []
 
@@ -568,7 +681,7 @@ def analyse_overlay_file(source: str, path: str) -> tuple[list[Ref], list[FieldU
                     if name and name != "?":
                         uses.append(FieldUse(model[0], model[1], name, node.lineno,
                                              f"{root}...{node.func.attr}('{arg.value}')"))
-    return refs, uses
+    return refs, uses, model_refs
 
 
 def _dotted_chain_names(node: ast.AST) -> list[str]:
@@ -602,6 +715,10 @@ class Report:
     old_base: str
     overlay_base: str
     target: str
+    upstream_range: str = ""
+    upstream_commits: int = 0
+    old_base_fallback: bool = False
+    warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     overlay_files: int = 0
     overlay_python: list[str] = field(default_factory=list)
@@ -610,6 +727,7 @@ class Report:
     upstream_renamed_py: int = 0
     references_checked: int = 0
     field_uses_checked: int = 0
+    model_refs_checked: int = 0
     findings: list[Finding] = field(default_factory=list)
     unmeasured: list[str] = field(default_factory=list)
 
@@ -629,14 +747,25 @@ def run_gate(repo: Path, upstream: str, hardened: str, old_base: str | None) -> 
     new_tip = git.rev(upstream)
     hard = git.rev(hardened)
     notes: list[str] = []
+    warnings: list[str] = []
+    fallback = False
 
     if old_base:
         ob = git.rev(old_base)
         if not git.is_ancestor(ob, new_tip):
             mb = git.merge_base(ob, new_tip)
+            fallback = True
             notes.append(
                 f"--old-base {ob[:12]} is not on upstream's history; using merge-base({ob[:12]}, "
                 f"{new_tip[:12]}) = {mb[:12]}"
+            )
+            warnings.append(
+                f"old-base fallback fired: the measured range starts at merge-base({ob[:12]}, "
+                f"{new_tip[:12]}) = {mb[:12]}, not at the ref you passed. If {ob[:12]} already contains "
+                "part of the upstream range (an earlier sync merge), this range is NARROWER than intended: "
+                "upstream deletions before it are not attributed, and overlay imports of such modules are "
+                "reported as could-not-measure. Pass the Hardened commit from before the FIRST sync "
+                "merge you want covered."
             )
             ob = mb
     else:
@@ -666,6 +795,7 @@ def run_gate(repo: Path, upstream: str, hardened: str, old_base: str | None) -> 
     renamed_to = {r[1]: r[2] for r in up_rows if r[0] == "R" and r[1].endswith(".py")}
     deleted = {r[1] for r in up_rows if r[0] == "D" and r[1].endswith(".py")}
 
+    commits = int(git.run("rev-list", "--count", f"{ob}..{new_tip}").stdout.strip() or 0)
     rep = Report(
         repo=str(repo),
         hardened=hard,
@@ -673,6 +803,10 @@ def run_gate(repo: Path, upstream: str, hardened: str, old_base: str | None) -> 
         old_base=ob,
         overlay_base=overlay_base,
         target=target_desc,
+        upstream_range=f"{ob}..{new_tip}",
+        upstream_commits=commits,
+        old_base_fallback=fallback,
+        warnings=warnings,
         notes=notes,
         overlay_files=len(overlay_paths),
         overlay_python=overlay_py,
@@ -690,6 +824,14 @@ def run_gate(repo: Path, upstream: str, hardened: str, old_base: str | None) -> 
             return f"{path} was deleted upstream ({rng})"
         return f"{path} no longer exists in the target tree ({rng})"
 
+    in_repo_tops = {m.split(".")[0] for m in old.index} | {m.split(".")[0] for m in target.index}
+
+    def gtag(guard: str | None) -> str:
+        return f" [guarded by {guard}: may be intentional; still reported]" if guard else ""
+
+    def app_models(tree: Tree, app: str) -> list[str]:
+        return [m for m in tree.index if m == f"{app}.models" or m.endswith(f".{app}.models")]
+
     seen: set[tuple] = set()
 
     def add(f: Finding) -> None:
@@ -704,20 +846,28 @@ def run_gate(repo: Path, upstream: str, hardened: str, old_base: str | None) -> 
             rep.unmeasured.append(f"{path}: blob unreadable at {hard[:12]}")
             continue
         try:
-            refs, uses = analyse_overlay_file(src, path)
+            refs, uses, model_refs = analyse_overlay_file(src, path)
         except (SyntaxError, ValueError) as exc:
             rep.unmeasured.append(f"{path}: cannot parse overlay file: {exc}")
             continue
 
         for ref in refs:
             mod = ref.module
-            if mod not in old.index:
-                continue  # not an upstream module at old-base (third-party or overlay-own)
-            rep.references_checked += 1
             label = f"{mod}.{ref.name}" if ref.name else mod
+            if mod not in old.index:
+                if mod in target.index or mod.split(".")[0] not in in_repo_tops:
+                    continue  # resolves at the target (new upstream / overlay module), or third-party
+                # an in-repo namespace, absent at old-base AND at the target: it was removed before
+                # the measured range (narrowed range) or never existed. Never skip it silently.
+                rep.unmeasured.append(
+                    f"{path}:{ref.line} {label}: in-repo module {mod} exists neither at old base "
+                    f"{ob[:8]} nor at the target; it was removed BEFORE the measured range {rng} "
+                    "(narrowed range?) or never existed -- cannot attribute" + gtag(ref.guard))
+                continue
+            rep.references_checked += 1
             if mod not in target.index:
                 add(Finding(path, ref.line, "module-removed", label,
-                            f"imports {label}; {gone_detail(mod)}"))
+                            f"imports {label}; {gone_detail(mod)}" + gtag(ref.guard)))
                 continue
             if not ref.name:
                 continue
@@ -725,7 +875,8 @@ def run_gate(repo: Path, upstream: str, hardened: str, old_base: str | None) -> 
             if sub in target.index:
                 continue
             if sub in old.index:
-                add(Finding(path, ref.line, "module-removed", sub, f"imports {sub}; {gone_detail(sub)}"))
+                add(Finding(path, ref.line, "module-removed", sub,
+                            f"imports {sub}; {gone_detail(sub)}" + gtag(ref.guard)))
                 continue
             try:
                 before = old.symbols(mod)
@@ -749,7 +900,8 @@ def run_gate(repo: Path, upstream: str, hardened: str, old_base: str | None) -> 
                     "cannot prove the name is gone")
                 continue
             add(Finding(path, ref.line, "name-removed", label,
-                        f"{mod} ({target.index[mod]}) no longer defines or re-exports {ref.name} ({rng})"))
+                        f"{mod} ({target.index[mod]}) no longer defines or re-exports {ref.name} ({rng})"
+                        + gtag(ref.guard)))
 
         members_cache: dict[tuple[str, str], tuple[set[str], set[str], set[str]] | None] = {}
         for use in uses:
@@ -779,6 +931,31 @@ def run_gate(repo: Path, upstream: str, hardened: str, old_base: str | None) -> 
                             f"{use.via} reads {use.cls_name}.{use.attr}, a field of "
                             f"{use.cls_module}.{use.cls_name} that is gone at the target ({rng}){hint}"))
 
+        for mr in model_refs:
+            old_mods = app_models(old, mr.app)
+            if not old_mods:
+                continue  # not an app label of this repo at old-base (or a custom AppConfig.label)
+            try:
+                old_syms = [old.symbols(m) for m in old_mods]
+                if not any(sym and mr.model in sym.names for sym in old_syms):
+                    continue  # the label never named a model here; nothing was removed
+                rep.model_refs_checked += 1
+                tgt_syms = [target.symbols(m) for m in app_models(target, mr.app)]
+            except Unmeasurable as exc:
+                rep.unmeasured.append(f"{path}:{mr.line} {mr.app}.{mr.model}: {exc}")
+                continue
+            if any(sym and mr.model in sym.names for sym in tgt_syms):
+                continue
+            if any(sym and sym.open_ended for sym in tgt_syms):
+                rep.unmeasured.append(
+                    f"{path}:{mr.line} {mr.app}.{mr.model}: the {mr.app} models module re-exports via * "
+                    "or __getattr__; cannot prove the model is gone")
+                continue
+            where = ", ".join(old_mods)
+            add(Finding(path, mr.line, "model-removed", f"{mr.app}.{mr.model}",
+                        f"{mr.via} names model {mr.app}.{mr.model}; {mr.model} was defined in {where} at the "
+                        f"old base and is gone from the {mr.app} app at the target ({rng})" + gtag(mr.guard)))
+
     rep.findings.sort(key=lambda f: (f.file, f.line, f.kind, f.reference))
     return rep
 
@@ -790,17 +967,20 @@ def render_text(rep: Report) -> str:
         f"  hardened      {rep.hardened[:12]}",
         f"  upstream tip  {rep.upstream[:12]}",
         f"  old base      {rep.old_base[:12]}",
+        f"  UPSTREAM RANGE {rep.old_base[:12]}..{rep.upstream[:12]}  ({rep.upstream_commits} commits)",
         f"  overlay base  {rep.overlay_base[:12]}  (merge-base(upstream, hardened))",
         f"  target tree   {rep.target}",
     ]
     out += [f"  note: {n}" for n in rep.notes]
+    out += [f"WARNING: {w}" for w in rep.warnings]
     out.append(
         f"  overlay surface: {rep.overlay_files} files, {len(rep.overlay_python)} Python analysed, "
         f"{len(rep.not_analysed)} non-Python NOT analysed"
     )
     out.append(
         f"  upstream range: {rep.upstream_deleted_py} .py deleted, {rep.upstream_renamed_py} .py renamed; "
-        f"{rep.references_checked} upstream references and {rep.field_uses_checked} model-field uses checked"
+        f"{rep.references_checked} upstream references, {rep.field_uses_checked} model-field uses and "
+        f"{rep.model_refs_checked} string model references checked"
     )
     if rep.findings:
         out.append(f"FINDINGS ({len(rep.findings)}):")
@@ -814,17 +994,103 @@ def render_text(rep: Report) -> str:
     return "\n".join(out)
 
 
+# --------------------------------------------------------------------------
+# fork registry lookup (submodule path -> fork_registry.json entry)
+# --------------------------------------------------------------------------
+def gitmodules_urls(text: str) -> dict[str, str]:
+    """submodule path -> url, from .gitmodules text."""
+    urls: dict[str, str] = {}
+    path = url = None
+    for raw in text.splitlines() + ["[end"]:
+        line = raw.strip()
+        if line.startswith("["):
+            if path and url:
+                urls[path] = url
+            path = url = None
+            continue
+        if "=" in line:
+            k, v = (x.strip() for x in line.split("=", 1))
+            if k == "path":
+                path = v
+            elif k == "url":
+                url = v
+    return urls
+
+
+def resolve_fork(sub_path: str, registry: dict, url: str | None = None) -> dict:
+    """Match a submodule path to its registry entry.
+
+    Order: exact key, basename, repo name (from the .gitmodules url), then a
+    case-insensitive match of basename or repo name. `_first_party` and
+    `_excluded` are reported as such. An unmatched path is returned with
+    match="none" -- callers must NAME it, never treat it as first-party.
+    """
+    forks = registry.get("forks", {})
+    base = sub_path.rstrip("/").split("/")[-1]
+    repo = url.rstrip("/").split("/")[-1].removesuffix(".git") if url else None
+    hit = None
+    if sub_path in forks:
+        hit = (sub_path, "exact")
+    elif base in forks:
+        hit = (base, "basename")
+    elif repo and repo in forks:
+        hit = (repo, "repo")
+    else:
+        folded = {k.casefold(): k for k in forks if not k.startswith("_")}
+        for cand in (base, repo):
+            if cand and cand.casefold() in folded:
+                hit = (folded[cand.casefold()], "casefold")
+                break
+    result = {"path": sub_path, "repo": repo, "key": None, "match": "none", "upstream": None, "branch": None}
+    if hit:
+        entry = forks[hit[0]]
+        result.update(key=hit[0], match=hit[1], upstream=entry.get("upstream") or None,
+                      branch=entry.get("branch"))
+        return result
+    names = {n.casefold() for n in (base, repo) if n}
+    if names & {str(n).casefold() for n in registry.get("_first_party") or []}:
+        result["match"] = "first-party"
+    elif names & {str(n).casefold() for n in (registry.get("_excluded") or {})}:
+        result["match"] = "excluded"
+    return result
+
+
+def registry_lookup_main(sub_path: str, registry_file: Path, gitmodules: Path) -> int:
+    try:
+        registry = json.loads(registry_file.read_text(encoding="utf-8"))
+        urls = gitmodules_urls(gitmodules.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"path": sub_path, "match": "error", "error": str(exc)}))
+        return EXIT_UNMEASURED
+    res = resolve_fork(sub_path, registry, urls.get(sub_path))
+    print(json.dumps(res))
+    if res["match"] == "none":
+        print(f"fork-overlay-gate: submodule {sub_path!r} (repo {res['repo']!r}) matches no "
+              "fork_registry.json entry, first-party or excluded name -- not gated", file=sys.stderr)
+        return EXIT_UNMEASURED
+    return EXIT_CLEAN
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--repo", required=True, help="path to the fork checkout (blobless clone is fine)")
-    ap.add_argument("--upstream", required=True, help="new upstream tip ref (e.g. upstream/master or a sha)")
-    ap.add_argument("--hardened", required=True, help="overlay ref: the Hardened branch, or the sync-merge PR head")
+    ap.add_argument("--repo", help="path to the fork checkout (blobless clone is fine)")
+    ap.add_argument("--upstream", help="new upstream tip ref (e.g. upstream/master or a sha)")
+    ap.add_argument("--hardened", help="overlay ref: the Hardened branch, or the sync-merge PR head")
+    ap.add_argument("--registry-lookup", metavar="SUBMODULE_PATH",
+                    help="resolve a PMOVES.AI submodule path to its fork_registry.json entry and exit")
+    ap.add_argument("--registry", default="pmoves/config/fork_registry.json")
+    ap.add_argument("--gitmodules", default=".gitmodules")
     ap.add_argument("--old-base", default=None,
                     help="upstream base before the sync (default merge-base(hardened, upstream)); "
                          "a Hardened commit is accepted and replaced by its merge-base with upstream")
     ap.add_argument("--json", action="store_true", help="emit the report as JSON")
     args = ap.parse_args(argv)
+
+    if args.registry_lookup:
+        return registry_lookup_main(args.registry_lookup, Path(args.registry), Path(args.gitmodules))
+    if not (args.repo and args.upstream and args.hardened):
+        ap.error("--repo, --upstream and --hardened are required (or use --registry-lookup)")
 
     try:
         rep = run_gate(Path(args.repo).resolve(), args.upstream, args.hardened, args.old_base)

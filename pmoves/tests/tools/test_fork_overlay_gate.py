@@ -316,3 +316,191 @@ def test_file_intersection_is_blind(fork):
     assert overlay & upstream == set()
     rc, rep = run_gate(repo, "--upstream", fork["tip"], "--hardened", fork["hardened"])
     assert rc == 1 and rep["findings"]
+
+
+# --------------------------------------------------------------------------
+# review nits on #3642
+# --------------------------------------------------------------------------
+def _findings_in(rep: dict, file: str) -> set[tuple[int, str, str]]:
+    return {(f["line"], f["kind"], f["reference"]) for f in rep["findings"] if f["file"] == file}
+
+
+def test_narrowed_range_is_could_not_measure_not_silent(tmp_path):
+    """--old-base is a Hardened commit that ALREADY merged part of upstream.
+    The merge-base fallback then starts the range after the deletion; the
+    overlay's import of the deleted module must surface as exit 3 + WARNING,
+    not be skipped as 'not an upstream module'."""
+    repo = tmp_path / "narrow"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "upstream")
+    write(repo, "pkg/__init__.py", "")
+    write(repo, "pkg/weight/__init__.py", "")
+    write(repo, "pkg/weight/models.py", WEIGHT_MODELS)
+    write(repo, "pkg/core.py", CORE_NEW)
+    u0 = commit(repo, "u0")
+    git(repo, "checkout", "-q", "-b", "hardened")
+    write(repo, "pkg/obs/__init__.py", "")
+    write(repo, "pkg/obs/signals.py", "from pkg.weight.models import WeightEntry\nfrom pkg.core import helper\n")
+    h0 = commit(repo, "overlay")
+    git(repo, "checkout", "-q", "upstream")
+    (repo / "pkg/weight/models.py").unlink()
+    u1 = commit(repo, "u1 deletes weight models")
+    git(repo, "checkout", "-q", "hardened")
+    git(repo, "merge", "-q", "--no-ff", "--no-edit", "upstream")
+    h1 = git(repo, "rev-parse", "HEAD")
+    git(repo, "checkout", "-q", "upstream")
+    write(repo, "pkg/core.py", CORE_NEW + "\n\ndef later():\n    return 3\n")
+    u2 = commit(repo, "u2 unrelated")
+    git(repo, "checkout", "-q", "hardened")
+    git(repo, "merge", "-q", "--no-ff", "--no-edit", "upstream")
+    h2 = git(repo, "rev-parse", "HEAD")
+
+    # narrowed: old-base h1 already contains u1 -> range u1..u2 misses the deletion
+    rc, rep = run_gate(repo, "--upstream", u2, "--hardened", h2, "--old-base", h1)
+    assert rc == 3, rep
+    assert rep["old_base"] == u1 and rep["old_base_fallback"] is True
+    assert rep["upstream_range"] == f"{u1}..{u2}" and rep["upstream_commits"] == 1
+    assert rep["warnings"] and "NARROWER" in rep["warnings"][0]
+    assert any("pkg.weight.models.WeightEntry" in u and "BEFORE the measured range" in u
+               for u in rep["unmeasured"])
+
+    # full range: old-base h0 -> merge-base u0 -> the deletion is attributed
+    rc, rep = run_gate(repo, "--upstream", u2, "--hardened", h2, "--old-base", h0)
+    assert rc == 1, rep
+    assert rep["old_base"] == u0 and rep["upstream_commits"] == 2
+    assert _findings_in(rep, "pkg/obs/signals.py") == {(1, "module-removed", "pkg.weight.models.WeightEntry")}
+
+    # text mode prints the range and the WARNING prominently
+    proc = subprocess.run([sys.executable, str(TOOL), "--repo", str(repo), "--upstream", u2,
+                           "--hardened", h2, "--old-base", h1], capture_output=True, text=True)
+    assert proc.returncode == 3
+    assert f"UPSTREAM RANGE {u1[:12]}..{u2[:12]}  (1 commits)" in proc.stdout
+    assert "\nWARNING: old-base fallback fired" in proc.stdout
+
+
+def test_third_party_imports_are_not_unmeasured(fork):
+    """The new could-not-measure rule must not fire for modules outside the repo."""
+    repo = fork["repo"]
+    git(repo, "checkout", "-q", "hardened")
+    write(repo, SIG, OVERLAY_SIGNALS_FIXED + "\nimport requests\nfrom nats.aio import client\n")
+    git(repo, "merge", "-q", "--no-ff", "--no-edit", "upstream")
+    head = commit(repo, "fixed overlay with third-party imports")
+    rc, rep = run_gate(repo, "--upstream", fork["tip"], "--hardened", head, "--old-base", fork["hardened"])
+    assert rc == 0, rep
+
+
+OVERLAY_EXTRAS = '''\
+import importlib
+from typing import TYPE_CHECKING
+
+from django.apps import apps
+from django.db.models.signals import post_save
+
+try:
+    from pkg.weight.models import WeightEntry
+except ImportError:
+    WeightEntry = None
+
+if TYPE_CHECKING:
+    from pkg.core import old_helper
+
+post_save.connect(print, sender="weight.WeightEntry")
+Weight = apps.get_model("weight", "WeightEntry")
+Session = apps.get_model("manager.WorkoutSession")
+mod = importlib.import_module("pkg.weight.models")
+LEVEL = "logging.INFO"
+'''
+
+
+def test_guards_string_models_get_model_and_import_module(fork):
+    repo = fork["repo"]
+    git(repo, "checkout", "-q", "hardened")
+    write(repo, "pkg/obs/extras.py", OVERLAY_EXTRAS)
+    head = commit(repo, "extras")
+    rc, rep = run_gate(repo, "--upstream", fork["tip"], "--hardened", head)
+    assert rc == 1, rep
+    got = _findings_in(rep, "pkg/obs/extras.py")
+    assert got == {
+        (8, "module-removed", "pkg.weight.models.WeightEntry"),   # try/except ImportError
+        (13, "name-removed", "pkg.core.old_helper"),              # TYPE_CHECKING
+        (15, "model-removed", "weight.WeightEntry"),              # string sender
+        (16, "model-removed", "weight.WeightEntry"),              # get_model('weight', 'WeightEntry')
+        (18, "module-removed", "pkg.weight.models"),              # import_module constant
+    }
+    details = {f["line"]: f["detail"] for f in rep["findings"] if f["file"] == "pkg/obs/extras.py"}
+    assert "guarded by try/except ImportError" in details[8]
+    assert "guarded by TYPE_CHECKING" in details[13]
+    assert "string 'weight.WeightEntry'" in details[15]
+    assert "get_model(...)" in details[16]
+    # still-existing model (manager.WorkoutSession) and a non-model label (logging.INFO) are not flagged
+    assert not any(r in {"manager.WorkoutSession", "logging.INFO"} for _, _, r in got)
+
+
+# --------------------------------------------------------------------------
+# registry lookup
+# --------------------------------------------------------------------------
+import importlib.util  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("fork_overlay_gate", TOOL)
+fog = importlib.util.module_from_spec(_spec)
+sys.modules["fork_overlay_gate"] = fog
+_spec.loader.exec_module(fog)
+
+REGISTRY = {
+    "forks": {
+        "Pmoves-Health-wger": {"upstream": "wger-project/wger", "branch": "PMOVES.AI-Edition-Hardened"},
+        "PMOVES-awesome-agent-skills": {"upstream": "x/awesome", "branch": "main"},
+        "PMOVES-headscale": {"upstream": "juanfont/headscale"},
+        "PMOVES-Archon": {"upstream": "coleam00/Archon"},
+    },
+    "_first_party": ["PMOVES-BoTZ"],
+    "_excluded": {"Pmoves-cipher": "reason"},
+}
+
+
+@pytest.mark.parametrize(
+    "path,url,match,key",
+    [
+        ("Pmoves-Health-wger", "https://github.com/O/Pmoves-Health-wger.git", "exact", "Pmoves-Health-wger"),
+        ("skills/PMOVES-awesome-agent-skills", "https://github.com/O/PMOVES-awesome-agent-skills.git",
+         "basename", "PMOVES-awesome-agent-skills"),
+        ("pmoves/integrations/archon", "https://github.com/O/PMOVES-Archon.git", "repo", "PMOVES-Archon"),
+        ("PMOVES-Headscale", "https://github.com/O/some-other-name.git", "casefold", "PMOVES-headscale"),
+        ("PMOVES-BoTZ", "https://github.com/O/PMOVES-BoTZ.git", "first-party", None),
+        ("Pmoves-cipher", "https://github.com/O/Pmoves-cipher.git", "excluded", None),
+        ("Mystery-Fork", "https://github.com/O/Mystery-Fork.git", "none", None),
+    ],
+)
+def test_resolve_fork_match_order(path, url, match, key):
+    res = fog.resolve_fork(path, REGISTRY, url)
+    assert (res["match"], res["key"]) == (match, key)
+    if match in ("exact", "basename", "repo", "casefold"):
+        assert res["upstream"]
+
+
+def test_registry_lookup_cli_names_unmatched(tmp_path):
+    reg = tmp_path / "reg.json"
+    reg.write_text(json.dumps(REGISTRY))
+    gm = tmp_path / ".gitmodules"
+    gm.write_text('[submodule "Mystery-Fork"]\n\tpath = Mystery-Fork\n\turl = https://github.com/O/Mystery-Fork.git\n'
+                  '[submodule "PMOVES-Headscale"]\n\tpath = PMOVES-Headscale\n'
+                  '\turl = https://github.com/O/PMOVES-headscale.git\n')
+    base = [sys.executable, str(TOOL), "--registry", str(reg), "--gitmodules", str(gm), "--registry-lookup"]
+    hit = subprocess.run(base + ["PMOVES-Headscale"], capture_output=True, text=True)
+    assert hit.returncode == 0
+    assert json.loads(hit.stdout)["match"] == "repo" and json.loads(hit.stdout)["upstream"] == "juanfont/headscale"
+    miss = subprocess.run(base + ["Mystery-Fork"], capture_output=True, text=True)
+    assert miss.returncode == 3
+    assert json.loads(miss.stdout)["match"] == "none"
+    assert "Mystery-Fork" in miss.stderr and "not gated" in miss.stderr
+
+
+def test_every_real_submodule_resolves():
+    """Against the repo's own .gitmodules + fork_registry.json: nothing is silently
+    unmatched (11+ paths only match by basename, repo name or case)."""
+    registry = json.loads((REPO_ROOT / "pmoves/config/fork_registry.json").read_text())
+    urls = fog.gitmodules_urls((REPO_ROOT / ".gitmodules").read_text())
+    results = {p: fog.resolve_fork(p, registry, u) for p, u in urls.items()}
+    assert urls
+    assert [p for p, r in results.items() if r["match"] == "none"] == []
+    assert sum(r["match"] in ("basename", "repo", "casefold") for r in results.values()) >= 11
