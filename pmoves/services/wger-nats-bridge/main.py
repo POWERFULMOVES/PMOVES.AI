@@ -62,6 +62,18 @@ def _redact_url(url: str) -> str:
     return url
 
 
+# A placeholder the secrets pipeline writes until an operator mints a real key
+# (pmoves/tools/brand_defaults.py). Sending it would only earn a 401.
+_WGER_TOKEN_PLACEHOLDERS = {"", "GENERATE_FROM_WGER_UI"}
+WGER_PAGE_LIMIT = 100
+WGER_MAX_PAGES = 10
+
+
+def _resolve_wger_token() -> str:
+    token = _load_secret("WGER_API_TOKEN").strip()
+    return "" if token in _WGER_TOKEN_PLACEHOLDERS else token
+
+
 def _chit_sign(payload: dict, passphrase: str) -> dict:
     """CHIT HMAC-SHA256 signing for NATS payloads."""
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
@@ -74,8 +86,11 @@ class WgerNatsBridge:
     def __init__(self):
         self.nats_url = _resolve_nats_url()
         self.wger_url = os.environ.get("WGER_API_URL", "http://wger:8000")
-        self.wger_user = _load_secret("WGER_API_USER", "")
-        self.wger_pass = _load_secret("WGER_API_PASSWORD", "")
+        # wger's REST API authenticates with `Authorization: Token <key>` (DRF
+        # TokenAuthentication), session cookies, or JWT. It has NO Basic auth
+        # backend, so the user/password pair this bridge used to send was
+        # silently ignored and every poll ran anonymous.
+        self.wger_token = _resolve_wger_token()
         self.chit_passphrase = _load_secret("CHIT_PASSPHRASE")
         self.poll_interval = int(os.environ.get("WGER_POLL_INTERVAL", "60"))
         self.watermark_file = os.environ.get("WGER_WATERMARK_FILE", "/tmp/wger_watermark.json")
@@ -97,10 +112,8 @@ class WgerNatsBridge:
         except Exception:
             pass
 
-    def _api_headers(self):
-        import base64
-        creds = base64.b64encode(f"{self.wger_user}:{self.wger_pass}".encode()).decode()
-        return {"Authorization": f"Basic {creds}"} if creds else {}
+    def _api_headers(self) -> dict[str, str]:
+        return {"Authorization": f"Token {self.wger_token}"} if self.wger_token else {}
 
     async def _publish(self, subject: str, payload: dict):
         if not self.nc:
@@ -113,26 +126,64 @@ class WgerNatsBridge:
         await self.nc.publish(subject, json.dumps(payload, default=str).encode())
         logger.info("Published to %s", subject)
 
-    async def _poll_endpoint(self, session: aiohttp.ClientSession, path: str) -> list[dict]:
-        url = f"{self.wger_url}/api/v2/{path}"
+    async def _poll_endpoint(
+        self, session: aiohttp.ClientSession, path: str, after_id: int = 0
+    ) -> list[dict]:
+        """Entries of `path` with an id above `after_id`, newest first.
+
+        wger paginates (PAGE_SIZE 20) and orders these lists OLDEST first by
+        default (WorkoutLog by date, WeightEntry by date). Reading only the
+        first default page therefore returned the same 20 oldest rows forever
+        and a watermark above them never saw a new entry. Ask for newest-first
+        and follow `next` until a page reaches the watermark.
+        """
+        url: str | None = f"{self.wger_url}/api/v2/{path}/"
+        params: dict[str, str] | None = {"ordering": "-id", "limit": str(WGER_PAGE_LIMIT)}
+        collected: list[dict] = []
         try:
-            async with session.get(url, headers=self._api_headers(), timeout=aiohttp.ClientTimeout(total=10)) as resp:
-                if resp.status != 200:
-                    logger.warning("wger API %s returned %d", path, resp.status)
-                    return []
-                data = await resp.json()
-                return data.get("results", [])
+            for _ in range(WGER_MAX_PAGES):
+                if not url:
+                    break
+                async with session.get(
+                    url,
+                    params=params,
+                    headers=self._api_headers(),
+                    timeout=aiohttp.ClientTimeout(total=10),
+                ) as resp:
+                    if resp.status != 200:
+                        if resp.status in (401, 403) and not self.wger_token:
+                            logger.warning(
+                                "wger API %s returned %d: WGER_API_TOKEN is not set",
+                                path,
+                                resp.status,
+                            )
+                        else:
+                            logger.warning("wger API %s returned %d", path, resp.status)
+                        # Return NOTHING, not the pages read so far: the
+                        # caller advances its watermark to the highest id it
+                        # is given, which would skip the unread older rows.
+                        return []
+                    data = await resp.json()
+                results = data.get("results", [])
+                fresh = [r for r in results if r.get("id", 0) > after_id]
+                collected.extend(fresh)
+                if len(fresh) < len(results):
+                    break  # this page reached the watermark
+                url = data.get("next")
+                params = None  # `next` already carries the query string
         except Exception as e:
             logger.error("wger API error for %s: %s", path, type(e).__name__)
             return []
+        return collected
 
     async def _poll_and_publish(self, session: aiohttp.ClientSession):
         ts = datetime.now(timezone.utc).isoformat()
 
         # Poll workouts
-        workouts = await self._poll_endpoint(session, "workoutlog")
-        new_workouts = [w for w in workouts if w.get("id", 0) > self.watermark.get("workout", 0)]
-        for w in new_workouts:
+        new_workouts = await self._poll_endpoint(
+            session, "workoutlog", self.watermark.get("workout", 0)
+        )
+        for w in reversed(new_workouts):  # publish in the order they happened
             await self._publish("health.workout.completed.v1", {
                 "id": "health-workout-" + str(w.get("id")),
                 "timestamp": w.get("date", ts),
@@ -143,21 +194,23 @@ class WgerNatsBridge:
             self.watermark["workout"] = max(w.get("id", 0) for w in new_workouts)
 
         # Poll weight entries
-        weights = await self._poll_endpoint(session, "weightentry")
-        new_weights = [w for w in weights if w.get("id", 0) > self.watermark.get("weight", 0)]
+        new_weights = await self._poll_endpoint(
+            session, "weightentry", self.watermark.get("weight", 0)
+        )
         if new_weights:
             await self._publish("health.metrics.updated.v1", {
                 "id": "health-metrics-" + str(int(time.time())),
                 "timestamp": ts,
                 "namespace": "wger",
                 "source": {"agent": "wger-nats-bridge", "type": "weightentry"},
-                "metrics": [{"weight": w.get("weight"), "date": w.get("date")} for w in new_weights[-5:]],
+                "metrics": [{"weight": w.get("weight"), "date": w.get("date")} for w in new_weights[:5]],
             })
             self.watermark["weight"] = max(w.get("id", 0) for w in new_weights)
 
         # Poll measurements
-        measurements = await self._poll_endpoint(session, "measurement")
-        new_meas = [m for m in measurements if m.get("id", 0) > self.watermark.get("measurement", 0)]
+        new_meas = await self._poll_endpoint(
+            session, "measurement", self.watermark.get("measurement", 0)
+        )
         if new_meas:
             self.watermark["measurement"] = max(m.get("id", 0) for m in new_meas)
 
