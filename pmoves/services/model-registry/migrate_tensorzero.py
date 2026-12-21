@@ -24,6 +24,17 @@ from urllib.parse import urlparse
 import httpx
 import tomli
 
+# Same repo-root walk as main.py so the shared redactor resolves both from a
+# checkout and in the image (PYTHONPATH=/app, services/common copied in).
+_HERE = Path(__file__).resolve()
+for _path in _HERE.parents:
+    if not (_path / "pmoves").is_dir():
+        continue
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+    break
+
+from pmoves.services.common.nats_client import redact_url  # noqa: E402
 
 # Configuration
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "http://localhost:3010")
@@ -504,7 +515,7 @@ async def main():
         return
 
     # Run migration
-    print(f"\n🚀 Starting migration to Supabase at {SUPABASE_URL}")
+    print(f"\n🚀 Starting migration to Supabase at {redact_url(SUPABASE_URL)}")
 
     migrator = SupabaseMigrator()
     stats = await migrator.migrate(providers, models, mappings)
