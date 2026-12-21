@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
 """fork_overlay_gate -- does the PMOVES overlay still resolve against the new upstream?
 
 WHY THIS EXISTS
