@@ -266,6 +266,7 @@ class _FakeJetStream:
         self.streams = dict(existing or {})
         self.unavailable = unavailable
         self.add_calls = 0
+        self.info_calls = 0
         self.update_calls = 0
 
     def _check(self, subjects):
@@ -275,6 +276,7 @@ class _FakeJetStream:
             raise BadRequestError(code=400, err_code=10052, description="subjects overlap")
 
     async def stream_info(self, name, subjects_filter=None):
+        self.info_calls += 1
         if self.unavailable:
             raise ServiceUnavailableError(code=503, description="JetStream not enabled")
         if name not in self.streams:
@@ -323,10 +325,11 @@ def fake_nats(monkeypatch):
     """Patch nats.connect + backoff sleep; restore bridge globals afterwards."""
 
     def install(js):
-        state = SimpleNamespace(connects=0, js=js)
+        state = SimpleNamespace(connects=0, js=js, connect_kwargs={})
 
         async def fake_connect(*args, **kwargs):
             state.connects += 1
+            state.connect_kwargs = kwargs
             return _FakeNC(js)
 
         async def no_sleep(*args, **kwargs):
@@ -336,9 +339,8 @@ def fake_nats(monkeypatch):
         monkeypatch.setattr(bridge_mod.asyncio, "sleep", no_sleep)
         monkeypatch.setattr(bridge_mod, "nc", None)
         monkeypatch.setattr(bridge_mod, "js", None)
-        for flag in ("_a2ui_stream_ready",):
-            if hasattr(bridge_mod, flag):
-                monkeypatch.setattr(bridge_mod, flag, False)
+        monkeypatch.setattr(bridge_mod, "_a2ui_stream_ready", False)
+        monkeypatch.setattr(bridge_mod, "_a2ui_stream_checked_at", 0.0, raising=False)
         return state
 
     return install
@@ -402,6 +404,92 @@ class TestA2UIStreamSetup:
         assert data["status"] == "healthy", data
         assert data["nats_connected"] is True
         assert data["a2ui_stream"] is True
+
+
+class _ExplodingJetStream(_FakeJetStream):
+    async def stream_info(self, name, subjects_filter=None):
+        raise RuntimeError("unexpected bug in stream setup")
+
+
+class TestA2UIStreamLiveness:
+    """The ready flag must follow the stream after startup, not latch."""
+
+    def test_stream_deleted_after_startup_turns_healthz_degraded(self, fake_nats, monkeypatch):
+        state = fake_nats(_FakeJetStream())
+        asyncio.run(bridge_mod.connect_nats())
+        monkeypatch.setattr(bridge_mod, "A2UI_STREAM_CHECK_TTL_SECONDS", 0.0, raising=False)
+        assert client.get("/healthz").json()["status"] == "healthy"
+
+        del state.js.streams["A2UI"]  # e.g. NATS restarted without its store
+
+        data = client.get("/healthz").json()
+        assert data["status"] == "degraded", data
+        assert data["a2ui_stream"] is False
+        assert data["nats_connected"] is True
+        assert bridge_mod.a2ui_stream_ready._value.get() == 0
+
+    def test_stream_losing_its_subjects_turns_healthz_degraded(self, fake_nats, monkeypatch):
+        state = fake_nats(_FakeJetStream())
+        asyncio.run(bridge_mod.connect_nats())
+        monkeypatch.setattr(bridge_mod, "A2UI_STREAM_CHECK_TTL_SECONDS", 0.0, raising=False)
+
+        state.js.streams["A2UI"] = ["unrelated.>"]
+
+        assert client.get("/healthz").json()["a2ui_stream"] is False
+
+    def test_healthz_check_is_cached(self, fake_nats, monkeypatch):
+        state = fake_nats(_FakeJetStream())
+        asyncio.run(bridge_mod.connect_nats())
+        monkeypatch.setattr(bridge_mod, "A2UI_STREAM_CHECK_TTL_SECONDS", 3600.0, raising=False)
+        calls_after_startup = state.js.info_calls
+
+        for _ in range(3):
+            assert client.get("/healthz").json()["a2ui_stream"] is True
+        assert state.js.info_calls == calls_after_startup
+
+    def test_reconnect_recreates_a_lost_stream(self, fake_nats):
+        state = fake_nats(_FakeJetStream())
+        asyncio.run(bridge_mod.connect_nats())
+        reconnected_cb = state.connect_kwargs.get("reconnected_cb")
+        assert reconnected_cb is not None, "connect must register a reconnected_cb"
+
+        del state.js.streams["A2UI"]
+        asyncio.run(reconnected_cb())
+
+        assert "A2UI" in state.js.streams
+        assert bridge_mod._a2ui_stream_ready is True
+
+    def test_unexpected_setup_error_keeps_connection_and_degrades(self, fake_nats):
+        state = fake_nats(_ExplodingJetStream())
+        asyncio.run(bridge_mod.connect_nats())  # must not raise
+
+        assert state.connects == 1
+        assert bridge_mod.nc is not None and bridge_mod.nc.is_connected
+        data = client.get("/healthz").json()
+        assert data["status"] == "degraded"
+        assert data["a2ui_stream"] is False
+
+
+class TestReconcileMerge:
+    """Reconcile keeps hand-added subjects that do not overlap the desired set."""
+
+    def test_hand_added_subject_survives_reconcile(self, fake_nats):
+        state = fake_nats(
+            _FakeJetStream(existing={"A2UI": ["a2ui.render.v1", "ops.audit.>"]})
+        )
+        asyncio.run(bridge_mod.connect_nats())
+
+        subjects = state.js.streams["A2UI"]
+        assert "ops.audit.>" in subjects
+        assert "a2ui.>" in subjects
+        assert "a2ui.render.v1" not in subjects  # overlaps a2ui.>, must go
+        assert not _subjects_overlap(subjects)
+
+    def test_merge_drops_partial_wildcard_overlap(self):
+        merged = bridge_mod.merge_a2ui_stream_subjects(
+            ["*.render.v1", "ops.audit.>"], ["a2ui.>"]
+        )
+        assert merged == ["a2ui.>", "ops.audit.>"]
 
 
 class TestBuildStreamSubjects:
