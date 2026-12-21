@@ -1,0 +1,93 @@
+# SPARK OpenCode — PMOVES agent profile for the `opencode_spark` identity
+# =============================================================================
+# Registry row: pmoves/config/agent_registry.yaml `opencode_spark`
+#   signature: spark-opencode · node_affinity: [spark]
+# Identity card / register form: spark-opencode / PMOVES-SPARK-OPENCODE
+# Launcher: deploy/provision/opencode-pmoves-spark.sh (generator-managed, #3588)
+#
+# WHAT THIS PROFILE IS. The framework's harness binding
+# (pmoves/docs/PMOVES_MODEL_INTEGRATION_FRAMEWORK.md §1, §3 "Agent Profile
+# Mapping", §5): an agent profile says WHERE an identity runs and WHICH model
+# suit it wears; the harness's own config carries the pin. Same shape as the
+# Kilo binding in pmoves/docs/operations/KILO_CLI_HARNESS.md -- agent profile
+# + model suit + harness config pin, riding together.
+#
+# WHAT IT IS NOT. It applies nothing to a live Ollama and it is not a second
+# suit: every model fact below is READ from configs/model-suits/, never
+# restated as a competing declaration. Where this node's measurement differs
+# from the suit (the endpoint), both are written and the difference is named.
+#
+# Sealed 2026-12-21 on PMOVES-SPARK by a delivery subagent on
+# PMOVES-SPARK-OPENCODE's brief, read-only. Harness doc:
+# pmoves/docs/operations/OPENCODE_HARNESS.md.
+
+name: opencode_spark
+role: opencode-harness-claw
+description: "The SPARK (DGX Spark, GB10) OpenCode V2 identity: the harness's own full tool set, local-first model suit, PMOVES MCP roster and Three-Body agents read from .opencode/. Coordination is delegated to the node_steward role; affinity is a preference, not an exclusive claim."
+
+node_affinity:
+  - spark
+
+# THE BINDING. One source per field:
+#   model_suit / model        -> configs/model-suits/nemotron-3-super.yaml (model_config.model_name)
+#   endpoint                  -> the suit's declared endpoint; the MEASURED one on this node is below
+#   fallback_model_suit       -> the suit's own local_fallback.fallback_model_suit
+#   opencode.model_ref        -> what .opencode/opencode.jsonc pins (provider/model)
+#   opencode.fit              -> the harness-fit observation this binding rests on
+# Why this suit: of the three local-first suits it is the only one whose tag is
+# PULLED on this node (read-only GET /api/tags, 2026-12-21; 86.8 GB on disk).
+# gemma4-dense (gemma4:31b) and qwen3.6 (qwen3.6:27b-q4_K_M) are not pulled,
+# so the framework's default Spark pairing is not servable here today.
+model:
+  model_suit: nemotron-3-super
+  provider: ollama_spark
+  model: nemotron-3-super:120b
+  endpoint: http://pmoves-dgx-spark:11434/v1   # the suit's declaration (it carries a TODO for this hostname)
+  fallback: tensorzero
+  fallback_model_suit: gemma4-dense            # declared by the suit; NOT pulled on this node today
+  measured:
+    on: 2026-12-21
+    node: PMOVES-SPARK
+    ollama_api: http://localhost:11434          # answers; OpenCode V2 probes 127.0.0.1:11434 by default
+    tag_pulled: true
+    size_on_disk_gb: 86.8
+
+opencode:
+  config: .opencode/opencode.jsonc
+  version_measured: 2.6.5
+  model_ref: ollama/nemotron-3-super:120b
+  gateway_provider: tensorzero                   # registered in the config, not the default
+  fit: configs/model-suits/nemotron-3-super.yaml#fit.opencode
+  bootstrap_check: make -C pmoves opencode-bootstrap-check
+  agents:
+    - delivery
+    - control
+    - memory
+  # Skills: nothing is installed by this profile. OpenCode V2 discovers
+  # .claude/skills by compatibility (https://opencode.ai/docs/skills); the
+  # constellation is projected by the launcher step, when that lane lands.
+  skills_dir_pinned: .agents/skills             # skills_parity.PINNED_DIRS / PMOVES-skills src/agents.ts
+  skills_source: skills/PMOVES-skills
+
+capabilities:
+  - local_first_coding
+  - mcp_integration
+  - chit_trail_signing
+  - three_body_delivery
+  - collision_avoidance_protocol
+
+# NATS: the registry row declares none for this identity (publishes: [],
+# subscribes: []), so none are restated here. The fleet bus is reached through
+# the pmoves-nats-fleet MCP server in the roster, not by this profile.
+
+three_body:
+  default_role: delivery      # the harness's worker role_class; control and memory are the sibling agents
+  control_agent: control      # .opencode/agents/control.md
+  memory_agent: cipher        # .claude/skills/pmoves-cipher-memory
+  protocol: "CLAIM -> WORK -> SIGN -> RELEASE per AGNOTE4482PHI.t1.md"
+
+health:
+  ollama: "http://localhost:11434/api/tags"
+  tensorzero: "http://localhost:3030/health"
+  cipher: "http://localhost:8105/health"
+  archon: "http://localhost:8091/api/health"

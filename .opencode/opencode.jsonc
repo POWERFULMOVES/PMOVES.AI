@@ -1,5 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "model": "ollama/nemotron-3-super:120b",
   "providers": {
     "tensorzero": {
       "name": "TensorZero Gateway",

@@ -94,6 +94,23 @@ fit:
         method: hand
         "on": 2026-06-11
         note: "requires adapter layer; tool-call parsing assumes an Anthropic-shaped response"
+  # OpenCode V2 (registry key `opencode`), 2026-12-21. .opencode/opencode.jsonc
+  # pins `ollama/nemotron-3-super:120b` -- this suit's tag -- because it is the
+  # one local-first suit whose tag is PULLED on PMOVES-SPARK today (measured,
+  # read-only GET /api/tags: gemma4:31b and qwen3.6:27b-q4_K_M are not).
+  # `limited` rather than `full` on purpose: the pairing itself has not been
+  # exercised. MEASURED: the tag is present and Ollama answers. NOT MEASURED:
+  # no OpenCode session has run on it (no tokens/s on the node, no tool-call
+  # round trip), Ollama's `capabilities` for the tag were not read (that needs
+  # POST /api/show), and this suit's own 20-28GB KV-cache ceiling has not been
+  # held against a long agentic session next to the node's other GPU tenants.
+  opencode:
+    "*":
+      - verdict: limited
+        by: spark-opencode
+        method: hand
+        "on": 2026-12-21
+        note: "tag pulled on PMOVES-SPARK (read-only /api/tags, 2026-12-21); OpenCode V2 discovers it natively as ollama/nemotron-3-super:120b; no session has run on it, tool-use capability unread, KV budget untested for long sessions"
 
 metadata:
   source: youtube_nemoclaw_dgx_spark
