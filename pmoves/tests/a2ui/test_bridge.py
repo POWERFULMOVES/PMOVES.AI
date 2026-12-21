@@ -234,7 +234,6 @@ class TestWebSocketEndpoints:
 # helper, so these tests do not grade the fix against itself.
 
 import asyncio
-import dataclasses
 from types import SimpleNamespace
 
 from nats.js.api import StreamConfig

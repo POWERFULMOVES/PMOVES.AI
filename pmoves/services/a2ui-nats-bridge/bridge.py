@@ -16,6 +16,7 @@ Date: 2025-12-30
 """
 
 import asyncio
+import dataclasses
 import json
 import logging
 import os
@@ -27,7 +28,8 @@ from typing import Any, Optional
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 import nats
-from nats.js.errors import Error as JSError
+import nats.errors
+from nats.js.errors import NotFoundError
 from prometheus_client import Counter, Gauge, generate_latest
 
 # Configuration
@@ -51,6 +53,13 @@ P7_CONFIG_RELOADED_SUBJECT = os.getenv(
 )
 P7_WS_ROOM = os.getenv("P7_WS_ROOM", "p7-rooms")
 PORT = int(os.getenv("PORT", "9224"))
+
+# JetStream stream that persists A2UI traffic. "a2ui.>" is always captured;
+# configured subjects are only added when it does not already cover them --
+# NATS rejects a stream whose subjects overlap (err_code 10052).
+A2UI_STREAM_NAME = "A2UI"
+A2UI_STREAM_WILDCARD = "a2ui.>"
+A2UI_STREAM_DESCRIPTION = "A2UI (Agent-to-User Interface) events"
 
 # Logging
 logging.basicConfig(
@@ -77,6 +86,65 @@ try:
     from services.common.env import get_secret
 except ImportError:  # pragma: no cover - narrow test/sys.path contexts
     from pmoves.services.common.env import get_secret
+
+try:
+    from services.common.nats_client import redact_url
+except ImportError:  # pragma: no cover - narrow test/sys.path contexts
+    from pmoves.services.common.nats_client import redact_url
+
+
+def _subject_covers(pattern: str, subject: str) -> bool:
+    """True when every subject matched by *subject* is also matched by *pattern*.
+
+    NATS tokens: ``*`` matches exactly one token, ``>`` one or more trailing
+    tokens. A wildcard in *subject* is only covered by an equal-or-broader
+    wildcard in *pattern* at the same position.
+    """
+    p_tokens = pattern.split(".")
+    s_tokens = subject.split(".")
+    for i, tok in enumerate(p_tokens):
+        if tok == ">":
+            return len(s_tokens) > i
+        if i >= len(s_tokens):
+            return False
+        s_tok = s_tokens[i]
+        if tok == "*":
+            if s_tok == ">":
+                return False
+            continue
+        if tok != s_tok:
+            return False
+    return len(p_tokens) == len(s_tokens)
+
+
+def build_a2ui_stream_subjects(*configured: str | None) -> list[str]:
+    """Subject list for the A2UI stream: ``a2ui.>`` plus uncovered extras.
+
+    Blank and duplicate entries are dropped; a configured subject already
+    covered by one in the list is skipped, and one that is broader than an
+    existing extra replaces it. The result never contains two subjects where
+    one covers the other, which is the condition NATS rejects with 10052.
+    """
+    subjects: list[str] = [A2UI_STREAM_WILDCARD]
+    for raw in configured:
+        subject = (raw or "").strip()
+        if not subject:
+            continue
+        if any(_subject_covers(existing, subject) for existing in subjects):
+            continue
+        subjects = [e for e in subjects if not _subject_covers(subject, e)]
+        subjects.append(subject)
+    return subjects
+
+
+def desired_a2ui_stream_subjects() -> list[str]:
+    """Subjects this bridge writes to: the request subject, the render subject,
+    and ``<render>.<surface_id>`` (see publish_a2ui_event)."""
+    return build_a2ui_stream_subjects(
+        A2UI_RENDER_SUBJECT,
+        f"{A2UI_RENDER_SUBJECT}.>",
+        A2UI_REQUEST_SUBJECT,
+    )
 
 
 def _chit_signing_key() -> str:
@@ -133,6 +201,10 @@ room_config_reloaded_events_forwarded = Counter(
 )
 active_websockets = Gauge("a2ui_active_websockets", "Active WebSocket connections")
 nats_connected = Gauge("a2ui_nats_connected", "NATS connection status")
+a2ui_stream_ready = Gauge(
+    "a2ui_jetstream_stream_ready",
+    "1 when the A2UI JetStream stream exists with the expected subjects, else 0",
+)
 
 # A2UI Event Types
 A2UI_CREATE_SURFACE = "createSurface"
@@ -260,75 +332,99 @@ js: Optional["nats.js.client.JetStreamContext"] = None
 active_ws_connections: set[WebSocket] = set()
 connected_a2ui_surfaces: dict[str, str] = {}  # surface_id -> client_id
 _js_geom_sub_active: bool = False  # True when startup JetStream geometry sub succeeded
+_a2ui_stream_ready: bool = False  # True once the A2UI stream exists with the desired subjects
+
+
+async def ensure_a2ui_stream(js_ctx) -> None:
+    """Create the A2UI stream, or reconcile an existing one's subjects.
+
+    Idempotent: an existing stream whose subjects already match is left
+    untouched; one whose subjects differ is updated in place (messages are
+    kept). Raises whatever the JetStream API raises; callers decide whether
+    that is fatal.
+    """
+    desired = desired_a2ui_stream_subjects()
+    try:
+        info = await js_ctx.stream_info(A2UI_STREAM_NAME)
+    except NotFoundError:
+        await js_ctx.add_stream(
+            name=A2UI_STREAM_NAME,
+            subjects=desired,
+            description=A2UI_STREAM_DESCRIPTION,
+        )
+        logger.info("Created NATS stream '%s' subjects=%s", A2UI_STREAM_NAME, desired)
+        return
+
+    current = list(info.config.subjects or [])
+    if sorted(current) == sorted(desired):
+        logger.info("NATS stream '%s' already exists with subjects=%s", A2UI_STREAM_NAME, current)
+        return
+
+    await js_ctx.update_stream(config=dataclasses.replace(info.config, subjects=desired))
+    logger.info(
+        "Reconciled NATS stream '%s' subjects %s -> %s", A2UI_STREAM_NAME, current, desired
+    )
 
 
 async def connect_nats() -> None:
     """Connect to NATS with JetStream enabled.
 
-    Establishes connection, creates the A2UI stream, and subscribes to
-    geometry events for bidirectional communication.
+    Establishes the connection, then creates or reconciles the A2UI stream.
 
-    Retries up to 5 times with linear backoff (5s, 10s, 15s, 20s, 25s).
+    Connecting retries up to 5 times with linear backoff (5s, 10s, 15s, 20s,
+    25s). Stream setup runs once after a successful connect and is NOT part of
+    that retry loop: a stream failure keeps the connection and is reported via
+    `_a2ui_stream_ready`, the `a2ui_jetstream_stream_ready` gauge and /healthz.
 
     Side effects:
-        - Sets global `nc`, `js`, and `_js_geom_sub_active` variables
-        - Updates `nats_connected` Prometheus gauge
-        - Creates A2UI JetStream stream if not exists
-        - Subscribes to geometry.* wildcard subject
-
-    Note:
-        Logs error but continues if geometry subscription fails (non-critical).
-        When geometry JetStream sub succeeds, per-connection core NATS subs are
-        skipped to prevent double delivery once the JS consumer is wired to forward.
+        - Sets global `nc`, `js`, `_a2ui_stream_ready`
+        - Updates `nats_connected` and `a2ui_jetstream_stream_ready` gauges
     """
-    global nc, js, _js_geom_sub_active
+    global nc, js, _a2ui_stream_ready
     retry_count = 0
     max_retries = 5
 
     while retry_count < max_retries:
         try:
-            logger.info(f"Connecting to NATS at {NATS_URL}...")
+            logger.info(f"Connecting to NATS at {redact_url(NATS_URL)}...")
             nc = await nats.connect(NATS_URL)
             js = nc.jetstream()
-
-            # Create or get A2UI stream
-            try:
-                await js.add_stream(
-                    name="A2UI",
-                    subjects=[
-                        A2UI_RENDER_SUBJECT,
-                        A2UI_REQUEST_SUBJECT,
-                        "a2ui.>"
-                    ],
-                    description="A2UI (Agent-to-User Interface) events"
-                )
-                logger.info("Created NATS stream 'A2UI'")
-            except JSError as e:
-                # Stream already exists is not an error - it's expected on restart
-                if "stream name already in use" in str(e).lower() or "already in use" in str(e).lower():
-                    logger.info("NATS stream 'A2UI' already exists")
-                else:
-                    logger.error(f"Failed to create A2UI stream: {e}")
-                    raise
-
-            # No durable JetStream geometry consumer is registered here. The old
-            # one named stream "GEOMETRY" (never created; the stream is
-            # GEOMETRY_CGP) and had no callback, so it either failed or would
-            # have built an undrained backlog. Per-connection core NATS subs do
-            # the forwarding (_js_geom_sub_active stays False); a durable belongs
-            # here only together with a callback that forwards and acks.
-
-            nats_connected.set(1)
-            logger.info("NATS connection established")
-            return
-
+            break
         except Exception as e:
             retry_count += 1
             logger.warning(f"NATS connection failed (attempt {retry_count}/{max_retries}): {e}")
             await asyncio.sleep(5 * retry_count)
+    else:
+        logger.error("Failed to connect to NATS after max retries")
+        nats_connected.set(0)
+        _a2ui_stream_ready = False
+        a2ui_stream_ready.set(0)
+        return
 
-    logger.error("Failed to connect to NATS after max retries")
-    nats_connected.set(0)
+    nats_connected.set(1)
+    logger.info("NATS connection established")
+
+    # Stream setup is separate from the connect loop: a JetStream failure
+    # must not re-dial NATS (the old loop opened a new connection per retry
+    # without closing the last) or be mistaken for a connection failure. The
+    # connection is kept and the failure is surfaced through /healthz and the
+    # a2ui_jetstream_stream_ready gauge.
+    # nats.errors.Error is the base of every JetStream API error (and of
+    # nats' TimeoutError / NoRespondersError when JetStream is disabled).
+    try:
+        await ensure_a2ui_stream(js)
+        _a2ui_stream_ready = True
+    except (nats.errors.Error, asyncio.TimeoutError) as e:
+        _a2ui_stream_ready = False
+        logger.error(f"A2UI JetStream stream setup failed; publishes will fail: {e}")
+    a2ui_stream_ready.set(1 if _a2ui_stream_ready else 0)
+
+    # No durable JetStream geometry consumer is registered here. The old
+    # one named stream "GEOMETRY" (never created; the stream is
+    # GEOMETRY_CGP) and had no callback, so it either failed or would
+    # have built an undrained backlog. Per-connection core NATS subs do
+    # the forwarding (_js_geom_sub_active stays False); a durable belongs
+    # here only together with a callback that forwards and acks.
 
 
 @asynccontextmanager
@@ -382,7 +478,7 @@ async def publish_a2ui_event(event: A2UIEvent) -> None:
     try:
         # Publish to render subject
         subject = f"{A2UI_RENDER_SUBJECT}.{event.surface_id}" if event.surface_id else A2UI_RENDER_SUBJECT
-        await js.publish(subject, event.to_nats_message(), stream="A2UI")
+        await js.publish(subject, event.to_nats_message(), stream=A2UI_STREAM_NAME)
 
         a2ui_events_published.labels(event_type=event.event_type).inc()
         logger.info(f"Published A2UI event: {event.event_type} (surface: {event.surface_id})")
@@ -418,15 +514,20 @@ async def handle_user_action(action: dict[str, Any]) -> None:
 async def health_check():
     """Health check endpoint.
 
-    Returns 'healthy' if NATS is connected, 'degraded' otherwise.
-    This allows downstream monitoring to detect connection issues.
+    Returns 'healthy' only if NATS is connected AND the A2UI JetStream stream
+    is set up; 'degraded' otherwise. HTTP status stays 200 either way: the
+    compose and Dockerfile healthchecks use urllib.urlopen, which treats any
+    non-2xx as a failed probe, and a missing stream is a degraded bridge
+    (WebSocket forwarding still works), not a dead one.
     """
     nats_status = bool(nc and nc.is_connected)
-    overall_status = "healthy" if nats_status else "degraded"
+    stream_status = bool(nats_status and _a2ui_stream_ready)
+    overall_status = "healthy" if stream_status else "degraded"
 
     return {
         "status": overall_status,
         "nats_connected": nats_status,
+        "a2ui_stream": stream_status,
         "active_websockets": len(active_ws_connections),
         "active_surfaces": list(connected_a2ui_surfaces.keys()),
         "timestamp": datetime.now(timezone.utc).isoformat()
