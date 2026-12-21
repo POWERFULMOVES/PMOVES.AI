@@ -156,8 +156,10 @@ secrets-funnel-sync: chit-manifest-sync chit-export ## Materialize generated env
 	@PYTHONPATH="$(CURDIR)/.." $(CODEX_PY) tools/secrets_sync.py generate --manifest pmoves/chit/secrets_manifest.yaml --cgp "$(CHIT_EXPORT_PATH)" $(SECRETS_SYNC_FLAGS)
 
 .PHONY: secrets-pull secrets-funnel-from-prod chit-provenance-check
-secrets-pull: ## Pattern B consumer: install the newest CI CHIT bundle at the canonical user-scoped path (runnerless nodes; no path juggling)
-	@bash scripts/chit_bundle_lock.sh bash scripts/pull_chit_bundle.sh
+secrets-pull: ## Pattern B consumer: pull the newest sealed CI CHIT bundle, decrypt it with this node's CHIT_BUNDLE_KEY, install at the canonical user-scoped path (runnerless nodes)
+	@# PMOVES_PY: the decrypt needs `cryptography`, which the project venv has
+	@# and a bare interpreter often lacks. The script fails closed without a key.
+	@PMOVES_PY='$(CODEX_PY)' bash scripts/chit_bundle_lock.sh bash scripts/pull_chit_bundle.sh
 
 chit-provenance-check: ## Is this node's CHIT bundle CI-pulled, and is a pullable artifact still alive? (read-only; ARGS='--strict' to gate, '--offline' to skip the artifact query)
 	@# STANDING, not rotate-triggered. The two existing warnings -- chit-export's
@@ -208,8 +210,8 @@ docker-mcp-secrets-hydrate: ## Re-push funnel-managed values into the Docker MCP
 .PHONY: secrets-funnel-sync-from-bundle
 secrets-funnel-sync-from-bundle: chit-manifest-sync ## Materialize env files from a pre-installed CI CHIT bundle (skips chit-export so CI credentials are not overwritten)
 	@if [ ! -f "$(CHIT_EXPORT_PATH)" ]; then \
-	  echo "❌ No bundle at $(CHIT_EXPORT_PATH) — download via:"; \
-	  echo "   gh run download <RUN_ID> --repo POWERFULMOVES/PMOVES.AI --name chit-bundle-4090-<RUN_ID> --dir \"\$$(dirname $(CHIT_EXPORT_PATH))\""; \
+	  echo "❌ No bundle at $(CHIT_EXPORT_PATH) — pull + decrypt it via:"; \
+	  echo "   make -C pmoves secrets-pull   (artifacts are sealed; a raw gh run download yields ciphertext, not a bundle)"; \
 	  exit 1; \
 	fi
 	@echo "→ Reading CHIT bundle from $(CHIT_EXPORT_PATH)"
