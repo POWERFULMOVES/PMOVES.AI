@@ -20,6 +20,7 @@ from dateutil import parser as date_parser
 from yt_dlp import YoutubeDL
 
 from .config import ensure_config, save_config
+from .redaction import redact_credentials, redact_url_credentials, strip_oauth_refresh_token
 from .youtube_api import AccessToken, YouTubeAPIClient, YouTubeAPIError
 
 LOGGER = logging.getLogger("channel_monitor")
@@ -748,10 +749,16 @@ class ChannelMonitor:
             try:
                 self._pool = await asyncpg.create_pool(self.database_url, min_size=1, max_size=5)
             except (asyncpg.PostgresConnectionError, OSError) as exc:
-                LOGGER.critical("Failed to connect to database at %s: %s", self.database_url, exc)
+                # The URL carries the database password: log and raise the redacted form.
+                LOGGER.critical(
+                    "Failed to connect to database at %s: %s",
+                    redact_url_credentials(self.database_url),
+                    redact_credentials(str(exc)),
+                )
                 raise RuntimeError(
                     f"Database connection failed for channel-monitor. "
-                    f"Check network connectivity and Supabase status. URL: {self.database_url}"
+                    f"Check network connectivity and Supabase status. "
+                    f"URL: {redact_url_credentials(self.database_url)}"
                 ) from exc
         await self._ensure_tables()
         await self._load_processed_videos()
@@ -1112,16 +1119,20 @@ class ChannelMonitor:
                     await self._update_status(
                         video["video_id"],
                         "processing",
-                        extra_metadata={"queue_url": self.queue_url},
+                        # Stored in the row and echoed by the pending-list routes.
+                        extra_metadata={"queue_url": redact_url_credentials(self.queue_url)},
                     )
                     resp = await client.post(self.queue_url, json=payload)
                     resp.raise_for_status()
                 except Exception as exc:  # pragma: no cover
-                    LOGGER.error("Failed to queue %s: %s", video["video_id"], exc)
+                    # httpx formats the request URL, password included, into
+                    # HTTPStatusError: redact before the log and the stored error.
+                    safe_error = redact_credentials(str(exc))
+                    LOGGER.error("Failed to queue %s: %s", video["video_id"], safe_error)
                     await self._update_status(
                         video["video_id"],
                         "failed",
-                        error=str(exc),
+                        error=safe_error,
                         extra_metadata={"queue_error_type": exc.__class__.__name__},
                     )
                 else:
@@ -1831,7 +1842,17 @@ class ChannelMonitor:
         return [dict(row) for row in rows]
 
     def list_channels(self) -> List[Dict[str, Any]]:
-        return self._active_channels()
+        """List the channels as the API returns them, without OAuth refresh tokens.
+
+        ``GET /api/monitor/channels`` is unauthenticated, and the live entries
+        carry each user source's refresh token for yt-dlp (see
+        ``_build_dynamic_channel``), so those objects must not be handed out.
+        The check loops and ``channel_count`` still read ``_active_channels``.
+
+        Returns:
+            One copy per active channel with ``oauth_refresh_token`` removed.
+        """
+        return [strip_oauth_refresh_token(channel) for channel in self._active_channels()]
 
     def channel_count(self) -> int:
         return len(self._active_channels())
@@ -2306,10 +2327,13 @@ class ChannelMonitor:
                 }
             )
         except Exception as exc:  # pragma: no cover - best effort
-            LOGGER.warning("Failed to publish YouTube control notebook artifact for %s: %s", action_id, exc)
+            # The error is stored on the action row and repeated in the
+            # approval notification, so it gets the same redaction as the log.
+            safe_error = redact_credentials(str(exc))
+            LOGGER.warning("Failed to publish YouTube control notebook artifact for %s: %s", action_id, safe_error)
             return _compact(
                 {
-                    "error": str(exc),
+                    "error": safe_error,
                     "title": title[:160],
                     "notebook_id": str(notebook_id),
                 }
@@ -2407,7 +2431,11 @@ class ChannelMonitor:
                 response.raise_for_status()
             return True
         except Exception as exc:  # pragma: no cover - best effort
-            LOGGER.warning("Failed to notify messaging gateway for YouTube control request %s: %s", action_id, exc)
+            LOGGER.warning(
+                "Failed to notify messaging gateway for YouTube control request %s: %s",
+                action_id,
+                redact_credentials(str(exc)),
+            )
             return False
 
     async def list_pending_youtube_control_actions(

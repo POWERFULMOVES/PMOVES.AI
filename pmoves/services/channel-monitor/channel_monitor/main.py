@@ -47,6 +47,7 @@ from pydantic import BaseModel, Field, validator
 
 from .config import config_path_from_env, ensure_config, save_config
 from .monitor import ChannelMonitor, build_manual_drop_raw_content
+from .redaction import redact_credentials, redact_url_credentials
 
 try:  # pragma: no cover - optional at import time
     import nats as nats_pkg
@@ -169,9 +170,13 @@ async def lifespan(app: FastAPI):
     if NATS_AVAILABLE and CONTENT_RAW_PUBLISH_ENABLED:
         try:
             _nats_client = await nats_pkg.connect(NATS_URL)
-            LOGGER.info("content.raw.v1 publisher connected to %s", NATS_URL)
+            # NATS_URL carries the broker password: the log gets the redacted form.
+            LOGGER.info("content.raw.v1 publisher connected to %s", redact_url_credentials(NATS_URL))
         except Exception as exc:
-            LOGGER.warning("content.raw.v1 publisher connection failed (non-fatal): %s", exc)
+            LOGGER.warning(
+                "content.raw.v1 publisher connection failed (non-fatal): %s",
+                redact_credentials(str(exc)),
+            )
     elif CONTENT_RAW_PUBLISH_ENABLED and not NATS_AVAILABLE:
         LOGGER.warning("CHANNEL_MONITOR_CONTENT_RAW_PUBLISH is enabled but nats-py is not installed")
     # Ensure metrics counters exist
@@ -504,8 +509,9 @@ async def healthz() -> Dict[str, Any]:
     Returns:
         Dictionary containing:
             - 'status': 'ok' if service is healthy, 'error' if database is down
-            - 'queue_url': Configured ingestion queue URL
-            - 'database_url': Configured database connection string
+            - 'queue_url': Configured ingestion queue URL, password masked
+            - 'database_url': Configured database connection string, password
+              masked (``postgresql://postgres:***@host:5432/postgres``)
             - 'channels': Number of channels currently being monitored
             - 'database_healthy': True if database is queryable
 
@@ -513,12 +519,16 @@ async def healthz() -> Dict[str, Any]:
         This endpoint does not require authentication and is suitable for
         use as a Kubernetes liveness/readiness probe.
         The database connectivity is verified via a lightweight query.
+        Because the route is unauthenticated, both URLs pass through
+        :func:`channel_monitor.redaction.redact_url_credentials`. Returning
+        ``CHANNEL_MONITOR_DATABASE_URL`` as configured put the Postgres
+        superuser password in any probe output (2026-12-20).
     """
     db_healthy = await monitor.check_database_health()
     return {
         "status": "ok" if db_healthy else "error",
-        "queue_url": QUEUE_URL,
-        "database_url": DATABASE_URL,
+        "queue_url": redact_url_credentials(QUEUE_URL),
+        "database_url": redact_url_credentials(DATABASE_URL),
         "channels": monitor.channel_count(),
         "database_healthy": db_healthy,
     }
@@ -549,10 +559,13 @@ async def channels():
 
     Returns:
         List of channel configurations from ChannelMonitor.list_channels().
+        Each entry is a copy with any OAuth refresh token removed (user
+        sources carry one internally for yt-dlp), because the route is
+        unauthenticated.
 
     Notes:
-        Does not include user-specific sources. Use /api/monitor/user-sources
-        for user-specific content sources.
+        User sources appear here as channel entries; /api/monitor/user-sources
+        lists their source records.
     """
     return monitor.list_channels()
 
