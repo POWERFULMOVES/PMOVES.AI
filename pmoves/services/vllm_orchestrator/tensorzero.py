@@ -27,7 +27,7 @@ Usage:
     await register_model_with_tensorzero(
         model_name="llama-3-70b",
         vllm_url="http://vllm-70b:8000",
-        tensorzero_url="http://tensorzero:3030",
+        tensorzero_url="http://tensorzero-gateway:3000",
     )
 """
 
