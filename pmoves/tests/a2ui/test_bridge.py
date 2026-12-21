@@ -119,13 +119,16 @@ class TestHealthEndpoint:
         assert "timestamp" in data
         assert "active_surfaces" in data
 
-    def test_healthz_status_is_degraded_when_nats_disconnected(self):
+    def test_healthz_status_is_degraded_when_nats_disconnected(self, monkeypatch):
         """Test status is 'degraded' when NATS disconnected."""
+        monkeypatch.setattr(bridge_mod, "nc", None)
+        monkeypatch.setattr(bridge_mod, "js", None)
         response = client.get("/healthz")
+        assert response.status_code == 200
         data = response.json()
-        # In test environment, NATS is not connected, so should be degraded
-        assert data["status"] in ("healthy", "degraded")
-        assert isinstance(data["nats_connected"], bool)
+        assert data["status"] == "degraded"
+        assert data["nats_connected"] is False
+        assert data["a2ui_stream"] is False
 
     def test_healthz_active_websockets_count(self):
         """Test active_websockets is a number."""
