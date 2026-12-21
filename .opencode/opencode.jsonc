@@ -1,5 +1,35 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "tensorzero": {
+      "name": "TensorZero Gateway",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://localhost:3030/openai/v1"
+      },
+      "models": {
+        "ollama_spark_nemotron3_super_120b_nvfp4": {
+          "name": "Nemotron-3 Super 120B via TensorZero (suit nemotron-3-super)",
+          "modelID": "tensorzero::model_name::ollama_spark_nemotron3_super_120b_nvfp4",
+          "capabilities": {
+            "tools": true
+          },
+          "limit": {
+            "context": 32768,
+            "output": 8192
+          }
+        },
+        "chat_default": {
+          "name": "TensorZero chat_default",
+          "modelID": "tensorzero::model_name::chat_default"
+        },
+        "util_default": {
+          "name": "TensorZero util_default",
+          "modelID": "tensorzero::model_name::util_default"
+        }
+      }
+    }
+  },
   "mcp": {
     "servers": {
       "pmoves-cipher": {
