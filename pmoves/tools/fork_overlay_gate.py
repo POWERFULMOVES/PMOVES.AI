@@ -109,9 +109,9 @@ REGISTRY LOOKUP
 ---------------
 ``--registry-lookup <submodule path>`` resolves a PMOVES.AI submodule path to
 its ``pmoves/config/fork_registry.json`` entry: exact key, then basename, then
-the repo name from ``.gitmodules`` url, then a case-insensitive match that the
-url's repo name must agree with; ``_first_party`` / ``_excluded`` are reported
-as such. A name that casefolds to more than one registry key refuses every
+the repo name from ``.gitmodules`` url, then ``_first_party`` / ``_excluded``
+by that repo name (before any case-insensitive step), then a case-insensitive
+match that the url's repo name must agree with. A name that casefolds to more than one registry key refuses every
 non-exact match ("ambiguous"). Exit 0 resolved (fork, first-party or
 excluded) / 3 unmatched or ambiguous (named, never skipped silently).
 
@@ -1021,9 +1021,10 @@ def gitmodules_urls(text: str) -> dict[str, str]:
 def resolve_fork(sub_path: str, registry: dict, url: str | None = None) -> dict:
     """Match a submodule path to its registry entry.
 
-    Order: exact key, basename, repo name (from the .gitmodules url), then a
-    case-insensitive match. `_first_party` and `_excluded` are reported as
-    such. Two refusals (match="ambiguous" / "none", exit 3, path named):
+    Order: exact key, basename, repo name (from the .gitmodules url), then
+    `_first_party` / `_excluded` by that repo name, then a case-insensitive
+    match, then `_first_party` / `_excluded` by basename. Two refusals
+    (match="ambiguous" / "none", exit 3, path named):
 
     * a case-insensitive match is accepted ONLY when the repo name in the
       .gitmodules url casefolds to the same key. A path whose name merely
@@ -1038,38 +1039,50 @@ def resolve_fork(sub_path: str, registry: dict, url: str | None = None) -> dict:
     forks = registry.get("forks", {})
     base = sub_path.rstrip("/").split("/")[-1]
     repo = url.rstrip("/").split("/")[-1].removesuffix(".git") if url else None
-    result = {"path": sub_path, "repo": repo, "key": None, "match": "none", "upstream": None,
-              "branch": None, "candidates": []}
+    result = {"path": sub_path, "repo": repo, "key": None, "match": "none", "via": None,
+              "upstream": None, "branch": None, "candidates": []}
     folded: dict[str, list[str]] = {}
     for k in forks:
         if not k.startswith("_"):
             folded.setdefault(k.casefold(), []).append(k)
-    hit = None
-    if sub_path in forks:
-        hit = (sub_path, "exact")
-    else:
-        clash = sorted({k for cand in (base, repo) if cand
-                        for k in folded.get(cand.casefold(), []) if len(folded[cand.casefold()]) > 1})
-        if clash:
-            result.update(match="ambiguous", candidates=clash)
-            return result
-        if base in forks:
-            hit = (base, "basename")
-        elif repo and repo in forks:
-            hit = (repo, "repo")
-        elif repo and repo.casefold() in folded:
-            hit = (folded[repo.casefold()][0], "casefold")
-    if hit:
-        entry = forks[hit[0]]
-        result.update(key=hit[0], match=hit[1], upstream=entry.get("upstream") or None,
+    first_party = {str(n).casefold() for n in registry.get("_first_party") or []}
+    excluded = {str(n).casefold() for n in (registry.get("_excluded") or {})}
+
+    def finish(key: str, how: str) -> dict:
+        entry = forks[key]
+        result.update(key=key, match=how, via=how, upstream=entry.get("upstream") or None,
                       branch=entry.get("branch"))
         return result
-    names = {n.casefold() for n in (base, repo) if n}
-    if names & {str(n).casefold() for n in registry.get("_first_party") or []}:
-        result["match"] = "first-party"
-    elif names & {str(n).casefold() for n in (registry.get("_excluded") or {})}:
-        result["match"] = "excluded"
-    return result
+
+    def declared(name: str | None, via: str) -> dict | None:
+        if name and name.casefold() in first_party:
+            result.update(match="first-party", via=via)
+            return result
+        if name and name.casefold() in excluded:
+            result.update(match="excluded", via=via)
+            return result
+        return None
+
+    if sub_path in forks:
+        return finish(sub_path, "exact")
+    clash = sorted({k for cand in (base, repo) if cand
+                    for k in folded.get(cand.casefold(), []) if len(folded[cand.casefold()]) > 1})
+    if clash:
+        result.update(match="ambiguous", candidates=clash)
+        return result
+    if base in forks:
+        return finish(base, "basename")
+    if repo and repo in forks:
+        return finish(repo, "repo")
+    # The url's repo name is the repo's identity. If the registry DECLARES it first-party
+    # or excluded, that is the answer -- checked BEFORE any case-insensitive step can map
+    # it onto a forks key (path PMOVES-n8n -> url PMOVES-n8n-FlooS -> _first_party).
+    hit = declared(repo, "repo")
+    if hit:
+        return hit
+    if repo and repo.casefold() in folded:
+        return finish(folded[repo.casefold()][0], "casefold")
+    return declared(base, "basename") or result
 
 
 def registry_lookup_main(sub_path: str, registry_file: Path, gitmodules: Path) -> int:

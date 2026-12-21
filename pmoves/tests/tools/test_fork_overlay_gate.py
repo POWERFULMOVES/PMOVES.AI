@@ -490,6 +490,26 @@ def test_resolve_fork_match_order(path, url, match, key):
         assert res["upstream"]
 
 
+def test_first_party_by_url_repo_name_beats_casefold():
+    """Path PMOVES-n8n, url PMOVES-n8n-FlooS. The registry declares the url's repo
+    first-party, AND a forks key casefolds to that same repo name. The declaration
+    must win: the case-insensitive step must never map a declared first-party repo
+    onto a forks entry (and its upstream)."""
+    registry = {
+        "forks": {
+            "PMOVES-N8N": {"upstream": "n8n-io/n8n"},
+            "pmoves-n8n-floos": {"upstream": "n8n-io/n8n"},  # casefold twin of the url repo
+        },
+        "_first_party": ["PMOVES-n8n-FlooS"],
+    }
+    res = fog.resolve_fork("PMOVES-n8n", registry, "https://github.com/O/PMOVES-n8n-FlooS.git")
+    assert (res["match"], res["via"], res["key"], res["upstream"]) == ("first-party", "repo", None, None)
+    # same ordering for _excluded
+    registry = {"forks": {"pmoves-x": {"upstream": "a/x"}}, "_excluded": {"PMOVES-X": "reason"}}
+    res = fog.resolve_fork("some/path", registry, "https://github.com/O/PMOVES-X.git")
+    assert (res["match"], res["via"], res["upstream"]) == ("excluded", "repo", None)
+
+
 def test_registry_lookup_cli_names_unmatched(tmp_path):
     reg = tmp_path / "reg.json"
     reg.write_text(json.dumps(REGISTRY))
@@ -530,5 +550,6 @@ def test_every_real_submodule_resolves():
     # lists in _first_party. It must NOT inherit PMOVES-N8N's upstream n8n-io/n8n through a
     # case-insensitive match of its path -- which is what the d8fde660 resolver did.
     assert results["PMOVES-n8n"]["match"] == "first-party"
+    assert results["PMOVES-n8n"]["via"] == "repo"  # via the url repo name PMOVES-n8n-FlooS
     assert results["PMOVES-n8n"]["upstream"] is None
     assert sum(r["match"] in ("basename", "repo", "casefold") for r in results.values()) >= 11
