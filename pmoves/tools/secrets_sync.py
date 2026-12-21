@@ -13,7 +13,7 @@ from typing import Dict, List, Mapping, Sequence
 import yaml
 
 from pmoves.chit.codec import decode_secret_map, load_cgp
-from pmoves.tools._secrets_common import is_placeholder, is_unexpanded_ref
+from pmoves.tools._secrets_common import is_placeholder, is_unexpanded_ref, parse_env_file
 from pmoves.tools.secret_shape import inspect_value
 from pmoves.tools.secret_shape_rules import (
     EXIT_UNMEASURED,
@@ -586,7 +586,44 @@ def load_compose_docs(paths: Sequence[Path] | None = None, out=None) -> tuple[li
 
 
 _CONTEXT_KEYS = ("SUPABASE_RUNTIME", "SUPABASE_URL", "SUPABASE_REST_URL")
-_SOURCES = ("shell env", "secret map", "unset")
+_SOURCES = ("shell env", "secret map", "node env", "unset")
+
+# Node-sovereign Supabase secrets (#3498): the CI bundle never carries them;
+# only this node's env.shared does. Without them in the secret map,
+# fill_self_generated has no verifier secret and refreshes NOTHING, silently --
+# measured on the 4090 2026-12-07: an expired service_role key survived
+# `secrets-funnel-sync-from-bundle`, and every expired/stale anon or service
+# key on a CI-pulled node would do the same. So `generate` overlays these from
+# env.shared, only where the bundle has no real value (a bundle value always
+# wins), and names what it took. The role keys ride along: each node's Kong
+# admits only the exact key it started with, which secrets-harvest writes into
+# env.shared (HARVEST_SPECS authority supabase-kong). Without the overlay that
+# harvested value never reaches the tier env files the consumers read.
+NODE_SOVEREIGN_KEYS = (
+    "JWT_SECRET", "SUPABASE_JWT_SECRET", "SUPABASE_DB_PASSWORD", "POSTGRES_PASSWORD",
+    "SERVICE_ROLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY",
+    "ANON_KEY", "SUPABASE_ANON_KEY",
+)
+
+
+def _real(value: str) -> bool:
+    return bool(value) and not is_placeholder(value) and not is_unexpanded_ref(value)
+
+
+def node_overlay(
+    secrets: Mapping[str, str], node_env: Mapping[str, str], keys: Sequence[str]
+) -> tuple[Dict[str, str], List[str]]:
+    """Fill *keys* the bundle lacks from the node's own env; return (merged, taken)."""
+    out = dict(secrets)
+    taken: List[str] = []
+    for key in keys:
+        if _real((out.get(key) or "").strip()):
+            continue
+        value = (node_env.get(key) or "").strip()
+        if _real(value):
+            out[key] = value
+            taken.append(key)
+    return out, taken
 _EVENT_LABELS = tuple(_SUPABASE_JWT_KEYS)
 _UNRECOGNISED = "<unrecognised>"
 
@@ -791,6 +828,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=False,
         help="merge into existing tier files instead of overwriting",
     )
+    parser.add_argument(
+        "--node-env",
+        default=str(PROJECT_ROOT / "env.shared"),
+        help="this node's env file, source of the node-sovereign keys the bundle "
+             "never carries ('' disables)",
+    )
     args = parser.parse_args(argv)
 
     # Rules first: a funnel that cannot read its shape rules cannot say whether
@@ -822,9 +865,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Supabase is its verifier, and it is expired or signed with the other
     # local secret (see fill_self_generated). Every change and every refusal is
     # announced below by NAME, with where the runtime context came from.
+    node_env_path = Path(args.node_env) if args.node_env else None
+    node_env = parse_env_file(node_env_path) if node_env_path and node_env_path.exists() else {}
+    secrets, sovereign_taken = node_overlay(secrets, node_env, NODE_SOVEREIGN_KEYS)
+    # The verifier gate's facts (runtime, URLs) are node-local too. They enter the
+    # CONTEXT only: they decide whether this node may refresh; they are not projected.
+    context_base, context_taken = node_overlay(secrets, node_env, _CONTEXT_KEYS)
+    if sovereign_taken or context_taken:
+        print("[secrets-sync] from this node's env.shared (absent from the bundle): "
+              + ", ".join(sovereign_taken + [f"{k} (context only)" for k in context_taken]),
+              file=sys.stderr)
     compose_docs, _skipped = load_compose_docs()
     local_services = compose_service_names(compose_docs) if compose_docs else None
-    context, sources = runtime_context(secrets, os.environ)
+    context, sources = runtime_context(context_base, os.environ)
+    for key in context_taken:
+        if sources.get(key) == "secret map":
+            sources[key] = "node env"
     jwt_events: List[Dict[str, str]] = []
     secrets = fill_self_generated(
         secrets, context=context, events=jwt_events, local_services=local_services

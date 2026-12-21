@@ -48,7 +48,12 @@ WHAT THIS FILE DOES NOT DO
 --------------------------
 * It never OVERWRITES a slot that already holds a value, even one that disagrees
   with the fleet. It fills empty slots; it is not a reconciler. Rotating live
-  material stays operator-invoked (``make secrets-rotate``).
+  material stays operator-invoked (``make secrets-rotate``). The one exception
+  is a key with an ``authority`` (the node-sovereign JWT secret and DB password):
+  a filled slot that disagrees with the running verifier is REFUSED, and is
+  replaced only when the operator names it in ``SECRETS_HARVEST_ADOPT_LIVE``
+  (or kept when named in ``SECRETS_HARVEST_KEEP_SOURCE``, which
+  ``secrets-rotate`` sets for the key it rotates).
 * It never ``docker exec``s. Every read is host-side ``docker inspect``.
 * It never renders a value -- not to stdout, not to stderr, not masked. A masked
   ``abcd...wxyz`` still publishes eight characters into a make log that anyone
@@ -111,6 +116,19 @@ class HarvestSpec:
 
     state_volumes: Tuple[str, ...]
     state_note: str
+    # (compose service, container env var) pairs whose value IS the truth for
+    # this key. Set only where one verifier objectively decides: then ONLY those
+    # containers count (an app container started from another checkout can hold
+    # a stale copy), and a FILLED funnel slot that disagrees with them is refused
+    # unless the operator names which side wins. Empty for the ensure keys, whose
+    # behaviour is unchanged: fill empty slots, never judge a filled one.
+    authority: Tuple[Tuple[str, str], ...] = ()
+    # For a Supabase role key: the JWT ``role`` claim the authority's value must
+    # carry. When set, the authority is trusted only for a value that is a LIVE
+    # role key -- HS256, this role, verifying under the running PostgREST's
+    # secret, not expired. Kong admits any string it started with, so an exact
+    # match at the gateway does not make the key valid behind it.
+    jwt_role: Optional[str] = None
 
 
 # MEASURED against pmoves/docker-compose.yml on this branch, not assumed:
@@ -147,6 +165,71 @@ HARVEST_SPECS: Dict[str, HarvestSpec] = {
         state_note="Logflare persists the token's source bindings in the _supabase database",
     ),
 }
+
+# NODE-SOVEREIGN SUPABASE SECRETS (#3498). The CHIT bundle never ships these, so
+# a fresh checkout's ensure-env-shared invents new ones -- and the slot is then
+# FILLED, which the ensure-key path above treats as satisfied. Recreating
+# Supabase from that checkout locks every service out of the existing volume
+# (role passwords are fixed at volume init; keys minted under the old JWT secret
+# stop verifying). The running verifier is the referee, measured in compose:
+#   docker-compose.yml supabase-postgrest  PGRST_JWT_SECRET=${SUPABASE_JWT_SECRET:-${JWT_SECRET:-}}
+#   docker-compose.yml supabase-db         POSTGRES_PASSWORD=${SUPABASE_DB_PASSWORD:?...}
+# Both slots of each pair are harvested from the same authority, so they cannot
+# split (the split cipher-auth-check warns about). These keys are HARVESTED
+# only: they are never passed to bootstrap_env.py --ensure.
+_JWT_AUTHORITY = (("supabase-postgrest", "PGRST_JWT_SECRET"),)
+_DB_AUTHORITY = (("supabase-db", "POSTGRES_PASSWORD"),)
+_JWT_NOTE = "PostgREST verifies every anon/service_role key and per-agent lookup with it"
+_DB_NOTE = "Postgres role passwords are fixed in the data volume at init"
+for _k in ("JWT_SECRET", "SUPABASE_JWT_SECRET"):
+    HARVEST_SPECS[_k] = HarvestSpec(_SUPABASE_STATE, _JWT_NOTE, authority=_JWT_AUTHORITY)
+for _k in ("SUPABASE_DB_PASSWORD", "POSTGRES_PASSWORD"):
+    HARVEST_SPECS[_k] = HarvestSpec(_SUPABASE_STATE, _DB_NOTE, authority=_DB_AUTHORITY)
+
+# ROLE KEYS. Signed under the JWT secret above, and refereed by the RUNNING Kong:
+# its key-auth is an exact-string match on the consumer key it started with
+# (CIPHER_TOKEN_STORE_RECOVERY_2026-10-22.md, "Kong is the last key-holder"), so
+# a key that merely VERIFIES under the live secret is still refused at the
+# gateway. Every label of a role takes Kong's one value, in compose's mapping:
+#   docker-compose.yml supabase-kong  SUPABASE_SERVICE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-${SERVICE_ROLE_KEY:-}}
+#   docker-compose.yml supabase-kong  SUPABASE_ANON_KEY=${ANON_KEY:-${SUPABASE_ANON_KEY:-}}
+# Harvest-only: when no Kong runs, fill_self_generated (secrets_sync) mints them.
+_SERVICE_AUTHORITY = (("supabase-kong", "SUPABASE_SERVICE_KEY"),)
+_ANON_AUTHORITY = (("supabase-kong", "SUPABASE_ANON_KEY"),)
+_ROLE_NOTE = "Kong admits only the exact consumer key it started with"
+for _k in ("SERVICE_ROLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY"):
+    HARVEST_SPECS[_k] = HarvestSpec(_SUPABASE_STATE, _ROLE_NOTE, authority=_SERVICE_AUTHORITY,
+                                    jwt_role="service_role")
+for _k in ("ANON_KEY", "SUPABASE_ANON_KEY"):
+    HARVEST_SPECS[_k] = HarvestSpec(_SUPABASE_STATE, _ROLE_NOTE, authority=_ANON_AUTHORITY,
+                                    jwt_role="anon")
+
+
+def _live_jwt_secret(
+    container_envs: Mapping[str, Mapping[str, str]], services: Mapping[str, str],
+) -> Optional[str]:
+    """The ONE secret the running PostgREST verifies with, or None if unknown."""
+    values = set(_authority_values(HARVEST_SPECS["JWT_SECRET"], container_envs, services).values())
+    return values.pop() if len(values) == 1 else None
+
+
+def _role_key_unfit(
+    spec: HarvestSpec, value: str,
+    container_envs: Mapping[str, Mapping[str, str]], services: Mapping[str, str],
+) -> Optional[str]:
+    """Why the authority's role key must NOT be adopted, or None when it is live.
+
+    Never returns or embeds the value."""
+    import time
+    from pmoves.tools.secrets_self_generated import _is_live_role_key
+
+    secret = _live_jwt_secret(container_envs, services)
+    if secret is None:
+        return "no single running PostgREST secret to verify it against"
+    if not _is_live_role_key(value, spec.jwt_role or "", secret, int(time.time())):
+        return ("it is not a live %s key under the running PostgREST secret "
+                "(expired, wrong role claim, or signed with another secret)" % spec.jwt_role)
+    return None
 
 
 @dataclass
@@ -191,6 +274,11 @@ class DockerProbe:
     def __init__(self) -> None:
         self._checked = False
         self._available = False
+        self._services: Dict[str, str] = {}
+
+    def container_services(self) -> Dict[str, str]:
+        """Container name -> compose service, filled by :meth:`container_envs`."""
+        return dict(self._services)
 
     @staticmethod
     def _run(cmd: Sequence[str]) -> str:
@@ -255,6 +343,10 @@ class DockerProbe:
                     envs[k] = v
             if name:
                 out[name] = envs
+                labels = (blob.get("Config") or {}).get("Labels") or {}
+                service = labels.get("com.docker.compose.service")
+                if service:
+                    self._services[name] = service
         return out
 
     def volumes(self) -> List[str]:
@@ -304,6 +396,109 @@ def _matching_volumes(spec: Optional[HarvestSpec], volumes: Iterable[str]) -> Li
     return sorted({v for v in volumes for token in spec.state_volumes if token in v})
 
 
+def _authority_values(
+    spec: HarvestSpec,
+    container_envs: Mapping[str, Mapping[str, str]],
+    services: Mapping[str, str],
+) -> Dict[str, str]:
+    """Authority containers (by compose service label) and the value each holds."""
+    found: Dict[str, str] = {}
+    for name in sorted(container_envs):
+        for service, var in spec.authority:
+            if services.get(name) != service:
+                continue
+            value = (container_envs[name].get(var) or "").strip()
+            if value and not _looks_placeholder(value):
+                found[name] = value
+    return found
+
+
+def classify_authority(
+    key: str,
+    spec: HarvestSpec,
+    *,
+    existing: Optional[str],
+    container_envs: Mapping[str, Mapping[str, str]],
+    services: Mapping[str, str],
+    keep_source: Set[str],
+    adopt_live: Set[str],
+) -> Decision:
+    """A node-sovereign key: the running verifier decides, a filled slot is judged."""
+    holders = _authority_values(spec, container_envs, services)
+    distinct = sorted(set(holders.values()))
+    where = ", ".join("%s:%s" % pair for pair in spec.authority)
+    filled = existing not in (None, "")
+
+    if len(distinct) > 1:
+        return Decision(
+            key, STATE_REFUSE, "authority containers disagree on %s" % key,
+            detail=("%s: %d containers of %s hold %d different values (%s). Only one can "
+                    "match the data volume; stop the stray one before harvesting."
+                    % (key, len(holders), where, len(distinct), ", ".join(sorted(holders)))),
+            holders=tuple(sorted(holders)),
+        )
+
+    if not distinct:
+        if filled:
+            # Supabase is down: nothing to arbitrate. Not a refusal -- a node with
+            # its stack stopped must still be able to funnel -- but never silent.
+            return Decision(
+                key, STATE_SATISFIED, "already set; UNVERIFIED (no %s running)" % where,
+                warning=("%s could not be checked against %s because it is not running. "
+                         "Before recreating Supabase from this checkout, start the existing "
+                         "stack and re-run the funnel so the harvest can compare." % (key, where)),
+            )
+        # Empty slot, no verifier: init/bootstrap owns first creation. The harvest
+        # never mints, so this is a no-op report rather than a mint licence.
+        return Decision(key, STATE_SATISFIED, "absent and no %s running -- left to init" % where)
+
+    live = distinct[0]
+    if spec.jwt_role:
+        unfit = _role_key_unfit(spec, live, container_envs, services)
+        if unfit is not None:
+            # Not a refusal: a Kong holding a dead key is not a referee. Leave the
+            # slot to fill_self_generated (which mints under the live secret) and
+            # say Kong must be recreated to pick the new key up. Refusing here
+            # would re-fire on every funnel after each re-mint.
+            return Decision(
+                key, STATE_SATISFIED, "running %s NOT adopted: %s" % (where, unfit),
+                warning=("%s: %s holds a key that is not fit to adopt (%s). It was not "
+                         "harvested. The generate step mints a live one; recreate Kong "
+                         "afterwards so it serves that key." % (key, where, unfit)),
+                holders=tuple(sorted(holders)),
+            )
+    if filled and existing == live:
+        return Decision(key, STATE_SATISFIED, "matches the running %s" % where)
+    if filled and key in keep_source:
+        return Decision(
+            key, STATE_SATISFIED, "differs from the running %s; KEPT by name" % where,
+            warning=("%s in the funnel source differs from %s and was kept because "
+                     "SECRETS_HARVEST_KEEP_SOURCE names it. Supabase must be recreated with "
+                     "it (and for a DB password, roles ALTERed: make -C pmoves "
+                     "supa-bootstrap-db) or it will refuse its own data." % (key, where)),
+        )
+    if filled and key not in adopt_live:
+        return Decision(
+            key, STATE_REFUSE, "funnel source disagrees with the running %s" % where,
+            detail=("%s in the funnel source is not the value %s runs with -- %s. This is "
+                    "what a fresh checkout's init leaves behind; recreating Supabase from it "
+                    "locks every service out of the existing volume. Name which side wins: "
+                    "SECRETS_HARVEST_ADOPT_LIVE=%s (take the running value; the usual "
+                    "answer after a clone or move) or SECRETS_HARVEST_KEEP_SOURCE=%s (you "
+                    "rotated it on purpose), then re-run the same make target."
+                    % (key, where, spec.state_note, key, key)),
+            holders=tuple(sorted(holders)),
+        )
+    return Decision(
+        key, STATE_HARVEST,
+        ("replaces the funnel value with the running one (adopted by name)" if filled
+         else "%d authority container(s) hold it" % len(holders)),
+        detail=", ".join(sorted(holders)),
+        holders=tuple(sorted(holders)),
+        value=live,
+    )
+
+
 def classify(
     key: str,
     *,
@@ -312,7 +507,20 @@ def classify(
     volumes: Sequence[str],
     registry_path: Optional[str] = None,
     ack_destructive: Optional[Set[str]] = None,
+    services: Optional[Mapping[str, str]] = None,
+    keep_source: Optional[Set[str]] = None,
+    adopt_live: Optional[Set[str]] = None,
 ) -> Decision:
+    spec = HARVEST_SPECS.get(key)
+    if spec is not None and spec.authority:
+        return classify_authority(
+            key, spec,
+            existing=read_env_value(key, env_path),
+            container_envs=container_envs,
+            services=services or {},
+            keep_source=keep_source or set(),
+            adopt_live=adopt_live or set(),
+        )
     # Match ensure_secret's own predicate exactly. If the two disagreed there
     # would be a slot the guard skips and the mint then fills -- the defect,
     # reintroduced one layer down.
@@ -432,11 +640,14 @@ def build_plan(
     probe: Optional[object] = None,
     registry_path: Optional[str] = None,
     ack_destructive: Optional[Set[str]] = None,
+    keep_source: Optional[Set[str]] = None,
+    adopt_live: Optional[Set[str]] = None,
 ) -> List[Decision]:
     probe = probe if probe is not None else DockerProbe()
     try:
         container_envs = probe.container_envs()
         volumes = probe.volumes()
+        services = getattr(probe, "container_services", dict)()
     except DockerProbeUnreadable as exc:
         # Could not measure the fleet. A key already in the funnel source is
         # untouched either way; every other key refuses, because both harvest
@@ -450,6 +661,9 @@ def build_plan(
             volumes=volumes,
             registry_path=registry_path,
             ack_destructive=ack_destructive,
+            services=services,
+            keep_source=keep_source,
+            adopt_live=adopt_live,
         )
         for key in keys
     ]
@@ -523,11 +737,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     ack = parse_ack(os.environ.get("SECRETS_HARVEST_ACK_DESTRUCTIVE"))
+    # Same by-name discipline as the ack: a bare "1" names nothing.
+    keep_source = parse_ack(os.environ.get("SECRETS_HARVEST_KEEP_SOURCE"))
+    adopt_live = parse_ack(os.environ.get("SECRETS_HARVEST_ADOPT_LIVE"))
+    both = keep_source & adopt_live
+    if both:
+        print("secrets-harvest: %s named in both SECRETS_HARVEST_KEEP_SOURCE and "
+              "SECRETS_HARVEST_ADOPT_LIVE; pick one" % ", ".join(sorted(both)), file=sys.stderr)
+        return 2
     plan = build_plan(
         keys,
         env_path=args.env_file,
         registry_path=args.registry,
         ack_destructive=ack,
+        keep_source=keep_source,
+        adopt_live=adopt_live,
     )
 
     print("secrets-harvest: examined %d key(s) against the running fleet" % len(plan))
