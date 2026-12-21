@@ -1,5 +1,14 @@
 {
   "version": "2.0.0",
+  // PMOVES_REPO_ROOT: the session env on SPARK pins it to the main checkout; in a
+  // worktree window that makes repo-root-honouring tools/tests measure the wrong
+  // repo (two false test failures, funnel-pr-rebase lane, 2026-12-21). Re-pin to
+  // the folder this window has open so all task shells inherit the correct root.
+  "options": {
+    "env": {
+      "PMOVES_REPO_ROOT": "${workspaceFolder}"
+    }
+  },
   "tasks": [
     {
       "label": "PMOVES: fleet-status",

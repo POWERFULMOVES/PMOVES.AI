@@ -51,12 +51,14 @@
   "terminal.integrated.env.windows": {
     "NATS_URL": "nats://nats:pmoves@localhost:4222",
     "CLAUDE_PROJECT_DIR": "${workspaceFolder}",
-    "PMOVES_ENV": "dev"
+    "PMOVES_ENV": "dev",
+    "PMOVES_REPO_ROOT": "${workspaceFolder}"
   },
   "terminal.integrated.env.linux": {
     "NATS_URL": "nats://nats:pmoves@localhost:4222",
     "CLAUDE_PROJECT_DIR": "${workspaceFolder}",
-    "PMOVES_ENV": "dev"
+    "PMOVES_ENV": "dev",
+    "PMOVES_REPO_ROOT": "${workspaceFolder}"
   },
   "terminal.integrated.defaultProfile.windows": "PowerShell",
   "yaml.schemas": {

@@ -88,6 +88,18 @@ it** (same launcher, same env construction): Git Bash `env -i` and Python
 
 The row that flips the result is the cause. Record the table; it is the evidence.
 
+**Known env trap on SPARK (measured 2026-12-21, funnel-pr-rebase lane):** the
+session env carries `PMOVES_REPO_ROOT=/home/powerfulmoves/agent-zero/PMOVES.AI`
+— the MAIN checkout. Repo-root-honouring tests and tools
+(`pmoves/tools/install_tools.py`, `pmoves/tools/tests/test_pmoves_launcher_generator.py`,
+`pmoves/tools/tests/test_claude_pmoves_launch.py`, anything reading
+`PMOVES_REPO_ROOT` or deriving repo root from env) silently measure the wrong
+repo when run from a git worktree. This produced two false test failures before
+being caught. The A/B row that catches it is the env row: run the failing test
+once with `PMOVES_REPO_ROOT=<worktree-root>`. VS Code already re-pins it to
+`${workspaceFolder}` (`.vscode/settings.json` terminal env,
+`.vscode/tasks.json` `options.env`).
+
 ### 4. Verdict class and disposition
 
 | Class | Meaning | Disposition |
