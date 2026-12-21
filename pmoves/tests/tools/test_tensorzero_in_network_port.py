@@ -18,7 +18,13 @@ and are NOT flagged: the defect is specifically "container name + host port".
 
 The scan matches URL *literals* (preceded by a quote, `=`, or a shell `:-`
 default) so that prose describing a discovery fallback is not mistaken for a
-default value.
+default value. It also covers:
+
+* n8n workflow JSON (`pmoves/n8n-workflows/`): n8n runs on the docker network,
+  so its HTTP-node URLs are in-network callers.
+* service-registry fallbacks: `get_service_url_sync("tensorzero",
+  default_port=N)` falls through to `http://{slug}:{default_port}` (Docker DNS),
+  so `default_port` is an in-network port and must be the container port.
 """
 
 from __future__ import annotations
@@ -33,8 +39,13 @@ PMOVES_DIR = Path(__file__).resolve().parents[2]
 # Container DNS name + host port, as a value (not prose).
 BAD_URL = re.compile(r"""(?:["'=]|:-)https?://tensorzero(?:-gateway)?:3030\b""")
 
-SCAN_ROOTS = ("services", "tools")
-SCAN_SUFFIXES = {".py", ".yaml", ".yml", ".sh", ".toml"}
+# Registry DNS fallback built with the host port.
+BAD_FALLBACK = re.compile(
+    r"""get_service_url\w*\(\s*["']tensorzero["']\s*,\s*default_port\s*=\s*3030\b"""
+)
+
+SCAN_ROOTS = ("services", "tools", "n8n-workflows")
+SCAN_SUFFIXES = {".py", ".yaml", ".yml", ".sh", ".toml", ".json"}
 SKIP_PARTS = {"node_modules", "__pycache__", ".venv", "venv"}
 
 
@@ -56,7 +67,7 @@ def _offenders():
         except (UnicodeDecodeError, OSError):
             continue
         for lineno, line in enumerate(text.splitlines(), 1):
-            if BAD_URL.search(line):
+            if BAD_URL.search(line) or BAD_FALLBACK.search(line):
                 found.append(f"{path.relative_to(PMOVES_DIR)}:{lineno}: {line.strip()}")
     return found
 
@@ -68,6 +79,8 @@ def test_scan_actually_covers_files():
     rels = {str(p.relative_to(PMOVES_DIR)) for p in files}
     assert "tools/credential_setup.py" in rels
     assert "services/botz-gateway/main.py" in rels
+    assert "n8n-workflows/voice-shared-functions.json" in rels
+    assert "services/flute-gateway/flute_pipecat/config.py" in rels
 
 
 def test_pattern_discriminates_host_from_container_port():
@@ -81,6 +94,12 @@ def test_pattern_discriminates_host_from_container_port():
     assert not BAD_URL.search("TENSORZERO_URL=http://host.docker.internal:3030")
     # Prose describing a discovery fallback is not a default value.
     assert not BAD_URL.search("3. Docker DNS fallback (http://tensorzero:3030)")
+    # n8n HTTP-node URL (in-network caller).
+    assert BAD_URL.search('"url": "http://tensorzero-gateway:3030/v1/chat/completions",')
+    # Registry fallback: default_port feeds http://{slug}:{port} (Docker DNS).
+    assert BAD_FALLBACK.search('get_service_url_sync("tensorzero", default_port=3030)')
+    assert not BAD_FALLBACK.search('get_service_url_sync("tensorzero", default_port=3000)')
+    assert not BAD_FALLBACK.search('get_service_url_sync("tensorzero-ui", default_port=3030)')
 
 
 def test_no_in_network_tensorzero_url_uses_host_port():
