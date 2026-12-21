@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Canonical inventory of PMOVES MCP servers. Used by pmoves/tools/mcp_config_generator.py to produce client-native config snippets for Claude, Kimi, KiloCode, Hermes, and Crush. Server entries support an optional 'disabled: true' field to mark servers that should be emitted as disabled in generated configs, an optional 'disabled_clients' list that emits the entry disabled for the named clients only, an optional 'client_args' map that replaces 'args' for one client, and an optional 'endpoint_pinned: true' field meaning the entry's 'endpoint' is what the entry IS rather than a default the caller's --endpoint may override (used by local/fleet sibling pairs that must both be emitted).",
+  "note": "Canonical inventory of PMOVES MCP servers. Used by pmoves/tools/mcp_config_generator.py to produce client-native config snippets for Claude, Kimi, KiloCode, Hermes, and Crush. Server entries support an optional 'disabled: true' field to mark servers that should be emitted as disabled in generated configs, an optional 'disabled_clients' list that emits the entry disabled for the named clients only, an optional 'client_args' map that replaces 'args' for one client, an optional 'client_transport' map that replaces 'transport' for one client and an optional 'client_url' map (a string, or endpoint -> url) that replaces the URL for one client after endpoint resolution -- OpenCode V2 declares its Streamable-HTTP form of the SSE entries there (agent-zero: /mcp/t-${AGENT_ZERO_MCP_TOKEN}/http, the path PMOVES-Agent-Zero/helpers/mcp_server.py:321 declares, mounted at /mcp by helpers/ui_server.py:242), and an optional 'endpoint_pinned: true' field meaning the entry's 'endpoint' is what the entry IS rather than a default the caller's --endpoint may override (used by local/fleet sibling pairs that must both be emitted).",
   "defaults": {
     "cipher_local_url": "http://localhost:8105/mcp",
     "cipher_fleet_url": "http://${TS_Z890}:8105/mcp",
@@ -39,7 +39,8 @@
           "clients": [
             "hermes",
             "claude",
-            "minimax"
+            "minimax",
+            "opencode"
           ]
         },
         {
@@ -47,7 +48,16 @@
           "description": "Agent Zero orchestrator (SSE with MCP token auth)",
           "transport": "sse",
           "endpoint": "local",
-          "endpoint_prefix": "agent_zero"
+          "endpoint_prefix": "agent_zero",
+          "client_transport": {
+            "opencode": "http"
+          },
+          "client_url": {
+            "opencode": {
+              "local": "http://localhost:8081/mcp/t-${AGENT_ZERO_MCP_TOKEN}/http",
+              "fleet": "http://${TS_Z890}:8081/mcp/t-${AGENT_ZERO_MCP_TOKEN}/http"
+            }
+          }
         },
         {
           "key": "pmoves-nats-fleet",
@@ -84,6 +94,7 @@
             "kimi",
             "opencode"
           ],
+          "disabled_clients": ["opencode"],
           "_note": "Registered 2026-09-06. Stdio server spawned per client with E2B_API_KEY (built via npm --prefix pmoves-e2b-mcp-server/packages/js run build). Reachable like pmoves-nats-fleet/docker-gateway (command-spawn), not an HTTP health service. E2B execution is cloud (E2B_DOMAIN unset); self-hosting needs GCP."
         },
         {
@@ -104,7 +115,8 @@
           "client_args": {
             "kilocode": ["-y", "@supabase/mcp-server-postgrest@0.1.1", "--apiUrl", "${SUPABASE_REST_URL:-http://localhost:8000/rest/v1}", "--apiKey", "${ANON_KEY}", "--schema", "public"]
           },
-          "disabled_clients": ["kilocode"],
+          "disabled_clients": ["kilocode", "opencode"],
+          "_note_opencode_disabled": "opencode is listed in disabled_clients on every entry that would SPAWN a third-party process at session start (npx / uvx / node / docker) and needs a launcher-supplied variable to be useful (2026-12-21, OpenCode V2 lane). OpenCode V2 reads this roster natively from .opencode/opencode.jsonc and has no equivalent of the Claude launcher's normalizer, which DROPS a server whose variable is unresolved; V2 substitutes an empty string instead, so an enabled entry would start an unauthenticated process -- or a docker command -- in every session. The four PMOVES dependencies (pmoves-cipher-local, agent-zero, pmoves-nats-fleet, pmoves-hirag-mcp) stay enabled; these are configured-but-disabled until an operator removes 'opencode' here. make -C pmoves opencode-bootstrap-check reports each.",
           "_note_kilocode": "KiloCode auto-allows pmoves-supabase_* and can run unattended (kilo run --auto), so it never gets the service-role key: Supabase documents that the service_role key bypasses Row Level Security (https://supabase.com/docs/guides/api/api-keys). Its args carry the canonical ANON_KEY (pmoves/bootstrap/registry.json; SUPABASE_SERVICE_KEY is a sunset alias of SERVICE_ROLE_KEY per CANONICAL_NAMES.md), and the entry is emitted disabled because a table without RLS policies is writable with the anon key too."
         },
         {
@@ -121,7 +133,8 @@
           },
           "env": {
             "DATABASE_URI": "${SUPABASE_DB_URI}"
-          }
+          },
+          "disabled_clients": ["opencode"]
         },
         {
           "key": "huggingface",
@@ -134,7 +147,8 @@
           ],
           "env": {
             "HF_TOKEN": "${HF_TOKEN}"
-          }
+          },
+          "disabled_clients": ["opencode"]
         },
         {
           "key": "tailscale",
@@ -148,7 +162,8 @@
           "env": {
             "TAILSCALE_API_KEY": "${TAILSCALE_API_KEY}",
             "TAILSCALE_TAILNET": "${TAILSCALE_TAILNET}"
-          }
+          },
+          "disabled_clients": ["opencode"]
         },
         {
           "key": "hostinger",
@@ -163,7 +178,8 @@
           ],
           "env": {
             "HOSTINGER_API_TOKEN": "${HOSTINGER_API_TOKEN}"
-          }
+          },
+          "disabled_clients": ["opencode"]
         },
         {
           "key": "composio",
@@ -276,7 +292,8 @@
             "hirag_mcp.server"
           ],
           "clients": [
-            "claude"
+            "claude",
+            "opencode"
           ],
           "_note": "STDIO per the submodule's own README (\"Thin stdio MCP bridge\") and the invocation it documents. First registered as SSE against http://pmoves-hirag-mcp:8080/sse — no compose service by that name exists, the submodule ships no Dockerfile and no SSE server, so the endpoint was unreachable. If an SSE container is built later, switch this back and add the compose service in the same change. Source of truth for the active flag: pmoves/config/agent_registry.yaml `pmoves_hirag_mcp.status` (active, grounding_source). Added to inventory 2026-12-18 during roster reconciliation so the roster's hand-added entry is generated from the single source of truth."
         },
@@ -361,7 +378,8 @@
             "kimi",
             "opencode",
             "crush"
-          ]
+          ],
+          "disabled_clients": ["opencode"]
         },
         {
           "key": "pmoves-docker-gateway-sse",
