@@ -32,6 +32,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from pmoves.tools.bash_resolver import resolve_bash  # never System32's WSL stub
+
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github" / "workflows" / "sync-secrets-local.yml"
 PULL = ROOT / "pmoves" / "scripts" / "pull_chit_bundle.sh"
@@ -160,7 +162,7 @@ def run_pattern_b(tmp: Path, secrets: dict, *, bundle_extra: dict | None = None)
             "GITHUB_RUN_ID": RUN_ID,
         }
         env.update({k: _resolve(v, secrets) for k, v in (step.get("env") or {}).items()})
-        r = subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True,
+        r = subprocess.run([resolve_bash(), "-c", step["run"]], env=env, capture_output=True,
                            text=True, timeout=120, cwd=str(ws))
         results.append((step.get("name"), r))
         if step.get("id"):
@@ -218,7 +220,7 @@ def run_pull(tmp: Path, artifact_file: Path, *, key: str | None) -> tuple[subpro
     })
     if key is not None:
         env["CHIT_BUNDLE_KEY"] = key
-    r = subprocess.run(["bash", str(PULL)], env=env, capture_output=True, text=True,
+    r = subprocess.run([resolve_bash(), str(PULL)], env=env, capture_output=True, text=True,
                        encoding="utf-8", timeout=120)
     calls = (state / "calls").read_text(encoding="utf-8") if (state / "calls").exists() else ""
     return r, dest, calls
