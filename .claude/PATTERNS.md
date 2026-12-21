@@ -2,20 +2,20 @@
 
 **Known Roads, credentials, CHIT, skill pairings, hook recovery. Load this when you need the rule, not when you need a service address.**
 
-## Knowledge plane — shared patterns, flattened retrieval
+## Knowledge plane — shared patterns, HiRAG-shaped retrieval
 
-PMOVES is an ecosystem under the MOF architecture: pores, not walls. There is
-**no governance hierarchy** — the only hierarchy in PMOVES is HiRAG's, and its
-job is to **flatten knowledge for retrieval, not to represent rank**. This
+PMOVES is an ecosystem under the MOF architecture: pores, not walls. This
 file is shared by every harness on the fleet — Claude patterns are Crush
-patterns are KiloCode patterns are Hermes patterns — one knowledge plane, not
-competing authorities.
-
-The docs below are not a chain of command; they are the corpus this plane
-reconciles against. HiRAG retrieval should return one coherent answer no
-matter which doc a query lands on, so when a harness doc drifts from the
-corpus, **reconcile** it (claim-before-edit per the Village Rule; doctrine
-articulations land as register rows):
+patterns are KiloCode patterns are Hermes patterns. There is
+**no governance hierarchy** — no rank ladder of docs or authorities. Hierarchy
+as a *knowledge-shape* is another matter, and HiRAG is the working example:
+it pops open like a popup book — structure and dimension on demand, flat at
+rest — which is where hierarchy earns its keep. The corpus docs below are not
+a chain of command; they are the shared plane this file reconciles against,
+so HiRAG retrieval returns one coherent answer no matter which doc a query
+lands on. When a harness doc drifts from the corpus, **reconcile** it
+(claim-before-edit per the Village Rule; doctrine articulations land as
+register rows):
 
 | Corpus doc | Knowledge it carries |
 |---|---|
