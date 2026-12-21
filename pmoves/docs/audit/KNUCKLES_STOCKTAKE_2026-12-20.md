@@ -26,7 +26,7 @@ Tags used: **re-confirmed** (matches the survey), **changed** (measurement diffe
 
 **Re-confirmed, with one refinement.**
 
-Command: `docker exec pmoves-nats-1 wget -qO- 'http://127.0.0.1:8222/jsz?streams=true&config=true&consumers=true'`
+Command: `curl -s "$(bash .claude/scripts/nats-endpoint.sh)/jsz?streams=true&config=true&consumers=true"`. The first measurement ran inside `pmoves-nats-1` (via `docker exec`, against the container-side monitor port). A re-run through the host endpoint that `nats-endpoint.sh` derives gave the same counts (13 streams, 1 message, 18 connections). Do not dial the container-side port from the host: on a default node the host port is different (see `pmoves/docs/NATS_CONFIGURATION.md`, "NATS monitor port").
 
 | Stream | Subjects | Storage | msgs | last_seq | Consumers |
 |---|---|---|---|---|---|
@@ -51,7 +51,7 @@ Command: `docker exec pmoves-nats-1 wget -qO- 'http://127.0.0.1:8222/jsz?streams
 
 ### 1a. Subscribers
 
-**Re-confirmed.** Command: `docker exec pmoves-nats-1 wget -qO- 'http://127.0.0.1:8222/connz?subs=1&limit=1024'` returned 18 connections.
+**Re-confirmed.** Command: `curl -s "$(bash .claude/scripts/nats-endpoint.sh)/connz?subs=1&limit=1024"` returned 18 connections (first run inside the container, as above).
 
 - Of all subscriptions, none starts with `claw.`, `chit.`, `branch.`, `p7.`, `botz.` or `a2ui`.
 - Subjects with live core subscribers include `agentzero.task.result.v1`, `ingest.*`, `tokenism.*`, `content.published.v1`, `mesh.gpu.model.{loaded,unloaded}.v1`, `geometry.cgp.v1`, `persona.publish.request.v1`, `room.presence.v1`, `room.directory.v1`, `comfy.collab.*` and `helpdesk.*`. Consumers exist. The publishers are idle.
