@@ -452,8 +452,11 @@ REGISTRY = {
         "PMOVES-awesome-agent-skills": {"upstream": "x/awesome", "branch": "main"},
         "PMOVES-headscale": {"upstream": "juanfont/headscale"},
         "PMOVES-Archon": {"upstream": "coleam00/Archon"},
+        "PMOVES-N8N": {"upstream": "n8n-io/n8n"},
+        "PMOVES-mike": {"upstream": "a/mike"},
+        "PMOVES-Mike": {"upstream": "b/Mike"},
     },
-    "_first_party": ["PMOVES-BoTZ"],
+    "_first_party": ["PMOVES-BoTZ", "Workflows-FP"],
     "_excluded": {"Pmoves-cipher": "reason"},
 }
 
@@ -465,7 +468,16 @@ REGISTRY = {
         ("skills/PMOVES-awesome-agent-skills", "https://github.com/O/PMOVES-awesome-agent-skills.git",
          "basename", "PMOVES-awesome-agent-skills"),
         ("pmoves/integrations/archon", "https://github.com/O/PMOVES-Archon.git", "repo", "PMOVES-Archon"),
-        ("PMOVES-Headscale", "https://github.com/O/some-other-name.git", "casefold", "PMOVES-headscale"),
+        ("Headscale-Dir", "https://github.com/O/pmoves-HEADSCALE.git", "casefold", "PMOVES-headscale"),
+        # (a) path casefolds to a key but the url's repo name does not agree: refused
+        ("PMOVES-Headscale", "https://github.com/O/some-other-name.git", "none", None),
+        ("PMOVES-n8n", "https://github.com/O/PMOVES-n8n-FlooS.git", "none", None),
+        # (b) a name that casefolds to two keys: every non-exact match refused, exact still wins
+        ("PMOVES-MIKE", "https://github.com/O/PMOVES-MIKE.git", "ambiguous", None),
+        ("vendor/PMOVES-mike", "https://github.com/O/PMOVES-mike.git", "ambiguous", None),
+        ("PMOVES-Mike", "https://github.com/O/PMOVES-Mike.git", "exact", "PMOVES-Mike"),
+        # a refused casefold falls through to _first_party when the url's repo is listed there
+        ("PMOVES-n8n", "https://github.com/O/Workflows-FP.git", "first-party", None),
         ("PMOVES-BoTZ", "https://github.com/O/PMOVES-BoTZ.git", "first-party", None),
         ("Pmoves-cipher", "https://github.com/O/Pmoves-cipher.git", "excluded", None),
         ("Mystery-Fork", "https://github.com/O/Mystery-Fork.git", "none", None),
@@ -493,14 +505,30 @@ def test_registry_lookup_cli_names_unmatched(tmp_path):
     assert miss.returncode == 3
     assert json.loads(miss.stdout)["match"] == "none"
     assert "Mystery-Fork" in miss.stderr and "not gated" in miss.stderr
+    gm.write_text(gm.read_text() + '[submodule "PMOVES-n8n"]\n\tpath = PMOVES-n8n\n'
+                  '\turl = https://github.com/O/PMOVES-n8n-FlooS.git\n'
+                  '[submodule "vendor/PMOVES-mike"]\n\tpath = vendor/PMOVES-mike\n'
+                  '\turl = https://github.com/O/PMOVES-mike.git\n')
+    n8n = subprocess.run(base + ["PMOVES-n8n"], capture_output=True, text=True)
+    assert n8n.returncode == 3 and json.loads(n8n.stdout)["match"] == "none"
+    assert "PMOVES-n8n" in n8n.stderr and "PMOVES-n8n-FlooS" in n8n.stderr
+    mike = subprocess.run(base + ["vendor/PMOVES-mike"], capture_output=True, text=True)
+    assert mike.returncode == 3
+    assert json.loads(mike.stdout)["candidates"] == ["PMOVES-Mike", "PMOVES-mike"]
+    assert "more than one" in mike.stderr
 
 
 def test_every_real_submodule_resolves():
     """Against the repo's own .gitmodules + fork_registry.json: nothing is silently
-    unmatched (11+ paths only match by basename, repo name or case)."""
+    unmatched (11+ paths only match by basename or repo name)."""
     registry = json.loads((REPO_ROOT / "pmoves/config/fork_registry.json").read_text())
     urls = fog.gitmodules_urls((REPO_ROOT / ".gitmodules").read_text())
     results = {p: fog.resolve_fork(p, registry, u) for p, u in urls.items()}
     assert urls
-    assert [p for p, r in results.items() if r["match"] == "none"] == []
+    assert [p for p, r in results.items() if r["match"] in ("none", "ambiguous")] == []
+    # PMOVES-n8n (url PMOVES-n8n-FlooS, not a GitHub fork) is the workflows repo the registry
+    # lists in _first_party. It must NOT inherit PMOVES-N8N's upstream n8n-io/n8n through a
+    # case-insensitive match of its path -- which is what the d8fde660 resolver did.
+    assert results["PMOVES-n8n"]["match"] == "first-party"
+    assert results["PMOVES-n8n"]["upstream"] is None
     assert sum(r["match"] in ("basename", "repo", "casefold") for r in results.values()) >= 11

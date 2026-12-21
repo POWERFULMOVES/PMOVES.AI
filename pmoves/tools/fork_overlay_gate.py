@@ -109,10 +109,11 @@ REGISTRY LOOKUP
 ---------------
 ``--registry-lookup <submodule path>`` resolves a PMOVES.AI submodule path to
 its ``pmoves/config/fork_registry.json`` entry: exact key, then basename, then
-the repo name from ``.gitmodules`` url, then a case-insensitive match of
-basename or repo name; ``_first_party`` / ``_excluded`` are reported as such.
-Exit 0 resolved (fork, first-party or excluded) / 3 unmatched (named, never
-skipped silently).
+the repo name from ``.gitmodules`` url, then a case-insensitive match that the
+url's repo name must agree with; ``_first_party`` / ``_excluded`` are reported
+as such. A name that casefolds to more than one registry key refuses every
+non-exact match ("ambiguous"). Exit 0 resolved (fork, first-party or
+excluded) / 3 unmatched or ambiguous (named, never skipped silently).
 
 USAGE
 -----
@@ -1021,27 +1022,43 @@ def resolve_fork(sub_path: str, registry: dict, url: str | None = None) -> dict:
     """Match a submodule path to its registry entry.
 
     Order: exact key, basename, repo name (from the .gitmodules url), then a
-    case-insensitive match of basename or repo name. `_first_party` and
-    `_excluded` are reported as such. An unmatched path is returned with
-    match="none" -- callers must NAME it, never treat it as first-party.
+    case-insensitive match. `_first_party` and `_excluded` are reported as
+    such. Two refusals (match="ambiguous" / "none", exit 3, path named):
+
+    * a case-insensitive match is accepted ONLY when the repo name in the
+      .gitmodules url casefolds to the same key. A path whose name merely
+      resembles a key is not evidence: path `PMOVES-n8n` has url
+      `PMOVES-n8n-FlooS` (not a GitHub fork) and must not inherit
+      `PMOVES-N8N`'s upstream n8n-io/n8n.
+    * if the basename or repo name casefolds to MORE THAN ONE registry key
+      (e.g. `PMOVES-mike` / `PMOVES-Mike`), every non-exact match is refused.
+
+    Callers must NAME an unmatched path, never treat it as first-party.
     """
     forks = registry.get("forks", {})
     base = sub_path.rstrip("/").split("/")[-1]
     repo = url.rstrip("/").split("/")[-1].removesuffix(".git") if url else None
+    result = {"path": sub_path, "repo": repo, "key": None, "match": "none", "upstream": None,
+              "branch": None, "candidates": []}
+    folded: dict[str, list[str]] = {}
+    for k in forks:
+        if not k.startswith("_"):
+            folded.setdefault(k.casefold(), []).append(k)
     hit = None
     if sub_path in forks:
         hit = (sub_path, "exact")
-    elif base in forks:
-        hit = (base, "basename")
-    elif repo and repo in forks:
-        hit = (repo, "repo")
     else:
-        folded = {k.casefold(): k for k in forks if not k.startswith("_")}
-        for cand in (base, repo):
-            if cand and cand.casefold() in folded:
-                hit = (folded[cand.casefold()], "casefold")
-                break
-    result = {"path": sub_path, "repo": repo, "key": None, "match": "none", "upstream": None, "branch": None}
+        clash = sorted({k for cand in (base, repo) if cand
+                        for k in folded.get(cand.casefold(), []) if len(folded[cand.casefold()]) > 1})
+        if clash:
+            result.update(match="ambiguous", candidates=clash)
+            return result
+        if base in forks:
+            hit = (base, "basename")
+        elif repo and repo in forks:
+            hit = (repo, "repo")
+        elif repo and repo.casefold() in folded:
+            hit = (folded[repo.casefold()][0], "casefold")
     if hit:
         entry = forks[hit[0]]
         result.update(key=hit[0], match=hit[1], upstream=entry.get("upstream") or None,
@@ -1064,9 +1081,16 @@ def registry_lookup_main(sub_path: str, registry_file: Path, gitmodules: Path) -
         return EXIT_UNMEASURED
     res = resolve_fork(sub_path, registry, urls.get(sub_path))
     print(json.dumps(res))
+    if res["match"] == "ambiguous":
+        print(f"fork-overlay-gate: submodule {sub_path!r} (repo {res['repo']!r}) casefolds to more than "
+              f"one fork_registry.json key {res['candidates']} and has no exact match -- not gated; "
+              "deduplicate the registry", file=sys.stderr)
+        return EXIT_UNMEASURED
     if res["match"] == "none":
         print(f"fork-overlay-gate: submodule {sub_path!r} (repo {res['repo']!r}) matches no "
-              "fork_registry.json entry, first-party or excluded name -- not gated", file=sys.stderr)
+              "fork_registry.json entry, first-party or excluded name -- not gated; register it "
+              "(a case-insensitive match is only accepted when the url's repo name agrees)",
+              file=sys.stderr)
         return EXIT_UNMEASURED
     return EXIT_CLEAN
 
