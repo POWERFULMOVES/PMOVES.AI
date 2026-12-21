@@ -44,7 +44,7 @@ Command: `docker exec pmoves-nats-1 wget -qO- 'http://127.0.0.1:8222/jsz?streams
 | TOKENISM_ATTRIBUTION | `tokenism.>` | file | 0 | 0 | 0 |
 | voice_relay | `voice.agent.response.v1` | file | 0 | 0 | 0 |
 
-- All 13 streams use file storage. A purge keeps the sequence counter, so `last_seq 0` means the stream has never stored a message since it was created. That holds for 12 of the 13.
+- All 13 streams use file storage. A purge keeps the sequence counter, so `last_seq 0` means the stream has never stored a message since it was (re)created; purge keeps the counter, but delete+create resets it. That holds for 12 of the 13.
 - AGENT_INBOX has stored 3 messages (`last_seq 3`) and retains 1. It is the prototype from draft PR #3505. It is not a landed road.
 - **Refinement:** the bus is not silent. `/varz` reports `in_msgs 835672` since the server started at 2026-12-17T21:52Z. That traffic lands in no stream except AGENT_INBOX. Which subjects carry it was **not measured**.
 - No stream covers `chit.>`, `claw.>`, `branch.>`, `p7.>` or `a2ui.>`.
@@ -79,7 +79,7 @@ Command (read-only): `docker exec -e PGOPTIONS='-c default_transaction_read_only
 | `public.agent_memory` | not measured | 0 |
 
 - The `pmoves` database is the live one. Model-registry reads `supabase-kong:8000/rest/v1/v_active_models` (from `docker logs pmoves-model-registry-1`), and `v_active_models` exists in `pmoves` (`information_schema.views`).
-- The `pmoves_core` schema in the `postgres` database is a second, wholly empty copy. Anyone counting rows there gets "0 models", which is wrong for the live registry.
+- The `pmoves_core` schema in the `postgres` database is a second copy in which every table measured above is empty. Anyone counting rows there gets "0 models", which is wrong for the live registry.
 
 ---
 
@@ -143,7 +143,7 @@ No URL, password or credential is reproduced here. "userinfo present" means the 
 | Agent Zero `:8080/healthz` | `nats.url` | **yes** | `e7afe266e` (#3388, 2026-12-01) is on `origin/main` | container recreated 2026-12-20T16:01Z from an image built 2026-10-01, so the recreate reused a pre-fix image |
 
 - **Changed:** the survey said #3618 was open or merging. It merged during this stock-take.
-- `MODEL_REGISTRY_API_KEY` is read at `pmoves/services/model-registry/main.py:80` and never used: `grep -rn MODEL_REGISTRY_API_KEY pmoves/services/model-registry/` returns exactly 1 line. The registry API is unauthenticated, including its POST routes.
+- `MODEL_REGISTRY_API_KEY` is read at `pmoves/services/model-registry/main.py:80` and never used: `grep -rn MODEL_REGISTRY_API_KEY pmoves/services/model-registry/` returns exactly 1 line. No auth check was found in main.py (MODEL_REGISTRY_API_KEY is read at :80 and never used); POST routes were not probed.
 - Rotating the NATS password is an operator decision. Related open PRs: #3269 (dual-credential rotation bridge), #3299 (loopback bind default), #3244 (redact userinfo in Agent Zero; check whether `e7afe266e` superseded it).
 
 ---
@@ -217,3 +217,4 @@ The operator's rule is to check this whole fabric before saying anything is "not
 - No fixes. Each gap above needs its own lane and claim.
 - No live mutation of any kind, so no sandbox was needed.
 - Neo4j, JuiceFS, Open Notebook and Cipher content counts were not measured (§9).
+- n8n workflow count not independently re-verified by the reviewer; Agent Zero image/recreate dates single-sourced.
