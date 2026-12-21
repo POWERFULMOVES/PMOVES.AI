@@ -5475,7 +5475,12 @@ compose: ensure-env-shared ## Run docker compose with PMOVES env layering. Usage
 		echo "Example: make compose ARGS=\"--profile agents up -d nats agent-zero\""; \
 		exit 1; \
 	fi
-	@$(DC) $(ARGS)
+	@ES_URL=$$(grep -E '^NATS_URL=' "$(ENV_SHARED_FILE)" | tail -1 | cut -d= -f2-) ; \
+	if [ -n "$$NATS_URL" ] && [ "$$NATS_URL" != "$$ES_URL" ]; then \
+		echo "WARN (nats-shadow): session env NATS_URL differs from $(ENV_SHARED_FILE); compose interpolators read process env first, so the shadowed value would reach every bare \$$\{NATS_URL\} block (knuckles 2026-12-21: model-registry lost its NATS host this way). Pinning to the env.shared value." >&2; \
+		NATS_URL="$$ES_URL"; export NATS_URL; \
+	fi; \
+	$(DC) $(ARGS)
 
 # -------- External stacks (forks / published images) ----------
 
