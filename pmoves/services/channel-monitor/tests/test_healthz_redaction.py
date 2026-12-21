@@ -599,6 +599,7 @@ def test_channels_listing_omits_the_oauth_refresh_token(
 # =============================================================================
 
 
+@pytest.mark.asyncio
 async def test_database_connect_failure_log_is_static_and_raises_the_redacted_url(
     service: _Service, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -621,6 +622,7 @@ async def test_database_connect_failure_log_is_static_and_raises_the_redacted_ur
 
 
 @pytest.mark.parametrize("connect_fails", [False, True], ids=["connected", "connection-failed"])
+@pytest.mark.asyncio
 async def test_nats_publisher_logs_are_static(
     service: _Service,
     monkeypatch: pytest.MonkeyPatch,
@@ -654,6 +656,7 @@ async def test_nats_publisher_logs_are_static(
     _assert_absent(service.passwords["nats"], caplog.text, "NATS publisher log")
 
 
+@pytest.mark.asyncio
 async def test_queue_failure_text_is_redacted_before_it_is_logged_or_stored(
     service: _Service, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -690,6 +693,7 @@ async def test_queue_failure_text_is_redacted_before_it_is_logged_or_stored(
     )
 
 
+@pytest.mark.asyncio
 async def test_notebook_publish_failure_is_redacted_before_it_is_stored_or_logged(
     service: _Service, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -714,6 +718,7 @@ async def test_notebook_publish_failure_is_redacted_before_it_is_stored_or_logge
     _assert_absent(password, caplog.text, "notebook publish failure log")
 
 
+@pytest.mark.asyncio
 async def test_messaging_failure_log_is_static(
     service: _Service, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
