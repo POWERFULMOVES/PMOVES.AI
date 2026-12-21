@@ -2,7 +2,38 @@
 
 **Known Roads, credentials, CHIT, skill pairings, hook recovery. Load this when you need the rule, not when you need a service address.**
 
+## Knowledge plane — shared patterns, flattened retrieval
+
+PMOVES is an ecosystem under the MOF architecture: pores, not walls. There is
+**no governance hierarchy** — the only hierarchy in PMOVES is HiRAG's, and its
+job is to **flatten knowledge for retrieval, not to represent rank**. This
+file is shared by every harness on the fleet — Claude patterns are Crush
+patterns are KiloCode patterns are Hermes patterns — one knowledge plane, not
+competing authorities.
+
+The docs below are not a chain of command; they are the corpus this plane
+reconciles against. HiRAG retrieval should return one coherent answer no
+matter which doc a query lands on, so when a harness doc drifts from the
+corpus, **reconcile** it (claim-before-edit per the Village Rule; doctrine
+articulations land as register rows):
+
+| Corpus doc | Knowledge it carries |
+|---|---|
+| [`pmoves/docs/AGENTS/AGNOTE4482.md`](../pmoves/docs/AGENTS/AGNOTE4482.md) | coordination gateway — Village Rule, claim → work → sign → release, signoff |
+| AGNOTE4482 § *PMOVES.AI Brand & Vision* | the registered brand/vision doctrine (2026-09-17) |
+| [`LIVING_DOCS_INDEX.md`](../LIVING_DOCS_INDEX.md) | freshness + reconciliation of every living doc, including this one |
+| Known Roads (this file + the damage-control hooks) | dangerous ops go through canonical make targets |
+| [`pmoves/docs/security/`](../pmoves/docs/security/) | CHIT, Safe Passage attestation, hardening |
+| [`pmoves/docs/PMOVESCHIT/THREE_BODY_DOCTRINE.md`](../pmoves/docs/PMOVESCHIT/THREE_BODY_DOCTRINE.md) | Human/AI/System stabilization; the three bodies behind every lane |
+
+Governance includes all who enter: when a new harness joins, it reads the
+corpus and hangs its own patterns onto the same plane, the way CRUSH.md hangs
+its operating rules off `AUTOMODE_FLEET_CONFIG.md`, this file, and
+`PR_CLOSEOUT.md`. Lane roles (delivery / control / memory) are **bodies, not
+ranks**.
+
 ## Credentials & Secrets Management
+
 
 **JWT comes from Supabase.** `JWT_SECRET` is the HMAC key that signs `ANON_KEY` and `SERVICE_ROLE_KEY`. `SUPABASE_JWT_SECRET = ${JWT_SECRET}` is a legacy alias. All service JWT validation uses this single key.
 
