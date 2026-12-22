@@ -287,3 +287,19 @@ Queued requests now carry:
 Use the channel breakdown to spot stalled sources (e.g. increasing `pending`
 counts or repeated failures) and to confirm branding metadata is being
 populated as expected.
+
+### Unauthenticated routes and credentials
+
+`/healthz`, `/api/monitor/stats`, `/api/monitor/channels`,
+`/api/monitor/status`, `/api/monitor/user-sources` and `/metrics` answer
+without `X-Channel-Monitor-Token`. None of them returns a credential:
+
+- `/healthz` reports `database_url` and `queue_url` with the userinfo
+  password masked (`postgresql://postgres:***@host:5432/postgres`). The
+  status code and the `status` / `channels` / `database_healthy` fields are
+  what probes key on; nothing should parse the URLs out of the body.
+- `/api/monitor/channels` omits the `oauth_refresh_token` that user sources
+  carry internally for yt-dlp.
+- Log lines and stored errors that quote a configured URL (database, queue,
+  NATS, notebook, messaging) go through the same masking
+  (`channel_monitor/redaction.py`).
