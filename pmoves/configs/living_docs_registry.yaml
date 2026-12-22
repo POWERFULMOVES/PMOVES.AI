@@ -164,6 +164,18 @@ tracked:
     severity: P2
     description: "yt-dlp currency — measured pin/runtime/upstream versions, the commands that re-derive them, and the fork-sync gap"
 
+  # ── Fork sync procedure ────────────────────────────────────────────────
+  # Enrolled 2026-12-21. The wger fork sync (Pmoves-Health-wger PR #9 @
+  # 8a0a3621) built clean and could not boot: the overlay imported a module
+  # upstream had deleted. The skill checked git state only. Its procedure now
+  # runs `make -C pmoves fork-overlay-gate` (static) and a boot check before a
+  # gitlink is promoted; if the procedure drifts from the tooling, that is the
+  # same silent gap again, so CI should see it age.
+  - path: .claude/skills/fleet-fork-sync/SKILL.md
+    freshness_days: 90
+    severity: P2
+    description: "Fork sync + gitlink promotion procedure — two-layer sync, manual CRITICAL merge, and the overlay gate (fork-overlay-gate + boot check) that must pass before a gitlink is promoted"
+
   # ── Cross-service health-endpoint truth ────────────────────────────────
   # The doc that would have caught the Archon blackbox probe pointing at a dead
   # port and path (#2448). Untracked until now.
