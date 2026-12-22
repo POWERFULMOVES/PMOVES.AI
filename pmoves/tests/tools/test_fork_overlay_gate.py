@@ -512,11 +512,11 @@ def test_first_party_by_url_repo_name_beats_casefold():
 
 def test_registry_lookup_cli_names_unmatched(tmp_path):
     reg = tmp_path / "reg.json"
-    reg.write_text(json.dumps(REGISTRY))
+    reg.write_text(json.dumps(REGISTRY), encoding="utf-8")
     gm = tmp_path / ".gitmodules"
     gm.write_text('[submodule "Mystery-Fork"]\n\tpath = Mystery-Fork\n\turl = https://github.com/O/Mystery-Fork.git\n'
                   '[submodule "PMOVES-Headscale"]\n\tpath = PMOVES-Headscale\n'
-                  '\turl = https://github.com/O/PMOVES-headscale.git\n')
+                  '\turl = https://github.com/O/PMOVES-headscale.git\n', encoding="utf-8")
     base = [sys.executable, str(TOOL), "--registry", str(reg), "--gitmodules", str(gm), "--registry-lookup"]
     hit = subprocess.run(base + ["PMOVES-Headscale"], capture_output=True, text=True)
     assert hit.returncode == 0
@@ -525,10 +525,10 @@ def test_registry_lookup_cli_names_unmatched(tmp_path):
     assert miss.returncode == 3
     assert json.loads(miss.stdout)["match"] == "none"
     assert "Mystery-Fork" in miss.stderr and "not gated" in miss.stderr
-    gm.write_text(gm.read_text() + '[submodule "PMOVES-n8n"]\n\tpath = PMOVES-n8n\n'
+    gm.write_text(gm.read_text(encoding="utf-8") + '[submodule "PMOVES-n8n"]\n\tpath = PMOVES-n8n\n'
                   '\turl = https://github.com/O/PMOVES-n8n-FlooS.git\n'
                   '[submodule "vendor/PMOVES-mike"]\n\tpath = vendor/PMOVES-mike\n'
-                  '\turl = https://github.com/O/PMOVES-mike.git\n')
+                  '\turl = https://github.com/O/PMOVES-mike.git\n', encoding="utf-8")
     n8n = subprocess.run(base + ["PMOVES-n8n"], capture_output=True, text=True)
     assert n8n.returncode == 3 and json.loads(n8n.stdout)["match"] == "none"
     assert "PMOVES-n8n" in n8n.stderr and "PMOVES-n8n-FlooS" in n8n.stderr
@@ -541,8 +541,8 @@ def test_registry_lookup_cli_names_unmatched(tmp_path):
 def test_every_real_submodule_resolves():
     """Against the repo's own .gitmodules + fork_registry.json: nothing is silently
     unmatched (11+ paths only match by basename or repo name)."""
-    registry = json.loads((REPO_ROOT / "pmoves/config/fork_registry.json").read_text())
-    urls = fog.gitmodules_urls((REPO_ROOT / ".gitmodules").read_text())
+    registry = json.loads((REPO_ROOT / "pmoves/config/fork_registry.json").read_text(encoding="utf-8"))
+    urls = fog.gitmodules_urls((REPO_ROOT / ".gitmodules").read_text(encoding="utf-8"))
     results = {p: fog.resolve_fork(p, registry, u) for p, u in urls.items()}
     assert urls
     assert [p for p, r in results.items() if r["match"] in ("none", "ambiguous")] == []
@@ -553,3 +553,87 @@ def test_every_real_submodule_resolves():
     assert results["PMOVES-n8n"]["via"] == "repo"  # via the url repo name PMOVES-n8n-FlooS
     assert results["PMOVES-n8n"]["upstream"] is None
     assert sum(r["match"] in ("basename", "repo", "casefold") for r in results.values()) >= 11
+
+
+# --------------------------------------------------------------------------
+# Codex P2s on #3642: two false CLEANs
+# --------------------------------------------------------------------------
+def _mini_repo(tmp_path: Path, base_files: dict[str, str], overlay_files: dict[str, str],
+               tip_changes: dict[str, str | None]) -> tuple[Path, str, str]:
+    """upstream base -> tip (None = delete); hardened = base + overlay. Returns (repo, tip, hardened)."""
+    repo = tmp_path / "mini"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "upstream")
+    for rel, text in base_files.items():
+        write(repo, rel, text)
+    commit(repo, "base")
+    git(repo, "checkout", "-q", "-b", "hardened")
+    for rel, text in overlay_files.items():
+        write(repo, rel, text)
+    hardened = commit(repo, "overlay")
+    git(repo, "checkout", "-q", "upstream")
+    for rel, text in tip_changes.items():
+        if text is None:
+            (repo / rel).unlink()
+        else:
+            write(repo, rel, text)
+    tip = commit(repo, "tip")
+    return repo, tip, hardened
+
+
+def test_reexport_through_unchanged_module_to_deleted_module(tmp_path):
+    """r5006233697: pkg/api.py (unchanged) does `from .legacy import Removed`; upstream
+    deletes pkg/legacy.py. `from pkg.api import Removed` in the overlay must not be CLEAN."""
+    repo, tip, hardened = _mini_repo(
+        tmp_path,
+        {"pkg/__init__.py": "", "pkg/api.py": "from .legacy import Removed\nfrom json import dumps\n",
+         "pkg/legacy.py": "class Removed:\n    pass\n", "pkg/other.py": "X = 1\n"},
+        {"pkg/obs/__init__.py": "", "pkg/obs/use.py": "from pkg.api import Removed\nfrom pkg.api import dumps\n"},
+        {"pkg/legacy.py": None, "pkg/other.py": "X = 2\n"},
+    )
+    rc, rep = run_gate(repo, "--upstream", tip, "--hardened", hardened)
+    assert rc == 1, rep
+    assert _findings_in(rep, "pkg/obs/use.py") == {(1, "reexport-broken", "pkg.api.Removed")}
+    detail = rep["findings"][0]["detail"]
+    assert "pkg.legacy" in detail and "deleted upstream" in detail
+    # the third-party re-export (json.dumps) is not flagged
+
+
+def test_reexport_target_name_removed(tmp_path):
+    """Same shape, but legacy.py survives and only the re-exported name is removed."""
+    repo, tip, hardened = _mini_repo(
+        tmp_path,
+        {"pkg/__init__.py": "", "pkg/api.py": "from pkg.legacy import Removed, Kept\n",
+         "pkg/legacy.py": "class Removed:\n    pass\n\n\nclass Kept:\n    pass\n"},
+        {"pkg/obs/__init__.py": "", "pkg/obs/use.py": "from pkg.api import Removed, Kept\n"},
+        {"pkg/legacy.py": "class Kept:\n    pass\n"},
+    )
+    rc, rep = run_gate(repo, "--upstream", tip, "--hardened", hardened)
+    assert rc == 1, rep
+    assert _findings_in(rep, "pkg/obs/use.py") == {(1, "reexport-broken", "pkg.api.Removed")}
+
+
+def test_namespace_package_submodule_deleted(tmp_path):
+    """r5006233705: `ns/` has no __init__.py (PEP 420). `from ns import legacy` must be
+    flagged when upstream deletes ns/legacy.py, not skipped as an unindexed parent."""
+    repo, tip, hardened = _mini_repo(
+        tmp_path,
+        {"ns/legacy.py": "def f():\n    return 1\n", "ns/keep.py": "def g():\n    return 2\n"},
+        {"ovl/use.py": "from ns import legacy\nfrom ns import keep\nimport ns.keep\n"},
+        {"ns/legacy.py": None},
+    )
+    rc, rep = run_gate(repo, "--upstream", tip, "--hardened", hardened)
+    assert rc == 1, rep
+    assert _findings_in(rep, "ovl/use.py") == {(1, "module-removed", "ns.legacy")}
+
+
+def test_namespace_package_whole_dir_deleted(tmp_path):
+    repo, tip, hardened = _mini_repo(
+        tmp_path,
+        {"ns/legacy.py": "def f():\n    return 1\n", "core.py": "A = 1\n"},
+        {"ovl/use.py": "from ns import legacy\n"},
+        {"ns/legacy.py": None, "core.py": "A = 2\n"},
+    )
+    rc, rep = run_gate(repo, "--upstream", tip, "--hardened", hardened)
+    assert rc == 1, rep
+    assert (1, "module-removed", "ns.legacy") in _findings_in(rep, "ovl/use.py")

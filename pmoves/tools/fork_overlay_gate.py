@@ -261,12 +261,25 @@ def module_name_for(path: str) -> list[str]:
 
 
 def module_index(paths: set[str]) -> dict[str, str]:
+    """Dotted module name -> path. Regular modules/packages map to their .py file;
+    PEP 420 namespace packages (a directory of modules with no __init__.py) map to
+    the directory path with a trailing '/', so `from ns import legacy` is indexed."""
     idx: dict[str, str] = {}
     for p in sorted(paths):
         for name in module_name_for(p):
             # a package __init__ and a same-named module cannot both import;
             # first wins deterministically (sorted)
             idx.setdefault(name, p)
+    # second pass, so a real package's __init__.py always wins over the namespace entry
+    for p in sorted(paths):
+        for root in SOURCE_ROOTS:
+            if (root and not p.startswith(root)) or not module_name_for(p):
+                continue
+            dirs = p[len(root):].split("/")[:-1]
+            if not all(d.isidentifier() for d in dirs):
+                continue
+            for i in range(1, len(dirs) + 1):
+                idx.setdefault(".".join(dirs[:i]), root + "/".join(dirs[:i]) + "/")
     return idx
 
 
@@ -401,6 +414,8 @@ class Tree:
         return sym
 
     def _load(self, path: str) -> Symbols:
+        if path.endswith("/"):
+            return Symbols()  # namespace package: binds nothing but its submodules
         if path not in self.overlay:
             src = self.git.read(self.ref, path)
             if src is None:
@@ -819,6 +834,8 @@ def run_gate(repo: Path, upstream: str, hardened: str, old_base: str | None) -> 
 
     def gone_detail(module: str) -> str:
         path = old.index[module]
+        if path.endswith("/"):
+            return f"namespace package {path} no longer contains any module in the target tree ({rng})"
         if path in renamed_to:
             return f"{path} was renamed upstream to {renamed_to[path]} ({rng})"
         if path in deleted:
@@ -832,6 +849,36 @@ def run_gate(repo: Path, upstream: str, hardened: str, old_base: str | None) -> 
 
     def app_models(tree: Tree, app: str) -> list[str]:
         return [m for m in tree.index if m == f"{app}.models" or m.endswith(f".{app}.models")]
+
+    def follow_reexport(module: str, name: str, depth: int = 0) -> tuple[str, str] | None:
+        """A name bound by `from X import name` in an (often unchanged) upstream module only
+        resolves if X still provides it at the target. Follow explicit re-exports.
+        None = resolves; ("broken", why) = removed in the range; ("unknown", why) = unmeasurable."""
+        sym = target.symbols(module)
+        if sym is None or name not in sym.reexports:
+            return None  # defined in the module itself
+        tmod, orig = sym.reexports[name]
+        hop = f"{module} re-exports {name} from {tmod}"
+        if f"{tmod}.{orig}" in target.index:
+            return None  # a submodule
+        if tmod not in target.index:
+            if tmod.split(".")[0] not in in_repo_tops:
+                return None  # third-party target
+            if tmod in old.index:
+                return ("broken", f"{hop}; {gone_detail(tmod)}")
+            return ("unknown", f"{hop}; in-repo module {tmod} exists neither at old base nor at the target")
+        if depth >= 5:
+            return ("unknown", f"{hop}; re-export chain deeper than 5 hops")
+        tsym = target.symbols(tmod)
+        if tsym is not None and orig in tsym.names:
+            nxt = follow_reexport(tmod, orig, depth + 1)
+            return None if nxt is None else (nxt[0], f"{hop}; {nxt[1]}")
+        if tsym is not None and tsym.open_ended:
+            return ("unknown", f"{hop}; {tmod} re-exports via * or __getattr__")
+        osym = old.symbols(tmod) if tmod in old.index else None
+        if osym is not None and orig in osym.names:
+            return ("broken", f"{hop}; {tmod} ({target.index[tmod]}) no longer defines {orig} ({rng})")
+        return ("unknown", f"{hop}; {tmod} does not bind {orig} at the old base or the target")
 
     seen: set[tuple] = set()
 
@@ -855,6 +902,13 @@ def run_gate(repo: Path, upstream: str, hardened: str, old_base: str | None) -> 
         for ref in refs:
             mod = ref.module
             label = f"{mod}.{ref.name}" if ref.name else mod
+            if mod not in old.index and ref.name and f"{mod}.{ref.name}" in old.index:
+                sub = f"{mod}.{ref.name}"
+                rep.references_checked += 1
+                if sub not in target.index:
+                    add(Finding(path, ref.line, "module-removed", sub,
+                                f"imports {sub}; {gone_detail(sub)}" + gtag(ref.guard)))
+                continue
             if mod not in old.index:
                 if mod in target.index or mod.split(".")[0] not in in_repo_tops:
                     continue  # resolves at the target (new upstream / overlay module), or third-party
@@ -894,6 +948,16 @@ def run_gate(repo: Path, upstream: str, hardened: str, old_base: str | None) -> 
                         "cannot tell whether the name existed")
                 continue
             if ref.name in after.names:
+                try:
+                    problem = follow_reexport(mod, ref.name)
+                except Unmeasurable as exc:
+                    problem = ("unknown", str(exc))
+                if problem is None:
+                    continue
+                if problem[0] == "broken":
+                    add(Finding(path, ref.line, "reexport-broken", label, problem[1] + gtag(ref.guard)))
+                else:
+                    rep.unmeasured.append(f"{path}:{ref.line} {label}: {problem[1]}" + gtag(ref.guard))
                 continue
             if after.open_ended:
                 rep.unmeasured.append(
