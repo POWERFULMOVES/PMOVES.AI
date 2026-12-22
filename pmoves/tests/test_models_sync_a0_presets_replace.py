@@ -135,3 +135,29 @@ def test_non_default_presets_omit_implicit_defaults(plugin):
     for slot, keys in IMPLICIT.items():
         assert keys <= set(presets["Default"][slot])
 
+
+
+# --- documented behaviour changes of the atomic replace --------------------
+
+def test_symlinked_live_file_is_replaced_as_a_link(plugin, tmp_path):
+    plugin.chmod(0o755)
+    target = tmp_path / "elsewhere.yaml"
+    target.write_text("- name: Default\n  chat: {}\n", encoding="utf-8")
+    out = plugin / "presets.yaml"
+    out.symlink_to(target)
+
+    ms._write_a0_presets(ROWS, [], out, apply=True)
+
+    assert not out.is_symlink() and out.is_file()
+    assert target.read_text(encoding="utf-8") == "- name: Default\n  chat: {}\n"
+
+
+def test_writable_file_in_unwritable_dir_now_raises(plugin):
+    out = plugin / "presets.yaml"
+    out.write_text("- name: Default\n  chat: {}\n", encoding="utf-8")
+    out.chmod(0o644)
+    plugin.chmod(0o555)
+
+    with pytest.raises(PermissionError):
+        ms._write_a0_presets(ROWS, [], out, apply=True)
+    assert out.read_text(encoding="utf-8") == "- name: Default\n  chat: {}\n"

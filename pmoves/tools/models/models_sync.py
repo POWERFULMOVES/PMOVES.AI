@@ -463,6 +463,14 @@ _GENERATED_PRESET_RE = re.compile(r"^(Default|TensorZero|Registry|Fallback-\d+)$
 # made EVERY sync provoke a startup rewrite -- which strips the provenance
 # header, makes a0-model-sync-check report drift, and fails with EACCES when the
 # runtime uid cannot write the host-written file.
+# Pin: the git blob of upstream model_config.py this table was ported from.
+# Same blob at agent0ai v2.13 and v2.16, at fork PMOVES.AI-Edition-v2.13, at
+# the PMOVES-Agent-Zero gitlink pin 3290759a, and in the built image.
+# pmoves/tests/test_models_sync_a0_upstream_pin.py fails when the A0 source
+# (submodule or PMOVES_A0_SOURCE) moves to a different blob or the table
+# drifts; tools/models/a0_presets_canonical_probe.py asks a built image's own
+# canonicaliser about real generator output.
+A0_MODEL_CONFIG_UPSTREAM_BLOB = "bf071ce5a6df02f9dea0febaac3d0e58de37518f"
 _A0_IMPLICIT_SLOT_DEFAULTS: dict[str, dict] = {
     "vision": {"vision": True, "max_embeds": 10, "timeout": 300, "max_tokens": 2000,
                "override_main": False, "rl_requests": 0, "rl_input": 0,
@@ -919,6 +927,15 @@ def _replace_live_presets(out_path: Path, payload: str) -> None:
     after A0 rewrote the file a host sync failed with EACCES (and the reverse
     crashed A0, 2026-12-22). ``os.replace`` needs it on the DIRECTORY only,
     and a reader never sees a half-written file.
+
+    Behaviour changes versus the old in-place ``write_text``:
+      * a live file that is a symlink is replaced as a link (the link becomes
+        a regular file; its target is no longer written through);
+      * a writable live file in a directory this user cannot write now raises
+        (mkstemp fails) instead of being overwritten in place.
+    The replaced file takes this user's primary group, so kept group bits
+    apply to that group, not the previous owner's (see
+    pmoves/docs/MODEL_PRESET_LIFECYCLE.md).
     """
     parent = out_path.parent
     try:
