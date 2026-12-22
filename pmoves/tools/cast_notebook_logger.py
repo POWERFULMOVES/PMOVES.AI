@@ -70,6 +70,51 @@ class CastNotebookLogger:
             "Content-Type": "application/json",
         }
         self.default_notebook = default_notebook
+        self._notebook_id_cache: Dict[str, str] = {}
+
+    def _resolve_notebook_id(self, notebook: str) -> Optional[str]:
+        """Resolve a notebook name or record ID to an Open Notebook record ID.
+
+        Args:
+            notebook: Notebook display name (e.g. ``cast-logs``) or record ID
+                (``notebook:<id>``).
+
+        Returns:
+            Canonical ``notebook:<id>`` record ID if found, otherwise ``None``.
+        """
+        target = (notebook or "").strip()
+        if not target:
+            return None
+        if target.startswith("notebook:"):
+            return target
+        if target in self._notebook_id_cache:
+            return self._notebook_id_cache[target]
+
+        try:
+            response = httpx.get(
+                f"{self.api_base}/notebooks",
+                headers=self.headers,
+                timeout=30,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except Exception as exc:
+            sys.stderr.write(f"[cast-notebook] Failed to list notebooks: {exc}\n")
+            return None
+
+        items = payload if isinstance(payload, list) else payload.get("items", payload.get("notebooks", []))
+        target_cf = target.casefold()
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                continue
+            item_id = str(item.get("id") or "").strip()
+            item_name = str(item.get("name") or item.get("title") or "").strip()
+            if item_id and (item_id == target or item_name.casefold() == target_cf):
+                self._notebook_id_cache[target] = item_id
+                return item_id
+
+        sys.stderr.write(f"[cast-notebook] Notebook not found: {target}\n")
+        return None
 
     def log_cast_event(
         self,
@@ -99,6 +144,9 @@ class CastNotebookLogger:
         """
         timestamp = datetime.utcnow().isoformat() + "Z"
         notebook_name = notebook or self.default_notebook
+        notebook_id = self._resolve_notebook_id(notebook_name)
+        if not notebook_id:
+            return None
 
         # Create human-readable title
         if error:
@@ -122,14 +170,14 @@ class CastNotebookLogger:
             "type": "text",
             "title": title,
             "content": content,
-            "notebooks": [notebook_name],
+            "notebooks": [notebook_id],
             "embed": False,
             "async_processing": True,
         }
 
         try:
             response = httpx.post(
-                f"{self.api_base}/sources",
+                f"{self.api_base}/sources/json",
                 json=payload,
                 headers=self.headers,
                 timeout=30,

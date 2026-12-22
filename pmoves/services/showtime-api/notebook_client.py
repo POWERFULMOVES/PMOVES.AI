@@ -86,8 +86,8 @@ async def fetch_notebooks(cursor: str | None = None, limit: int = 20) -> dict[st
                 "title": item.get("title", item.get("name", "Untitled")),
                 "type": item.get("type", "notebook"),
                 "preview": (item.get("content", "") or "")[:200],
-                "created_at": item.get("created_at", item.get("createdAt", "")),
-                "updated_at": item.get("updated_at", item.get("updatedAt", "")),
+                "created_at": item.get("created", item.get("created_at", item.get("createdAt", ""))),
+                "updated_at": item.get("updated", item.get("updated_at", item.get("updatedAt", ""))),
             }
             for item in (items[:limit] if isinstance(items, list) else [])
         ],

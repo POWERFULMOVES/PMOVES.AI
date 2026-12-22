@@ -21,17 +21,49 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT))
 
 
-def main():
+def _load_training_dataset(dataset_ref: str):
+    """Load a training dataset from a local JSONL file or Hugging Face Hub ID.
+
+    Args:
+        dataset_ref: Path to a local ``.jsonl``/``.json`` file or an HF dataset ID.
+
+    Returns:
+        A Hugging Face ``Dataset`` object (``train`` split).
+    """
+    from datasets import load_dataset
+
+    candidate = Path(dataset_ref)
+    if candidate.is_file():
+        return load_dataset("json", data_files=str(candidate), split="train")
+    return load_dataset(dataset_ref, split="train")
+
+
+def main() -> None:
+    """Parse CLI flags and run Unsloth 4-bit LoRA SFT fine-tuning."""
     parser = argparse.ArgumentParser(description="PMOVES Unsloth LoRA Fine-Tuning")
     parser.add_argument("--model", required=True, help="HF model ID (e.g. unsloth/gemma-4-31B-it)")
     parser.add_argument("--dataset", required=True, help="HF dataset ID or local JSONL path")
     parser.add_argument("--output", default="pmoves-lora-output", help="Output adapter name")
     parser.add_argument("--epochs", type=int, default=3)
+    parser.add_argument("--max-steps", type=int, default=-1, help="Optional max steps (-1 uses --epochs)")
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--max-seq-length", type=int, default=8192)
     parser.add_argument("--rank", type=int, default=16, help="LoRA rank")
     parser.add_argument("--dry-run", action="store_true", help="Print config without training")
     args = parser.parse_args()
+
+    print("=== PMOVES Unsloth Fine-Tuning ===")
+    print(f"Model: {args.model}")
+    print(f"Dataset: {args.dataset}")
+    print(f"Output: {args.output}")
+    print(
+        f"Rank: {args.rank} | Epochs: {args.epochs} | MaxSteps: {args.max_steps} "
+        f"| Batch: {args.batch_size} | MaxSeqLen: {args.max_seq_length}"
+    )
+
+    if args.dry_run:
+        print("DRY RUN — config validated, skipping training.")
+        return
 
     try:
         from unsloth import FastLanguageModel
@@ -40,16 +72,6 @@ def main():
     except ImportError:
         print("ERROR: Unsloth not installed. Run: uv pip install unsloth")
         sys.exit(1)
-
-    print("=== PMOVES Unsloth Fine-Tuning ===")
-    print(f"Model: {args.model}")
-    print(f"Dataset: {args.dataset}")
-    print(f"Output: {args.output}")
-    print(f"Rank: {args.rank} | Epochs: {args.epochs} | Batch: {args.batch_size}")
-
-    if args.dry_run:
-        print("DRY RUN — config validated, skipping training.")
-        return
 
     # Load model with Unsloth 4-bit quantization
     model, tokenizer = FastLanguageModel.from_pretrained(
@@ -72,12 +94,21 @@ def main():
         random_state=3407,
     )
 
+    dataset = _load_training_dataset(args.dataset)
+    if "text" not in dataset.column_names:
+        print(
+            f"ERROR: Dataset {args.dataset} must contain a 'text' column "
+            f"(found: {dataset.column_names})"
+        )
+        sys.exit(1)
+
     # Training arguments optimized for PMOVES agent traces
-    TrainingArguments(
+    training_args = TrainingArguments(
         per_device_train_batch_size=args.batch_size,
         gradient_accumulation_steps=4,
         warmup_steps=5,
-        max_steps=60,
+        num_train_epochs=args.epochs,
+        max_steps=args.max_steps,
         learning_rate=2e-4,
         fp16=not FastLanguageModel.is_bfloat16_supported(),
         bf16=FastLanguageModel.is_bfloat16_supported(),
@@ -90,20 +121,23 @@ def main():
         report_to="none",
     )
 
-    # TODO: Load dataset from HF Hub or local JSONL
-    # trainer = SFTTrainer(
-    #     model=model,
-    #     tokenizer=tokenizer,
-    #     train_dataset=dataset,
-    #     dataset_text_field="text",
-    #     max_seq_length=args.max_seq_length,
-    #     args=training_args,
-    # )
-    # trainer.train()
+    trainer = SFTTrainer(
+        model=model,
+        tokenizer=tokenizer,
+        train_dataset=dataset,
+        dataset_text_field="text",
+        max_seq_length=args.max_seq_length,
+        args=training_args,
+    )
+    trainer.train()
 
-    print(f"\nTODO: Wire dataset loading for {args.dataset}")
-    print(f"Adapter will be saved to: {args.output}")
-    print(f"Next: huggingface-cli upload {args.output}")
+    output_dir = Path(args.output)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    model.save_pretrained(str(output_dir))
+    tokenizer.save_pretrained(str(output_dir))
+
+    print(f"\nAdapter saved to: {output_dir}")
+    print(f"Next: huggingface-cli upload {output_dir} {output_dir} --repo-type model")
 
 
 if __name__ == "__main__":

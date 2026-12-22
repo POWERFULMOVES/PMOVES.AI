@@ -1,12 +1,12 @@
 # nvidia-dgx-spark.mk — Make targets for the NVIDIA DGX Spark node
 # Pattern: SSH/Tailscale to the GB10 Grace-Blackwell superchip workstation.
 #
-# Tailscale hostname: pmoves-dgx-spark
+# Tailscale hostname: pmoves-spark
 # Hardware: GB10 Grace-Blackwell, 128GB unified LPDDR5X, 1 petaFLOP FP4
 # Runtime: Ollama (CUDA backend) primary; NVIDIA NIM optional
 # Ports: 11434 (Ollama), 8206 (NIM if deployed)
 
-OLLAMA_SPARK_HOST ?= pmoves-dgx-spark
+OLLAMA_SPARK_HOST ?= pmoves-spark
 OLLAMA_SPARK_PORT ?= 11434
 
 .PHONY: spark-ssh spark-ollama-status spark-gpu-status spark-ollama-ls spark-ollama-pull spark-gemma4-pull spark-ollama-health

@@ -3,6 +3,9 @@
 
 .PHONY: unsloth-finetune unsloth-status unsloth-upload unsloth-list-adapters
 
+# SPARK note: live Ollama currently carries gemma4:26b (not gemma4:31b).
+# Override with UNSLOTH_MODEL=unsloth/gemma-4-26B-A4B-it if matching the pulled
+# SPARK weight family, or pull 31B before fine-tuning the default.
 UNSLOTH_MODEL ?= unsloth/gemma-4-31B-it
 UNSLOTH_DATASET ?= DARKXSIDE/pmoves-agent-traces
 UNSLOTH_OUTPUT ?= pmoves-lora-output
