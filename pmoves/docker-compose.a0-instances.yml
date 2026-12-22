@@ -268,7 +268,10 @@ services:
       com.pmoves.harness: "pmoves-docked-a0"
       com.pmoves.agent-profile: "spark_claw"
       com.pmoves.model-lane: "local"
-      com.pmoves.model-suits: "gemma4-dense,qwen3.6"
+      # What is BOUND today: the tags the lane (the compose Ollama) already
+      # holds. No suit is bound on first bring-up -- gemma4-dense and qwen3.6
+      # are the later options, once their tags are pulled (see the model block).
+      com.pmoves.model-tags: "qwen3-coder-next:latest,qwen3:30b-a3b-q4_K_M"
     env_file:
       - env.shared
       - env.tier-agent
@@ -321,29 +324,45 @@ services:
       - AGENTZERO_STREAM=${AGENTZERO_STREAM:-AGENTZERO}
       - SERVICE_SLUG=a0-spark
       - SERVICE_NAME=PMOVES Agent Zero (SPARK)
-      # ── model suits, bound through the A0_SET_ prefix ───────────────────
+      # ── model lane, bound through the A0_SET_ prefix ─────────────────────
       # PMOVES_MODEL_INTEGRATION_FRAMEWORK.md §5: each suit's
       # agent_zero.a0_set_prefix names the env var that carries its endpoint.
-      #   chat    gemma4-dense  (agent profile spark_claw)
-      #   utility qwen3.6
+      # A0 2.5 reads the EFFECTIVE lane from presets.yaml (seeded from
+      # pmoves/config/agent-zero/model-presets-a0-spark.yaml, whose Default
+      # carries these same two tags); tests pin the two surfaces together, and
+      # bring-up refuses an A0_SET_*model override that contradicts the lane.
+      #
+      # BOUND (operator decision 2026-12-22): the two tags the compose Ollama
+      # already holds, so first bring-up pulls nothing --
+      #   chat      qwen3-coder-next:latest      (coding-agent model, 51.7 GB)
+      #   utility   qwen3:30b-a3b-q4_K_M         (small general model, 18.6 GB)
+      # measured with GET /api/tags on pmoves-pmoves-ollama-1 (127.0.0.1:11435),
+      # NOT the host Ollama on :11434 (which holds qwen3-coder:30b / qwen3:8b
+      # and is not this lane).
+      #
+      # LATER OPTIONS, not bound: the larger suits gemma4-dense (gemma4:31b)
+      # and qwen3.6 (qwen3.6:27b-q4_K_M), the earlier binding. Neither tag is
+      # pulled on the lane; pull both (make -C pmoves model-pull MODEL=<tag>),
+      # then name them in a preset.
+      #
       # The suits' endpoint host is the class of host (Ollama on the Spark,
       # `pmoves-dgx-spark:11434`); inside the compose network that host is the
       # `pmoves-ollama` service -- PMOVES_OLLAMA_BASE_URL, the same env
       # contract models_sync uses for its ollama lane.
-      # A0 2.5 reads the EFFECTIVE lane from presets.yaml (seeded from
-      # pmoves/config/agent-zero/model-presets-a0-spark.yaml, whose Default
-      # carries these two tags); tests pin the two surfaces together.
-      - A0_SET_chat_model=${PMOVES_OLLAMA_BASE_URL:-http://pmoves-ollama:11434}/v1/${A0_SPARK_CHAT_MODEL:-gemma4:31b}
-      - A0_SET_utility_model=${PMOVES_OLLAMA_BASE_URL:-http://pmoves-ollama:11434}/v1/${A0_SPARK_UTILITY_MODEL:-qwen3.6:27b-q4_K_M}
+      - A0_SET_chat_model=${PMOVES_OLLAMA_BASE_URL:-http://pmoves-ollama:11434}/v1/${A0_SPARK_CHAT_MODEL:-qwen3-coder-next:latest}
+      - A0_SET_utility_model=${PMOVES_OLLAMA_BASE_URL:-http://pmoves-ollama:11434}/v1/${A0_SPARK_UTILITY_MODEL:-qwen3:30b-a3b-q4_K_M}
       - TENSORZERO_API_KEY=${TENSORZERO_API_KEY:-}
       - A0_SET_a2a_server_enabled=true
       - A2A_DISCOVERY_PUBLIC=${A2A_DISCOVERY_PUBLIC:-false}
       - A2A_TASKS_PUBLIC=${A2A_TASKS_PUBLIC:-false}
       - A0_SET_mcp_server_enabled=true
       - A0_SET_mcp_server_token=${A0_SPARK_MCP_TOKEN:-${AGENT_ZERO_MCP_TOKEN:-${MCP_SERVER_TOKEN:-}}}
-      # The stock MCP server set MINUS docker: no socket is mounted here, so a
-      # docker server entry would only advertise a tool that cannot work. A0's
-      # own code execution is unaffected (--dockerized runs it in-container).
+      # The stock MCP server set MINUS docker. The socket is NOT mounted here
+      # (see volumes), so a docker server entry would only advertise a tool
+      # that cannot work. A0's own code execution does not need the socket:
+      # under --dockerized=true the fork runs it in a local in-container shell
+      # (plugins/_code_execution/tools/code_execution_tool.py,
+      # _resolve_ssh_enabled: "auto" is `not runtime.is_dockerized()`).
       - SUPABASE_REST_URL=${SUPABASE_REST_URL:-http://supabase-kong:8000/rest/v1}
       - SUPABASE_SERVICE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-${SERVICE_ROLE_KEY:-}}
       - CIPHER_MCP_URL=${CIPHER_MCP_URL:-http://cipher-api:8105/mcp/sse}

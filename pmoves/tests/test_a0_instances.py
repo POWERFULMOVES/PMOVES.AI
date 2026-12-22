@@ -295,6 +295,87 @@ def test_what_spark_is_actually_withheld_is_the_file_and_the_socket_not_the_env(
     assert "still injects env.shared + env.tier-agent" in header
 
 
+# Names the image's OWN code reads from the process environment and that no
+# `environment:` block of this overlay sets. Each one is a feature the
+# instance offers (A2A auth, the TensorZero lane, the e2b and notebook MCP
+# commands, CHIT signing inside the container).
+ENV_FILE_ONLY = {
+    "SUPABASE_JWT_SECRET": "agent-zero/python/features/a2a/server.py",
+    "TENSORZERO_URL": "agent-zero/mcp_server.py",
+    "E2B_API_KEY": "agent-zero/mcp_server.py",
+    "NOTEBOOK_API_URL": "agent-zero/main.py",
+    "CHIT_SIGNING_KEY": "agent-zero/mcp_server.py",
+}
+_ENV_READ = re.compile(
+    r"""(?:os\.environ(?:\.get|\[)|os\.getenv|getenv|get_secret|env_str|env_bool|env_int|get_env)"""
+    r"""\(?\s*["']([A-Z][A-Z0-9_]{2,})["']""")
+
+
+def _names_read_from_the_process_env() -> dict[str, set[str]]:
+    """variable -> the image files that read it (services/agent-zero + services/common)."""
+    services = PMOVES / "services"
+    out: dict[str, set[str]] = {}
+    for folder in ("agent-zero", "common"):
+        for path in (services / folder).rglob("*.py"):
+            if "tests" in path.relative_to(services).parts:
+                continue
+            for name in _ENV_READ.findall(path.read_text(encoding="utf-8")):
+                out.setdefault(name, set()).add(str(path.relative_to(services)))
+    return out
+
+
+def test_the_env_file_is_load_bearing_not_decorative():
+    """Decision (2026-12-22): a0-spark's env is NOT narrowed. This is why.
+
+    The image's own code reads the PROCESS environment by name -- the
+    supervisor (`services/agent-zero`) and `services/common` here, and the
+    fork's provider-key lookup (`<SERVICE>_API_KEY` through `os.getenv`,
+    helpers/dotenv.py + models.get_api_key at 3290759a1), whose name depends
+    on whichever provider a user selects. Most of those names are in no
+    `environment:` block of this overlay: they reach the container only
+    through `env_file`. Dropping `env_file` for an explicit list would
+    switch them off silently -- `/healthz` stays 200 while A2A auth, the
+    TensorZero lane, the e2b and notebook MCP commands and CHIT signing stop
+    working inside the instance.
+    """
+    read = _names_read_from_the_process_env()
+    explicit = set(_env(_overlay()["a0-spark"])) | set(_env(_overlay()["a0-darkxside"]))
+    for name, where in ENV_FILE_ONLY.items():
+        assert where in read.get(name, ()), f"the image no longer reads {name} in {where}; re-measure"
+        assert name not in explicit, f"{name} is now set explicitly; is env_file still the contract?"
+    # the set is open, not a handful: most of what the image reads is not spelled out
+    assert len(set(read) - explicit) > len(read) // 2
+    for name in INSTANCES:
+        assert _overlay()[name]["env_file"] == ["env.shared", "env.tier-agent"] == \
+            _load(AGENTS)["services"]["agent-zero"]["env_file"]
+
+
+def test_spark_has_no_docker_socket_and_advertises_no_docker_mcp():
+    """Decision (2026-12-22): the socket stays unmounted on a0-spark.
+
+    In this deployment the socket serves ONE consumer, the `docker` MCP
+    server (`mcp/docker`, started through `docker run --mount
+    type=bind,src=/var/run/docker.sock,...`) -- the stock orchestrator's
+    operator posture. A0's own code execution does not use it under
+    --dockerized=true: `_resolve_ssh_enabled` makes "auto" `not
+    runtime.is_dockerized()`, so the tool runs a local in-container shell.
+    Without the socket the MCP entry is omitted too, so nothing advertises a
+    tool that cannot work.
+    """
+    service = _overlay()["a0-spark"]
+    assert not any("docker.sock" in _defaults(m) for m in service["volumes"])
+    assert "mcp/docker" not in _env(service)["A0_SET_mcp_servers"]
+    assert "group_add" not in service, "no DOCKER_GID grant without a socket"
+    assert "--dockerized=true" in _env(service)["AGENT_ZERO_EXTRA_ARGS"]
+    # the operator instance keeps the posture, so the asymmetry is deliberate
+    operator = _overlay()["a0-darkxside"]
+    assert any("docker.sock" in _defaults(m) for m in operator["volumes"])
+    assert "mcp/docker" in _env(operator)["A0_SET_mcp_servers"]
+    # and the reason is on the record in both files
+    assert "_resolve_ssh_enabled" in OVERLAY.read_text(encoding="utf-8")
+    assert "_resolve_ssh_enabled" in DOCS_PAGE.read_text(encoding="utf-8")
+
+
 # --- presets + suit binding -------------------------------------------------
 
 
@@ -366,22 +447,67 @@ def test_spark_default_lane_is_the_compose_ollama_service():
     assert all(p["name"].startswith("Cloud:") for p in _preset("a0-spark")[1:])
 
 
-def test_spark_suit_binding_is_pinned_between_compose_and_presets():
-    """Framework section 5: a suit's a0_set_prefix names the env var carrying it."""
-    env = _env(_overlay()["a0-spark"])
+# The binding that exists (operator decision 2026-12-22): first bring-up runs
+# on the tags the lane ALREADY holds, measured with GET /api/tags on the
+# compose Ollama (pmoves-pmoves-ollama-1, host-published 127.0.0.1:11435) --
+# not the host systemd Ollama on :11434, which holds different tags.
+BOUND_TAGS = {"chat": "qwen3-coder-next:latest", "utility": "qwen3:30b-a3b-q4_K_M"}
+# The larger suits, the earlier binding: still declared, NOT bound, documented.
+LATER_OPTION_SUITS = {"gemma4-dense": ("A0_SET_chat_model", "gemma4:31b"),
+                      "qwen3.6": ("A0_SET_utility_model", "qwen3.6:27b-q4_K_M")}
+
+
+def test_spark_binding_is_pinned_between_compose_and_presets_on_pulled_tags():
+    """Framework section 5, for the binding that exists: each A0_SET_ value
+    carries the Default lane's model on the compose Ollama, and the label
+    names the same tags. No suit is bound on first bring-up."""
+    service = _overlay()["a0-spark"]
+    env = _env(service)
     default = _preset("a0-spark")[0]
     ms = _load_models_sync()
-    for suit_name, prefix_env, slot in (("gemma4-dense", "A0_SET_chat_model", "chat"),
-                                        ("qwen3.6", "A0_SET_utility_model", "utility")):
-        suit = _load(PMOVES / "configs" / "model-suits" / f"{suit_name}.yaml")
-        model = suit["model_config"]["model_name"]
-        assert suit["agent_zero"]["a0_set_prefix"] == prefix_env
+    for slot, prefix_env in (("chat", "A0_SET_chat_model"), ("utility", "A0_SET_utility_model")):
+        model = BOUND_TAGS[slot]
         url = urlparse(env[prefix_env])
         assert f"http://{url.hostname}:{url.port}" == ms.A0_OLLAMA_API_BASE
-        assert url.path == f"/v1/{model}", "compose A0_SET_ value does not carry the suit's model"
-        assert default[slot]["name"] == model, "Default lane and the bound suit drifted apart"
-    declared = _overlay()["a0-spark"]["labels"]["com.pmoves.model-suits"].split(",")
-    assert declared == ["gemma4-dense", "qwen3.6"]
+        assert url.path == f"/v1/{model}", "compose A0_SET_ value does not carry the bound tag"
+        assert default[slot]["name"] == model, "Default lane and the bound tag drifted apart"
+        assert "/" not in model and not model.startswith("ollama/"), "bare tag, litellm adds the rest"
+    assert service["labels"]["com.pmoves.model-tags"].split(",") == list(BOUND_TAGS.values())
+    assert "com.pmoves.model-suits" not in service["labels"], "no suit is bound; the label must not say one is"
+
+
+def test_the_larger_suits_stay_declared_and_documented_as_later_options():
+    """gemma4-dense and qwen3.6 are not bound and not lost."""
+    env = _env(_overlay()["a0-spark"])
+    for suit_name, (prefix_env, model) in LATER_OPTION_SUITS.items():
+        suit = _load(PMOVES / "configs" / "model-suits" / f"{suit_name}.yaml")
+        # still a declared suit, with the prefix it would bind through
+        assert suit["agent_zero"]["a0_set_prefix"] == prefix_env
+        assert suit["model_config"]["model_name"] == model
+        # and not bound anywhere on either instance
+        assert model not in env["A0_SET_chat_model"] and model not in env["A0_SET_utility_model"]
+        for name in INSTANCES:
+            assert model not in _string_values(_preset(name)), f"{name} still names {model}"
+    text = DOCS_PAGE.read_text(encoding="utf-8")
+    for token in ("gemma4-dense", "qwen3.6:27b-q4_K_M", "later option"):
+        assert token in text, f"A0_INSTANCES.md no longer names {token}"
+
+
+def test_darkxside_offers_the_same_pulled_local_lane_by_name():
+    """a0-darkxside binds no local weights of its own: Default stays the
+    operator's cloud lane. The pull-free local lane is its third preset,
+    identical to a0-spark's Default, so both instances carry it."""
+    presets = _preset("a0-darkxside")
+    assert [p["name"] for p in presets] == [
+        "Default", "Cloud: GLM-5.3 (TensorZero)", "Local: SPARK (compose Ollama)"]
+    local = presets[2]
+    spark_default = _preset("a0-spark")[0]
+    for slot in ("chat", "utility", "embedding"):
+        assert local[slot] == spark_default[slot], slot
+    # and that lane's host is one this instance shares a network with
+    ms = _load_models_sync()
+    assert local["chat"]["api_base"] == ms.A0_OLLAMA_API_BASE
+    assert "pmoves_api" in _overlay()["a0-darkxside"]["networks"]
 
 
 def test_darkxside_lane_is_the_operator_cloud_lane():
@@ -667,7 +793,12 @@ def test_docs_page_says_what_each_instance_is_for_and_how_to_bring_it_up():
                   "Acceptance: `prove`, not `/healthz`", "a0-spark-prove",
                   "`up-a0-*` runs the same proof itself", "A0_UP_ACCEPT=0",
                   # finding 6: the env claim is exact
-                  "not narrowed"):
+                  "not narrowed",
+                  # decisions resolved: weights, identity, latest, env, socket, inventory
+                  "Decisions resolved", "qwen3-coder-next:latest", "qwen3:30b-a3b-q4_K_M",
+                  "spark-a0", "SPARK-A0 (pmoves-docked-a0)", "3290759a1",
+                  "agent-zero-pin-check", "AGENT_ZERO_REF", "_resolve_ssh_enabled",
+                  "Every Agent Zero instance", "agent-zero-miSSinglinc-inst"):
         assert token in text, f"A0_INSTANCES.md does not mention {token}"
     # /healthz is documented as liveness only, never as the acceptance step.
     assert not re.search(r"curl -sf?S? [^\n]*:8480/healthz", text)
@@ -682,6 +813,65 @@ def test_docs_page_says_what_each_instance_is_for_and_how_to_bring_it_up():
     bring_up = text.split("## Bring-up (operator)", 1)[1].split("**Why steps 1 and 2", 1)[0]
     assert not re.search(r"^\s*make -C pmoves (up-agents|up-ollama)\s*$", bring_up, re.M), \
         "a bare `make up-agents` / `make up-ollama` line is back in the sequence"
+    # ... and nothing in it pulls a model: the bound tags are already on the lane.
+    assert not re.search(r"^\s*make -C pmoves model-pull\b", bring_up, re.M), \
+        "bring-up pulls weights again; the binding is supposed to be pull-free"
+
+
+A0_COMPOSES = (
+    "docker-compose.yml", "docker-compose.agents.yml", "docker-compose.a0-elder-melchor.yml",
+    "docker-compose.agent-zero-instances.yml", "docker-compose.agent-zero-darkxside-vm.yml",
+    "docker-compose.darkxside-sidecar.yml", "docker-compose.spark-sidecar.yml",
+    "docker-compose.a0-instances.yml",
+)
+INVENTORY_STATUSES = ("validated", "declared, not running", "missing")
+
+
+def _declared_a0_services() -> dict[str, set[str]]:
+    """A0 service -> the compose files that declare it (read as text; no env)."""
+    out: dict[str, set[str]] = {}
+    for name in A0_COMPOSES:
+        for service in (_load(PMOVES / name) or {}).get("services") or {}:
+            if service.startswith(("a0", "agent-zero", "agent_zero")):
+                out.setdefault(service, set()).add(name)
+    return out
+
+
+def _inventory_rows() -> list[list[str]]:
+    """The main inventory table as cells: header, separator, then one row per instance."""
+    section = DOCS_PAGE.read_text(encoding="utf-8").split("## Every Agent Zero instance", 1)[1]
+    section = section.split("\n### ", 1)[0]
+    return [[cell.strip() for cell in line.strip().strip("|").split("|")]
+            for line in section.splitlines() if line.startswith("|")]
+
+
+def test_the_inventory_covers_every_declared_a0_service():
+    """The inventory table cannot rot: every A0 service any compose declares
+    has a row, every row names a service a compose declares (or is the
+    explicitly-marked other-node row), and every row carries one status."""
+    declared = _declared_a0_services()
+    assert {"agent-zero", "a0-elder-melchor", "agent-zero-miSSinglinc-inst"} <= set(declared)
+    rows = _inventory_rows()
+    assert len(rows) >= len(declared) + 1, "a declared service has no row"
+    first_cells = [row[0] for row in rows[2:]]
+    missing = sorted(s for s in declared if f"`{s}`" not in " ".join(first_cells))
+    assert not missing, f"A0_INSTANCES.md inventory has no row for {missing}"
+    for row in rows[2:]:
+        status = row[-1]
+        assert any(mark in status for mark in INVENTORY_STATUSES), f"row {row[0]!r}: no status"
+        assert status.count("**") == 2, f"row {row[0]!r}: the status must be one bold mark"
+
+
+def test_the_inventory_rows_state_the_seven_asked_facts():
+    """How defined / what it runs / identity / lane + reachability / data root / ports / status."""
+    rows = _inventory_rows()
+    header = rows[0]
+    for column in ("How it is defined", "What it runs", "Identity", "Model lane", "Data root", "Ports", "Status"):
+        assert any(column in cell for cell in header), f"inventory lacks a {column} column"
+    for row in rows[2:]:
+        assert len(row) == len(header), f"row {row[0]!r} has {len(row)} cells, header {len(header)}"
+        assert all(row), f"row {row[0]!r} has an empty cell"
+        assert "→" in row[4], f"row {row[0]!r}: the lane cell does not state reachability"
 
 
 # --- tools/a0_instances.py: fields (a rendered document in, facts out) ------
@@ -699,8 +889,8 @@ RENDER = {
             "image": "pmoves-agent-zero:latest",
             "networks": {"pmoves_bus": None, "pmoves_api": None, "pmoves_external": None},
             "environment": {
-                "A0_SET_chat_model": "http://pmoves-ollama:11434/v1/gemma4:31b",
-                "A0_SET_utility_model": "http://pmoves-ollama:11434/v1/qwen3.6:27b-q4_K_M",
+                "A0_SET_chat_model": "http://pmoves-ollama:11434/v1/qwen3-coder-next:latest",
+                "A0_SET_utility_model": "http://pmoves-ollama:11434/v1/qwen3:30b-a3b-q4_K_M",
                 "A0_SET_mcp_servers": '{"cipher": {"url": "http://cipher-api:8105/mcp"}}',
                 "A0_SET_chat_model_ctx_len": "32768",
             },
@@ -808,8 +998,8 @@ def test_tool_output_evals_in_strict_bash_including_an_empty_list(capsys, monkey
 # --- tools/a0_instances.py: which lane will be used (finding 5) --------------
 
 OPERATOR_UID, RUNTIME_UID = 1000, 65532
-DEFAULT_CHAT_URL = "http://pmoves-ollama:11434/v1/gemma4:31b"
-DEFAULT_UTILITY_URL = "http://pmoves-ollama:11434/v1/qwen3.6:27b-q4_K_M"
+DEFAULT_CHAT_URL = "http://pmoves-ollama:11434/v1/qwen3-coder-next:latest"
+DEFAULT_UTILITY_URL = "http://pmoves-ollama:11434/v1/qwen3:30b-a3b-q4_K_M"
 STACK_COMPOSE = (
     "services:\n  pmoves-ollama:\n    image: x\n  tensorzero-gateway:\n    image: y\n"
     "networks:\n  pmoves_ollama:\n  nats:\nvolumes:\n  pmoves-ollama-models: {}\n  nats: {}\n"
@@ -879,11 +1069,11 @@ def test_lane_is_the_live_presets_when_one_exists_else_the_variant(tree, tmp_pat
     code, values, _err = _lane(tree, _render(usr), capsys)
     assert code == 0
     assert values["lane_source"] == "variant" and "presets-a0-spark.yaml" in values["lane_presets"]
-    assert values["lane_chat"] == "ollama gemma4:31b @ http://pmoves-ollama:11434"
+    assert values["lane_chat"] == "ollama qwen3-coder-next:latest @ http://pmoves-ollama:11434"
     assert values["lane_compose_hosts"] == ["pmoves-ollama"] and values["lane_external_hosts"] == []
 
     switched = (PRESETS_DIR / "model-presets-a0-spark.yaml").read_text(encoding="utf-8").replace(
-        "name: gemma4:31b", "name: qwen3:8b")
+        "name: qwen3-coder-next:latest", "name: qwen3:8b")
     _live(usr, switched)
     code, values, _err = _lane(tree, _render(usr), capsys)
     assert code == 0
@@ -948,16 +1138,16 @@ def test_lane_conflicts_only_on_a_real_override(tree, tmp_path, capsys):
     # 3. A0_SPARK_CHAT_MODEL=qwen3:8b: the env says one model, the lane another.
     code, _values, err = _lane(tree, _render(usr, chat_url="http://pmoves-ollama:11434/v1/qwen3:8b"), capsys)
     assert code == 3
-    assert "A0 2.5 ignores it" in err and "gemma4:31b" in err and "qwen3:8b" in err
+    assert "A0 2.5 ignores it" in err and "qwen3-coder-next:latest" in err and "qwen3:8b" in err
 
     # 4. PMOVES_OLLAMA_BASE_URL=http://elsewhere:11434: another host entirely.
-    elsewhere = "http://elsewhere:11434/v1/gemma4:31b"
-    assert _lane(tree, _render(usr, chat_url=elsewhere, utility_url="http://elsewhere:11434/v1/qwen3.6:27b-q4_K_M"),
+    elsewhere = "http://elsewhere:11434/v1/qwen3-coder-next:latest"
+    assert _lane(tree, _render(usr, chat_url=elsewhere, utility_url="http://elsewhere:11434/v1/qwen3:30b-a3b-q4_K_M"),
                  capsys)[0] == 3
 
     # 5. The override is also what the LIVE lane says: consistent, allowed.
     _live(usr, (PRESETS_DIR / "model-presets-a0-spark.yaml").read_text(encoding="utf-8").replace(
-        "name: gemma4:31b", "name: qwen3:8b"))
+        "name: qwen3-coder-next:latest", "name: qwen3:8b"))
     code, values, _err = _lane(tree, _render(usr, chat_url="http://pmoves-ollama:11434/v1/qwen3:8b"), capsys)
     assert code == 0 and values["lane_chat"] == "ollama qwen3:8b @ http://pmoves-ollama:11434"
 
@@ -971,8 +1161,8 @@ def test_lane_conflict_is_a_distinct_exit_status_through_main(tree, tmp_path, mo
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(_render(tmp_path / "usr", chat_url=None))))
     capsys.readouterr()
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(
-        _render(tmp_path / "usr", chat_url="http://elsewhere:11434/v1/gemma4:31b",
-                utility_url="http://elsewhere:11434/v1/qwen3.6:27b-q4_K_M"))))
+        _render(tmp_path / "usr", chat_url="http://elsewhere:11434/v1/qwen3-coder-next:latest",
+                utility_url="http://elsewhere:11434/v1/qwen3:30b-a3b-q4_K_M"))))
     monkeypatch.setenv("PMOVES_DIR", str(tree))
     assert tool.main(["lane", "a0-spark"]) == 3
     assert "ignores it" in capsys.readouterr().err
@@ -1170,9 +1360,9 @@ def _fake_exec(codes: list[str], seen: list[list[str]]):
 
 def test_lane_request_shapes_are_one_token_and_provider_aware():
     tool = _load_tool("a0_instances_request")
-    ollama = tool.lane_request({"provider": "ollama", "name": "gemma4:31b", "api_base": "http://pmoves-ollama:11434/"})
+    ollama = tool.lane_request({"provider": "ollama", "name": "qwen3-coder-next:latest", "api_base": "http://pmoves-ollama:11434/"})
     assert ollama["url"] == "http://pmoves-ollama:11434/api/chat" and ollama["key_var"] is None
-    assert json.loads(ollama["body"]) == {"model": "gemma4:31b", "messages": [{"role": "user", "content": "ping"}],
+    assert json.loads(ollama["body"]) == {"model": "qwen3-coder-next:latest", "messages": [{"role": "user", "content": "ping"}],
                                           "stream": False, "options": {"num_predict": 1}}
     tz = tool.lane_request({"provider": "tensorzero", "name": "tensorzero::model_name::chat_zai_glm53",
                             "api_base": "http://tensorzero-gateway:3000/openai/v1"})
@@ -1213,13 +1403,13 @@ def test_check_connector_fails_on_every_way_the_connector_can_be_absent(answer, 
 
 @pytest.mark.parametrize("status, provider, failed, undecided, marker", [
     ("200", "ollama", False, False, "-> 200"),
-    ("404", "ollama", True, False, "model-pull MODEL=gemma4:31b"),
+    ("404", "ollama", True, False, "model-pull MODEL=qwen3-coder-next:latest"),
     ("000", "ollama", True, False, "network position of the instance"),
     ("401", "zai_coding", True, False, "provider key rejected"),
 ])
 def test_check_lane_reports_status_only_and_fails_when_dead(status, provider, failed, undecided, marker):
     tool = _load_tool("a0_instances_check_lane")
-    slot = {"provider": provider, "name": "gemma4:31b", "api_base": "" if provider != "ollama"
+    slot = {"provider": provider, "name": "qwen3-coder-next:latest", "api_base": "" if provider != "ollama"
             else "http://pmoves-ollama:11434"}
     lines, got_failed, got_undecided = tool.check_lane(
         "chat", slot, "docker", "pmoves-a0-spark", run=_fake_exec([status], []))
@@ -1278,8 +1468,8 @@ def _prove(tree: Path, tmp_path: Path, codes: list[str], connector: int | Except
 def test_prove_passes_only_when_the_connector_and_every_lane_answer(tree, tmp_path):
     code, out, seen = _prove(tree, tmp_path, ["200", "200"])
     assert code == 0 and "verdict   : PASS" in out
-    assert "connector : OK" in out and _row("chat") + "ollama gemma4:31b" in out
-    assert _row("utility") + "ollama qwen3.6:27b-q4_K_M" in out
+    assert "connector : OK" in out and _row("chat") + "ollama qwen3-coder-next:latest" in out
+    assert _row("utility") + "ollama qwen3:30b-a3b-q4_K_M" in out
     assert _row("lane") + "live presets" in out and _row("embedding") in out
     assert len(seen) == 2, "one completion per model lane (chat, utility)"
     # ... and it is the lane's own endpoint, hit from inside the instance.
@@ -1293,8 +1483,8 @@ def test_prove_fails_when_a_lane_is_dead_even_though_healthz_would_be_200(tree, 
     code, out, _seen = _prove(tree, tmp_path, ["200", "404"])
     assert code == 1 and "verdict   : FAIL" in out
     assert "connector : OK" in out
-    assert _row("utility") + "ollama qwen3.6:27b-q4_K_M @ http://pmoves-ollama:11434 -> 404" in out
-    assert "model-pull MODEL=qwen3.6:27b-q4_K_M" in out
+    assert _row("utility") + "ollama qwen3:30b-a3b-q4_K_M @ http://pmoves-ollama:11434 -> 404" in out
+    assert "model-pull MODEL=qwen3:30b-a3b-q4_K_M" in out
 
 
 def test_prove_fails_when_the_connector_path_404s(tree, tmp_path):
@@ -1304,7 +1494,7 @@ def test_prove_fails_when_the_connector_path_404s(tree, tmp_path):
 
 def test_prove_follows_the_lane_the_instance_persisted_not_the_default(tree, tmp_path):
     switched = (PRESETS_DIR / "model-presets-a0-spark.yaml").read_text(encoding="utf-8").replace(
-        "name: gemma4:31b", "name: qwen3:8b")
+        "name: qwen3-coder-next:latest", "name: qwen3:8b")
     _code, out, seen = _prove(tree, tmp_path, ["200", "200"], live=switched)
     assert _row("chat") + "ollama qwen3:8b" in out and json.loads(seen[0][-1])["model"] == "qwen3:8b"
 
@@ -1546,12 +1736,12 @@ def test_only_the_falsy_spellings_reach_the_start_line(stage, spelling):
 def test_script_checks_the_lane_it_will_use_and_says_which(stage):
     result = stage.run(dry_run="1")
     assert "lane: variant presets" in result.stdout and "selection \"Default\"" in result.stdout
-    assert "chat      ollama gemma4:31b @ http://pmoves-ollama:11434" in result.stdout
+    assert "chat      ollama qwen3-coder-next:latest @ http://pmoves-ollama:11434" in result.stdout
     assert "reach: a0-spark -> pmoves-ollama on: pmoves_api pmoves_external (deadbeef0000)" in result.stdout
     # With a live file, THAT is the lane that is named and checked.
     stage.presets.parent.mkdir(parents=True)
     stage.presets.write_text((PRESETS_DIR / "model-presets-a0-spark.yaml").read_text(encoding="utf-8")
-                             .replace("name: gemma4:31b", "name: qwen3:8b"), encoding="utf-8")
+                             .replace("name: qwen3-coder-next:latest", "name: qwen3:8b"), encoding="utf-8")
     result = stage.run(dry_run="1")
     assert "lane: live presets" in result.stdout and "chat      ollama qwen3:8b" in result.stdout
     assert "live file kept" in result.stdout

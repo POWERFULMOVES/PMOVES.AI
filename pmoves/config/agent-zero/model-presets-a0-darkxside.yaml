@@ -22,6 +22,18 @@
 #                    built on, so the lane that needs no endpoint is used.
 #   'Cloud: GLM-5.3 (TensorZero)'  a second lane by name (in-network gateway),
 #                    selectable when the coding plan is unavailable.
+#   'Local: SPARK (compose Ollama)'
+#                    a third lane by name, the pull-free local option: the two
+#                    tags the compose Ollama on SPARK already holds
+#                    (qwen3-coder-next:latest, qwen3:30b-a3b-q4_K_M -- the
+#                    same Default as model-presets-a0-spark.yaml). This
+#                    instance binds no local weights of its own, so the
+#                    operator decision of 2026-12-22 (first bring-up on
+#                    already-pulled tags) changes nothing in Default; the
+#                    local lane is here to be SELECTED when the cloud key is
+#                    not on the node. Reachable: a0-darkxside joins pmoves_api
+#                    with pmoves-ollama. The larger suits (gemma4:31b,
+#                    qwen3.6:27b-q4_K_M) stay later options once pulled.
 #
 # A preset named `Default` must exist (A0 v2 contract; without one A0's
 # migration installs upstream's paid OpenRouter default).
@@ -73,6 +85,36 @@
     name: tensorzero::model_name::chat_zai_glm53
     api_base: http://tensorzero-gateway:3000/openai/v1
     ctx_length: 128000
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
+- name: 'Local: SPARK (compose Ollama)'
+  chat:
+    provider: ollama
+    name: qwen3-coder-next:latest
+    api_base: http://pmoves-ollama:11434
+    ctx_length: 32768
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: ollama
+    name: qwen3:30b-a3b-q4_K_M
+    api_base: http://pmoves-ollama:11434
+    ctx_length: 32768
     ctx_input: 0.7
     rl_requests: 0
     rl_input: 0
