@@ -63,7 +63,7 @@
           "parameters": [
             {
               "name": "ordering",
-              "value": "-date"
+              "value": "-datetime_start"
             },
             {
               "name": "limit",
@@ -89,7 +89,7 @@
           "parameters": [
             {
               "name": "content",
-              "value": "=Daily health check-in sent. Last workout: {{ $json.results ? $json.results[0]?.date || 'none logged' : 'none logged' }}"
+              "value": "=Daily health check-in sent. Last workout: {{ $json.results ? $json.results[0]?.datetime_start || 'none logged' : 'none logged' }}"
             },
             {
               "name": "username",
