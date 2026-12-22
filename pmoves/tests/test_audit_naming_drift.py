@@ -94,19 +94,38 @@ def test_cards_summary_active_count_matches_seed() -> None:
 
 @pytest.mark.skipif(not SCRIPT.exists(), reason="audit script not present")
 def test_pem_misuse_count_matches_sitrep() -> None:
-    """SITREP §2 enumerates 8 workflows w/ 10 GH_APP_SEC misuse sites.
+    """Snapshot of audit-detected GH_APP_SEC-in-``private-key:`` sites.
 
-    The audit's ``workflow.pem_misuse`` check matches only the
-    ``secrets.GH_APP_SEC`` context, so it detects 9 of the 10 sites; the
+    SITREP §2 originally enumerated 8 workflows w/ 10 ``GH_APP_SEC`` misuse
+    sites; the audit's ``workflow.pem_misuse`` check matches only the
+    ``secrets.GH_APP_SEC`` context, so it detected 9 of the 10 — the
     ``integrations-ghcr.yml`` site passes the misused key via
-    ``env.GH_APP_SEC`` and is a known audit false-negative (see
+    ``env.GH_APP_SEC`` and remains a known audit false-negative (see
     ``CREDENTIAL_AND_DRIFT_SITREP.md`` §2). This guard tracks the
     audit-detected count.
+
+    2026-12-21 refresh: 9 -> 16 (13 files). The drift accumulated on main
+    between the #1970 snapshot (41e4b62ac, 2026-07-05) and 2026-12 — seven
+    new audit-detected sites landed with new/expanded GitHub-App workflows
+    (commit that introduced each site):
+
+    - ``app-pr-approve.yml`` (73971fde3, 2026-09-28)
+    - ``branch-protection-drift.yml`` (3b314aa2d, #2569, 2026-08-15)
+    - ``branch-protection-ruleset-sync.yml`` (8cacaa28d, #2568, 2026-08-15)
+    - ``branch-protection-sync.yml`` second site (00f9f30d0, #3158, 2026-09-23)
+    - ``build-nats-workers.yml`` (c411d598f, 2026-07-08)
+    - ``gh-app-installation-audit.yml`` (db3fc4b95, #3445, 2026-11-02)
+    - ``review-collect.yml`` (94cb6cf8c, #2479, 2026-08-08)
+
+    Not the 2026-12-21 merge wave: ``git grep`` counts 16 sites already at
+    pre-wave 16ae859e8. Every site passes ``secrets.GH_APP_SEC`` where the
+    canonical ``GH_APP_PRIVATE_KEY`` PEM is expected — real findings, no
+    counter false positives.
     """
     _run_audit()
     data = json.loads(DRIFT_REPORT.read_text(encoding="utf-8"))
     pem_findings = [f for f in data["findings"] if f["check"] == "workflow.pem_misuse"]
-    assert len(pem_findings) == 9
+    assert len(pem_findings) == 16
 
 
 # Unit tests for helpers — import directly
