@@ -254,8 +254,18 @@ GHCR `ghcr.io/powerfulmoves/pmoves-agent-zero` publishes `latest` / `pmoves-late
 **Model presets.** `make -C pmoves a0-model-sync` / `a0-model-sync-check` generate / check
 `pmoves/data/agent-zero/usr/plugins/_model_config/presets.yaml` from the model registry.
 `INSTANCE=` selects a registered usr dir (`INSTANCE=darkxside-inst` maps to
-`A0INST_USR_DIR`: `models_sync.py:401`, `pmoves/docs/MODEL_PRESET_LIFECYCLE.md:52`) and
+`A0INST_USR_DIR`: `models_sync.py:444`, `pmoves/docs/MODEL_PRESET_LIFECYCLE.md:56`) and
 `OUT=` names an arbitrary target file.
+
+Agent Zero also writes this file. Upstream's `_model_config` startup migration rewrites it
+whenever it is not in A0's canonical form, or when `config.json` selects a preset that no
+longer exists. It writes in place, so a file the runtime uid (65532) cannot write stops the
+runtime with EACCES. `pmoves-agent-zero-1` exited 3 this way on 2026-12-22, after a
+`git pull` replaced the tracked file as the host user. Since then the generator emits the
+canonical form, `a0-model-sync` replaces the file by atomic rename, and the wrapper re-homes
+the two `_model_config` files before the runtime starts. Upstream sources and the
+measurements are in `pmoves/docs/MODEL_PRESET_LIFECYCLE.md` § "Agent Zero writes this file
+too".
 
 `make -C pmoves a0-model-sync-check` on 5090:
 
