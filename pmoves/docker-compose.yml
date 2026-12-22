@@ -2350,7 +2350,12 @@ services:
       nats:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python3", "-c", "import os; exit(0 if os.path.exists('/proc/1/cmdline') else 1)"]
+      # Readiness, not existence: /healthz answers 200 only while the NATS leg
+      # is connected AND subscribed (503 otherwise), so a dead broker marks this
+      # container unhealthy. See danger-room/anti-patterns.md
+      # (green-healthz-dead-deps). Port is HEALTH_PORT's default in main.py;
+      # container-internal only, never published.
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8127/healthz', timeout=5)"]
       interval: 30s
       timeout: 10s
       retries: 3
