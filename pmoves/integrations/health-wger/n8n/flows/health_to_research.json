@@ -12,7 +12,7 @@
     },
     {
       "parameters": {
-        "url": "={{ $env.WGER_BASE_URL }}/api/v2/workoutsession/",
+        "url": "={{ $env.WGER_BASE_URL }}/api/v2/workoutsession/?ordering=-datetime_start&limit=20",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
