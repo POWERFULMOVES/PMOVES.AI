@@ -38,8 +38,10 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -840,6 +842,55 @@ def _archive_live_presets(out_path: Path, review_dir: Path, prefix: str) -> Path
     return bak
 
 
+def _replacement_mode(parent: Path, current_mode: int | None) -> int:
+    """Permission bits for the replaced live presets file.
+
+    Same rule as pmoves/services/agent_zero/usr_writable.py (the A0 side):
+    never grant more than the directory already grants. 0o666 only in a
+    world-writable directory without the sticky bit, where anyone can already
+    replace the file; otherwise keep the existing bits plus owner rw, and a
+    brand-new file gets the umask exactly as ``write_text`` would.
+    """
+    dir_mode = parent.stat().st_mode
+    if dir_mode & stat.S_IWOTH and not dir_mode & stat.S_ISVTX:
+        return 0o666
+    if current_mode is None:
+        mask = os.umask(0)
+        os.umask(mask)
+        return 0o666 & ~mask
+    return (stat.S_IMODE(current_mode) & 0o777) | 0o600
+
+
+def _replace_live_presets(out_path: Path, payload: str) -> None:
+    """Write the live presets by atomic replace, never in place.
+
+    The file lives in A0's bind-mounted usr tree and has two writers with
+    different uids: this tool (the host user) and A0's upstream _model_config
+    startup migration (runtime uid 65532). An in-place ``open("w")`` needs
+    write permission on the FILE, which only its last writer reliably has, so
+    after A0 rewrote the file a host sync failed with EACCES (and the reverse
+    crashed A0, 2026-12-22). ``os.replace`` needs it on the DIRECTORY only,
+    and a reader never sees a half-written file.
+    """
+    parent = out_path.parent
+    try:
+        current_mode: int | None = out_path.stat().st_mode
+    except FileNotFoundError:
+        current_mode = None
+    mode = _replacement_mode(parent, current_mode)
+    fd, tmp = tempfile.mkstemp(dir=parent, prefix=f".{out_path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, out_path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
 def _check_undecided(manifest: dict, reason: str, message: str) -> None:
     """--check cannot reach a verdict: exit 2 (UNDECIDED), never 1 (drift)."""
     manifest["check"] = "undecided"
@@ -1022,7 +1073,7 @@ def _write_a0_presets(
             bak = _archive_live_presets(out_path, review_dir, prefix)
             print(f"backup: {bak}")
             manifest["backup"] = str(bak)
-        out_path.write_text(payload, encoding="utf-8")
+        _replace_live_presets(out_path, payload)
         print(f"wrote {out_path}")
         manifest["applied"] = True
     print(f"template: {A0_PRESETS_TEMPLATE}")

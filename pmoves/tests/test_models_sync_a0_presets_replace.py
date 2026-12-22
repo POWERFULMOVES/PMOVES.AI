@@ -1,0 +1,95 @@
+"""a0-model-sync replaces the live presets file; it never writes it in place.
+
+The live file sits in A0's bind-mounted usr tree and has two writers with
+different uids: this tool (the host user) and A0's upstream _model_config
+startup migration (runtime uid 65532). An in-place ``write_text`` needs write
+permission on the file, which only its last writer reliably has. A mode-0444
+file stands in for "owned by the other uid" (non-root process: same EACCES).
+"""
+from __future__ import annotations
+
+import importlib.util
+import os
+import stat
+from pathlib import Path
+
+import pytest
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location(
+    "models_sync_a0_presets_replace", REPO_ROOT / "pmoves" / "tools" / "models" / "models_sync.py")
+assert SPEC is not None and SPEC.loader is not None
+ms = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(ms)
+
+pytestmark = pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() == 0,
+    reason="permission semantics need a non-root POSIX process",
+)
+
+ROWS = [{"service_name": "agent_zero", "function_name": "chat", "model_type": "chat",
+         "model_id": "qwen2.5:14b", "provider_name": "ollama", "provider_type": "ollama",
+         "context_length": 32768}]
+
+
+@pytest.fixture
+def plugin(tmp_path, monkeypatch):
+    monkeypatch.setattr(ms, "ROOT", tmp_path / "root")  # review/backup copies stay in tmp
+    d = tmp_path / "usr" / "plugins" / "_model_config"
+    d.mkdir(parents=True)
+    yield d
+    d.chmod(0o700)
+    for p in d.iterdir():
+        p.chmod(0o600)
+
+
+def test_sync_replaces_a_live_file_it_cannot_write_in_place(plugin):
+    plugin.chmod(0o777)  # the shared usr dir on the node
+    out = plugin / "presets.yaml"
+    out.write_text("- name: Default\n  chat: {}\n", encoding="utf-8")
+    out.chmod(0o444)  # last written by A0 (uid 65532, 0644): not ours to open("w")
+
+    ms._write_a0_presets(ROWS, [], out, apply=True)
+
+    assert [p["name"] for p in yaml.safe_load(out.read_text(encoding="utf-8"))][0] == "Default"
+    assert "qwen2.5:14b" in out.read_text(encoding="utf-8")
+    # World-writable dir: 0666 so A0's in-place rewrite works on our file too.
+    assert stat.S_IMODE(out.stat().st_mode) == 0o666
+    assert sorted(p.name for p in plugin.iterdir()) == ["presets.yaml"], "no temp file left"
+
+
+def test_new_file_in_world_writable_dir_is_rewritable_by_the_runtime(plugin):
+    plugin.chmod(0o777)
+    out = plugin / "presets.yaml"
+
+    ms._write_a0_presets(ROWS, [], out, apply=True)
+
+    assert stat.S_IMODE(out.stat().st_mode) == 0o666
+
+
+def test_mode_is_kept_when_dir_is_not_world_writable(plugin):
+    plugin.chmod(0o755)
+    out = plugin / "presets.yaml"
+    out.write_text("- name: Default\n  chat: {}\n", encoding="utf-8")
+    out.chmod(0o640)
+
+    ms._write_a0_presets(ROWS, [], out, apply=True)
+
+    assert stat.S_IMODE(out.stat().st_mode) == 0o640
+    assert "qwen2.5:14b" in out.read_text(encoding="utf-8")
+
+
+def test_check_mode_still_writes_nothing(plugin):
+    plugin.chmod(0o777)
+    out = plugin / "presets.yaml"
+    out.write_text("- name: Default\n  chat: {}\n", encoding="utf-8")
+    out.chmod(0o444)
+    inode = out.stat().st_ino
+
+    with pytest.raises(SystemExit) as exc:
+        ms._write_a0_presets(ROWS, [], out, check=True)
+
+    assert exc.value.code == 1  # drift reported, nothing replaced
+    assert out.stat().st_ino == inode
+    assert stat.S_IMODE(out.stat().st_mode) == 0o444
