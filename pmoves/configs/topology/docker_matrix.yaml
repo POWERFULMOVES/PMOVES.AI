@@ -1921,8 +1921,15 @@ services:
       - Dockerfile
     roots:
       - pmoves/services
-    overlays: []
-    # NOTE: no compose overlay declares this service
+    overlays:
+      - overlay: workers
+        compose_key: shape-attestation-bridge
+        paths:
+          - pmoves/docker-compose.workers.yml
+      - overlay: main
+        compose_key: shape-attestation-bridge
+        paths:
+          - pmoves/docker-compose.yml
     guard_paths: []
     known_road_domains:
       - compose

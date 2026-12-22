@@ -155,6 +155,53 @@ services:
         limits:
           cpus: '0.5'
           memory: 256M
+  shape-attestation-bridge:
+    <<: *tier-worker-hardened
+    build: ./services/shape-attestation-bridge
+    restart: unless-stopped
+    environment:
+    - NATS_URL=${NATS_URL}
+    - CHIT_PASSPHRASE=${CHIT_PASSPHRASE:-}
+    - PMOVES_NODE_ID=${PMOVES_NODE_ID:-unknown}
+    - HIRAG_NAMESPACE=${HIRAG_NAMESPACE:-default}
+    - ATTEST_SUBSCRIBE_SUBJECT=${ATTEST_SUBSCRIBE_SUBJECT:-content.lexicon.shaped.v1}
+    - ATTESTED_SUBJECT=${ATTESTED_SUBJECT:-content.provenance.attested.v1}
+    - ACCEPTED_SUBJECT=${ACCEPTED_SUBJECT:-content.hirag.accepted.v1}
+    # Host environment leak guard (see x-host-leak-guard docs above)
+    - SSL_CERT_FILE=
+    - SSL_CERT_DIR=
+    - REQUESTS_CA_BUNDLE=
+    - CURL_CA_BUNDLE=
+    - NODE_EXTRA_CA_CERTS=
+    - HTTP_PROXY=
+    - HTTPS_PROXY=
+    - NO_PROXY=
+    - PMOVES_NETWORKS=pmoves_app,pmoves_bus
+    profiles:
+    - workers
+    - orchestration
+    networks:
+    - pmoves_app
+    - pmoves_bus
+    depends_on:
+      nats:
+        condition: service_healthy
+    healthcheck:
+      # Readiness, not existence: /healthz answers 200 only while the NATS leg
+      # is connected AND subscribed (503 otherwise), so a dead broker marks this
+      # container unhealthy. See danger-room/anti-patterns.md
+      # (green-healthz-dead-deps). Port is HEALTH_PORT's default in main.py;
+      # container-internal only, never published.
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8127/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
   persona-thirdref:
     <<: *tier-worker-hardened
     build:
