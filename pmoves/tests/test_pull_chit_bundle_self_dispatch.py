@@ -16,12 +16,32 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import sys
+
 import pytest
+from pmoves.tools import chit_bundle_crypto as cbc
 from pmoves.tools.bash_resolver import resolve_bash  # never System32's WSL stub
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "pull_chit_bundle.sh"
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+
+# Artifacts are SEALED since the bundle-encryption fix: the fake `gh run
+# download` serves a real envelope per run id, sealed with a FAKE key.
+FAKE_KEY = "fake-bundle-key-for-tests-ONLY-not-real-0123456789"
+PLAINTEXT = b'{"k": "v"}'
+
+
+@pytest.fixture(scope="module")
+def envelopes(tmp_path_factory):
+    d = tmp_path_factory.mktemp("envelopes")
+    for run_id in ("200", "300"):
+        env = cbc.seal_bundle(PLAINTEXT, FAKE_KEY, aad={
+            "repo": "POWERFULMOVES/PMOVES.AI", "run_id": run_id, "target": "b850",
+            "workflow": "sync-secrets-local.yml"})
+        (d / run_id).mkdir()
+        (d / run_id / "env.cgp.json.enc").write_text(json.dumps(env), encoding="utf-8")
+    return d
 
 # Fake gh answers the script's full query surface. State:
 #   run 100 = old success (expired bundle), createdAt 2026-11-01
@@ -101,16 +121,26 @@ case "$1 $2" in
     [ "${FAKE_STUCK:-0}" = 1 ] && exit 1
     exit "${FAKE_WATCH_RC:-0}" ;;
   "run download")
+    id="$3"
     while [ $# -gt 0 ]; do [ "$1" = --dir ] && d="$2"; shift; done
-    mkdir -p "$d"; echo '{"k": "v"}' > "$d/env.cgp.json" ;;
+    mkdir -p "$d"; cp "$FAKE_ENVELOPES/$id/env.cgp.json.enc" "$d/env.cgp.json.enc" ;;
   "api repos/"*)
+    # post-jq "name<TAB>id<TAB>digest"
     case "$2" in
-      */runs/200/*) echo chit-bundle-b850-200 ;;
-      */runs/300/*) echo chit-bundle-b850-300 ;;
+      */runs/200/*) printf 'chit-bundle-b850-200\t9200\tsha256:%064d\n' 200 ;;
+      */runs/300/*) printf 'chit-bundle-b850-300\t9300\tsha256:%064d\n' 300 ;;
       *) echo "" ;;
     esac ;;
 esac
 """
+
+
+@pytest.fixture(autouse=True)
+def _envelopes_env(envelopes, monkeypatch):
+    monkeypatch.setenv("FAKE_ENVELOPES", str(envelopes))
+    monkeypatch.setenv("CHIT_BUNDLE_KEY", FAKE_KEY)
+    monkeypatch.setenv("PMOVES_PY", sys.executable)
+    monkeypatch.delenv("CHIT_BUNDLE_KEY_FILE", raising=False)
 
 
 def _run(tmp_path: Path, **env_extra: str) -> tuple[subprocess.CompletedProcess, str]:
