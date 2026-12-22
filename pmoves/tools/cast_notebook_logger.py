@@ -35,7 +35,7 @@ import argparse
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 import httpx
@@ -45,6 +45,25 @@ def _env(name: str, default: str) -> str:
     """Get environment variable with default."""
     v = os.getenv(name)
     return v.strip() if v else default
+
+
+class NotebookResolutionError(RuntimeError):
+    """A cast event was NOT written because its notebook could not be resolved.
+
+    ``log_cast_event`` raises this instead of returning ``None`` when the
+    notebook name has no record (or the notebook list cannot be fetched). The
+    caller asked for a log write; returning ``None`` here made "no such
+    notebook" indistinguishable from a failed POST and let the caller carry on
+    believing the event was logged.
+    """
+
+    def __init__(self, notebook: str) -> None:
+        """Name the notebook that was asked for; the cause is on stderr already."""
+        self.notebook = notebook
+        super().__init__(
+            f"cast-notebook: event NOT logged - notebook {notebook!r} could not be resolved "
+            "(not found, or the notebook list could not be fetched)"
+        )
 
 
 class CastNotebookLogger:
@@ -140,13 +159,20 @@ class CastNotebookLogger:
             notebook: Notebook name (uses default if not specified).
 
         Returns:
-            Source ID if successful, None otherwise.
+            Source ID if successful, None if the write itself failed.
+
+        Raises:
+            NotebookResolutionError: the target notebook has no record, or the
+                notebook list could not be fetched. Nothing was written.
         """
-        timestamp = datetime.utcnow().isoformat() + "Z"
+        # datetime.utcnow() is deprecated (removal scheduled); same wire format.
+        timestamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "") + "Z"
         notebook_name = notebook or self.default_notebook
         notebook_id = self._resolve_notebook_id(notebook_name)
         if not notebook_id:
-            return None
+            # Loud on purpose: this is a dropped log write. The resolver has
+            # already said why on stderr; returning None here hid it.
+            raise NotebookResolutionError(notebook_name)
 
         # Create human-readable title
         if error:
@@ -275,6 +301,10 @@ class CastNotebookLogger:
 
         Returns:
             Source ID if successful.
+
+        Raises:
+            NotebookResolutionError: the default notebook has no record; nothing
+                was logged.
         """
         return self.log_cast_event(
             event_type="voice_cast_completed",
@@ -304,6 +334,10 @@ class CastNotebookLogger:
 
         Returns:
             Source ID if successful.
+
+        Raises:
+            NotebookResolutionError: the default notebook has no record; nothing
+                was logged.
         """
         return self.log_cast_event(
             event_type="voice_cast_failed",
@@ -409,17 +443,22 @@ def main(argv: Optional[list[str]] = None) -> int:
             sys.stderr.write(f"ERROR: Invalid JSON metadata: {args.metadata}\n")
             return 1
 
-    # Log event
-    source_id = logger.log_cast_event(
-        event_type=args.event,
-        device=args.device,
-        text=args.text,
-        voice=args.voice,
-        duration_ms=args.duration,
-        error=args.error,
-        metadata=metadata,
-        notebook=args.notebook,
-    )
+    # Log event. An unresolved notebook is an error, not a quiet no-op: the
+    # CLI exits non-zero and says which notebook was missing.
+    try:
+        source_id = logger.log_cast_event(
+            event_type=args.event,
+            device=args.device,
+            text=args.text,
+            voice=args.voice,
+            duration_ms=args.duration,
+            error=args.error,
+            metadata=metadata,
+            notebook=args.notebook,
+        )
+    except NotebookResolutionError as exc:
+        sys.stderr.write(f"\u2717 Event NOT logged: {exc}\n")
+        return 1
 
     if source_id:
         sys.stderr.write(f"✓ Logged to Open-Notebook: {source_id}\n")
