@@ -70,6 +70,62 @@ from node_identity import (  # noqa: E402
 SNAKE = re.compile(r"^[a-z][a-z0-9_]*$")
 KEBAB = re.compile(r"^[a-z0-9][a-z0-9.-]*$")
 
+# Launcher scripts that may bind a node identity, and the two invocation
+# shapes that carry the harness key. POSIX launchers call
+# `pm_node_identity <root-var> <harness-key> <launcher-basename>`; the
+# generated PowerShell/cmd launchers pass `--harness <harness-key>` to the
+# node-identity tool directly. Only files named *pmoves* in the two launcher
+# directories are scanned -- pm-node-identity.sh (the helper definition) and
+# the deploy/provision/tests fixtures do not match the filter or the
+# invocation shape.
+_LAUNCHER_DIRS = ("pmoves/scripts", "deploy/provision")
+_LAUNCHER_SUFFIXES = (".sh", ".ps1", ".cmd", "")  # "" = hand scripts (crush-pmoves)
+_SH_IDENTITY_CALL = re.compile(
+    r"\bpm_node_identity\s+\S+\s+([A-Za-z0-9][A-Za-z0-9_-]*)")
+_PS_HARNESS_FLAG = re.compile(r"--harness[= ]([A-Za-z0-9][A-Za-z0-9_-]*)")
+
+
+def scan_launcher_harness_keys(root: Path) -> dict[str, list[str]]:
+    """Harness keys the launchers actually request, read from the launchers.
+
+    Derived at validation time from the pm_node_identity invocation lines
+    (POSIX launchers) and the --harness flags (generated PowerShell/cmd
+    launchers) -- deliberately NOT a hand-maintained set. The snapshot form
+    of this data drifted as soon as a fourth launcher family landed: kilo,
+    hermes and codex pass harness keys no frozenset ever recorded, so a
+    vocabulary declaration for them was rejected as unreachable while its
+    launcher worked. Scanning the surface itself cannot drift (2026-12-21
+    review ruling: no frozen set; use the same surface the old comment
+    claimed to verify by grep).
+
+    Comment lines are skipped in both dialects (claude-pmoves.sh narrates
+    "--harness" in prose without invoking it). Returns
+    {harness_key: [launcher paths that request it]}.
+    """
+    requested: dict[str, list[str]] = {}
+    for rel_dir in _LAUNCHER_DIRS:
+        base = root / rel_dir
+        if not base.is_dir():
+            continue
+        for path in sorted(base.iterdir()):
+            if not path.is_file() or "pmoves" not in path.name:
+                continue
+            if path.suffix not in _LAUNCHER_SUFFIXES:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for line in text.splitlines():
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if path.suffix in (".ps1", ".cmd"):
+                    match = _PS_HARNESS_FLAG.search(line)
+                else:
+                    match = _SH_IDENTITY_CALL.search(line)
+                if match:
+                    requested.setdefault(match.group(1), []).append(
+                        str(path.relative_to(root)))
+    return requested
+
 
 def snake_to_kebab(name: str) -> str:
     return name.replace("_", "-")
@@ -406,10 +462,9 @@ def main(argv: list[str]) -> int:
                     errors.append(f"{suit_path.name} [{harness_key}/{role_key}]: {exc}")
 
 
-    # Harness keys the launchers actually request (verified by grepping the
-    # --harness invocations in pmoves/scripts/claude-pmoves.sh, crush-pmoves,
-    # and the generated minimax-pmoves launcher).
-    _LAUNCHER_HARNESSES = frozenset({"claude-code", "crush", "kimi", "minimax-code"})
+    # Harness keys the launchers actually request -- derived from the launchers
+    # themselves (see scan_launcher_harness_keys), never hand-listed.
+    launcher_harnesses = scan_launcher_harness_keys(ROOT)
 
     # 5. Vocabulary default_identity -> registry/teams coupling --------------
     # `node-vocabulary.yaml` declares WHO a session on a node is:
@@ -502,11 +557,12 @@ def main(argv: list[str]) -> int:
             # launchers request fixed keys (claude-pmoves: --harness
             # claude-code; crush-pmoves: --harness crush); a misspelled key
             # (claude_code) validates its agent fine but can NEVER be
-            # requested, so the declaration is dead at write-time.
-            if harness not in _LAUNCHER_HARNESSES:
+            # requested, so the declaration is dead at write-time. The set of
+            # requested keys is scanned from the launchers, not hand-listed.
+            if harness not in launcher_harnesses:
                 errors.append(
                     f"{where}: unknown harness {harness!r} — launchers request "
-                    f"{sorted(_LAUNCHER_HARNESSES)}; a key no launcher passes "
+                    f"{sorted(launcher_harnesses)}; a key no launcher passes "
                     "can never bind, so this declaration is unreachable")
                 continue
 
