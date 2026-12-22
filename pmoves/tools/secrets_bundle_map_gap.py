@@ -121,10 +121,23 @@ DB_INIT_LOCAL: Tuple[str, ...] = (
 )
 EXCEPTIONS.update({name: DB_INIT_LOCAL_REASON for name in DB_INIT_LOCAL})
 
+# The key that SEALS the bundle for upload (pmoves/tools/chit_bundle_crypto.py,
+# step "Seal CGP bundle for upload" in the workflow). A bundle that carries its
+# own key is plaintext with extra steps, so it is read only by that step's env
+# and must have NO row in the allowlist. The workflow's builder also refuses to
+# build if this set intersects its allowlist (belt and braces).
+NEVER_BUNDLE_REASON = (
+    "bundle-sealing key: the key that encrypts the uploaded bundle must never "
+    "travel inside it (read only by the 'Seal CGP bundle' step)"
+)
+NEVER_BUNDLE = frozenset({"CHIT_BUNDLE_KEY"})
+EXCEPTIONS.update({name: NEVER_BUNDLE_REASON for name in NEVER_BUNDLE})
+
 # Names that must have NO workflow row, with the reason reported for each.
 MUST_NOT_MAP: Dict[str, str] = {
     **NODE_LOCAL_REASONS,
     **{name: DB_INIT_LOCAL_REASON for name in DB_INIT_LOCAL},
+    **{name: NEVER_BUNDLE_REASON for name in NEVER_BUNDLE},
 }
 
 # Declared env rows that are not bundle material: OUTPUT_FORMAT is a workflow

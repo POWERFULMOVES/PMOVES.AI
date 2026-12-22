@@ -25,9 +25,14 @@ fi
 
 # 2. Validate API token if set
 if [ -n "$WGER_TOKEN" ] && [ "$WGER_TOKEN" != "GENERATE_FROM_WGER_UI" ]; then
-  STATUS=$(curl -sf -o /dev/null -w "%{http_code}" \
+  # No `-f`: with --fail curl still prints the -w status before exiting 22,
+  # so `|| echo "000"` used to APPEND to it ("401000") and the 401/403 branch
+  # below could never match. `/api/v2/workout/` was also removed upstream
+  # (wger 2.4 renamed workouts to routines), so it answered 404 for every token.
+  STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
     -H "Authorization: Token ${WGER_TOKEN}" \
-    "${WGER_BASE}/api/v2/workout/" 2>/dev/null || echo "000")
+    "${WGER_BASE}/api/v2/routine/" 2>/dev/null) || true
+  STATUS="${STATUS:-000}"
   if [ "$STATUS" = "200" ]; then
     echo "[health-wger] OK: WGER_API_TOKEN is valid"
   elif [ "$STATUS" = "401" ] || [ "$STATUS" = "403" ]; then

@@ -96,6 +96,27 @@ structlog             # graph-linker + 10 other service modules; imported by no 
 neo4j                 # graph-linker/neo4j_client.py; second link in the structlog chain
 jinja2                # 1 file: pmoves/tests/config/test_glances_sitrep_template.py (renders the Glances fetch template as Glances does)
 
+# channel-monitor's runtime imports, reached THROUGH its service modules:
+# youtube_api.py imports googleapiclient and google.oauth2.credentials;
+# monitor.py imports asyncpg, dateutil, feedparser and yt_dlp. None of them is
+# imported by a test file, so the scan that built this file could not see them
+# -- the same blind spot as python-multipart, slowapi, uvicorn and structlog
+# above. google-auth was here only as google-auth-oauthlib's dependency; naming
+# it makes the dependency real instead of a side effect of another package.
+#
+# Measured 2026-12-21, py3.12, the ratchet's own invocation on
+# services/channel-monitor/tests: 0 findings with or without these six. The
+# difference is WHAT runs. Without them the suite passes because its
+# tests/conftest.py stands in for every missing package -- a fake
+# googleapiclient, a fake asyncpg. With them no stand-in is installed and the
+# required gate imports the real libraries.
+google-api-python-client   # channel-monitor/youtube_api.py; imported by no test directly
+google-auth                # channel-monitor/youtube_api.py; was here only via google-auth-oauthlib
+asyncpg                    # channel-monitor/monitor.py; imported by no test directly
+python-dateutil            # channel-monitor/monitor.py (as `dateutil`); imported by no test directly
+feedparser                 # channel-monitor/monitor.py; imported by no test directly
+yt-dlp                     # channel-monitor/monitor.py (as `yt_dlp`); imported by no test directly
+
 # Deliberately NOT installed: torch (3 files). It is a multi-GB download for
 # three tests and would dominate gate runtime. Those modules stay recorded in
 # the ratchet baseline as collection errors rather than being hidden — see
