@@ -93,7 +93,7 @@
           "command": "npx",
           "args": [
             "-y",
-            "@supabase/mcp-server-postgrest@0.1.1",
+            "@supabase/mcp-server-postgrest@0.2.1",
             "--apiUrl",
             "${SUPABASE_REST_URL:-http://localhost:8000/rest/v1}",
             "--apiKey",
@@ -102,7 +102,7 @@
             "public"
           ],
           "client_args": {
-            "kilocode": ["-y", "@supabase/mcp-server-postgrest@0.1.1", "--apiUrl", "${SUPABASE_REST_URL:-http://localhost:8000/rest/v1}", "--apiKey", "${ANON_KEY}", "--schema", "public"]
+            "kilocode": ["-y", "@supabase/mcp-server-postgrest@0.2.1", "--apiUrl", "${SUPABASE_REST_URL:-http://localhost:8000/rest/v1}", "--apiKey", "${ANON_KEY}", "--schema", "public"]
           },
           "disabled_clients": ["kilocode"],
           "_note_kilocode": "KiloCode auto-allows pmoves-supabase_* and can run unattended (kilo run --auto), so it never gets the service-role key: Supabase documents that the service_role key bypasses Row Level Security (https://supabase.com/docs/guides/api/api-keys). Its args carry the canonical ANON_KEY (pmoves/bootstrap/registry.json; SUPABASE_SERVICE_KEY is a sunset alias of SERVICE_ROLE_KEY per CANONICAL_NAMES.md), and the entry is emitted disabled because a table without RLS policies is writable with the anon key too."
@@ -130,7 +130,7 @@
           "command": "npx",
           "args": [
             "-y",
-            "@llmindset/hf-mcp-server@0.3.30"
+            "@llmindset/hf-mcp-server@0.5.8"
           ],
           "env": {
             "HF_TOKEN": "${HF_TOKEN}"
