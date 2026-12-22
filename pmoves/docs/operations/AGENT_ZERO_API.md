@@ -261,8 +261,8 @@ Agent Zero also writes this file. Upstream's `_model_config` startup migration r
 whenever it is not in A0's canonical form, or when `config.json` selects a preset that no
 longer exists. It writes in place, so a file the runtime uid (65532) cannot write stops the
 runtime with EACCES. `pmoves-agent-zero-1` exited 3 this way on 2026-12-22, after a
-`git pull` replaced the tracked file as the host user. Since then the generator emits the
-canonical form, `a0-model-sync` replaces the file by atomic rename, and the wrapper re-homes
+`git pull` replaced the tracked file as the host user. The fix (lane
+`fix/a0-presets-ownership-2026-12-22`): the generator emits the canonical form, `a0-model-sync` replaces the file by atomic rename, and the wrapper re-homes
 the two `_model_config` files before the runtime starts. Upstream sources and the
 measurements are in `pmoves/docs/MODEL_PRESET_LIFECYCLE.md` § "Agent Zero writes this file
 too".
