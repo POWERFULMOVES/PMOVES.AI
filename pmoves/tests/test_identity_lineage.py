@@ -616,6 +616,7 @@ def test_co_owners_resolve_through_the_same_vocabulary_as_signing_authors():
 
 @pytest.mark.parametrize("key,canonical", [
     ("claude_b850", "b850-claude"),
+    ("opencode_spark", "spark-opencode"),
     ("claude_4090", "4090-claude"),
     ("claude_5090", "5090-claude"),
     ("claude_z890", "z890-claude"),

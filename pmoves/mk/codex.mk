@@ -156,8 +156,10 @@ secrets-funnel-sync: chit-manifest-sync chit-export ## Materialize generated env
 	@PYTHONPATH="$(CURDIR)/.." $(CODEX_PY) tools/secrets_sync.py generate --manifest pmoves/chit/secrets_manifest.yaml --cgp "$(CHIT_EXPORT_PATH)" $(SECRETS_SYNC_FLAGS)
 
 .PHONY: secrets-pull secrets-funnel-from-prod chit-provenance-check
-secrets-pull: ## Pattern B consumer: install the newest CI CHIT bundle at the canonical user-scoped path (runnerless nodes; no path juggling)
-	@bash scripts/chit_bundle_lock.sh bash scripts/pull_chit_bundle.sh
+secrets-pull: ## Pattern B consumer: pull the newest sealed CI CHIT bundle, decrypt it with this node's CHIT_BUNDLE_KEY, install at the canonical user-scoped path (runnerless nodes)
+	@# PMOVES_PY: the decrypt needs `cryptography`, which the project venv has
+	@# and a bare interpreter often lacks. The script fails closed without a key.
+	@PMOVES_PY='$(CODEX_PY)' bash scripts/chit_bundle_lock.sh bash scripts/pull_chit_bundle.sh
 
 chit-provenance-check: ## Is this node's CHIT bundle CI-pulled, and is a pullable artifact still alive? (read-only; ARGS='--strict' to gate, '--offline' to skip the artifact query)
 	@# STANDING, not rotate-triggered. The two existing warnings -- chit-export's
@@ -208,8 +210,8 @@ docker-mcp-secrets-hydrate: ## Re-push funnel-managed values into the Docker MCP
 .PHONY: secrets-funnel-sync-from-bundle
 secrets-funnel-sync-from-bundle: chit-manifest-sync ## Materialize env files from a pre-installed CI CHIT bundle (skips chit-export so CI credentials are not overwritten)
 	@if [ ! -f "$(CHIT_EXPORT_PATH)" ]; then \
-	  echo "❌ No bundle at $(CHIT_EXPORT_PATH) — download via:"; \
-	  echo "   gh run download <RUN_ID> --repo POWERFULMOVES/PMOVES.AI --name chit-bundle-4090-<RUN_ID> --dir \"\$$(dirname $(CHIT_EXPORT_PATH))\""; \
+	  echo "❌ No bundle at $(CHIT_EXPORT_PATH) — pull + decrypt it via:"; \
+	  echo "   make -C pmoves secrets-pull   (artifacts are sealed; a raw gh run download yields ciphertext, not a bundle)"; \
 	  exit 1; \
 	fi
 	@echo "→ Reading CHIT bundle from $(CHIT_EXPORT_PATH)"
@@ -347,6 +349,13 @@ secrets-nats-check: ## Compare NATS_URL/NATS_USER/NATS_PASSWORD in every env.tie
 secrets-nats-promote: ## Mirror env.shared's NATS keys into each env.tier-* that declares them (never adds a key; never prints values)
 	@$(CODEX_PY) tools/derive_nats_url.py --promote
 
+.PHONY: secrets-jwt-check secrets-jwt-promote
+secrets-jwt-check: ## Compare the Supabase JWT alias keys in every env.tier-* with env.shared (a match must be LIVE for its role; dead keys print NOT_LIVE with the named failure; never prints a value; exit 1 on MISMATCH or a key that is not live)
+	@$(CODEX_PY) tools/promote_jwt_tiers.py --check
+
+secrets-jwt-promote: ## Mirror env.shared's Supabase JWT alias keys into each env.tier-* that declares them (never adds a key; never promotes a dead key; never prints values)
+	@$(CODEX_PY) tools/promote_jwt_tiers.py --promote
+
 secrets-funnel: ## Portable secrets flow: env repair -> local hydrate -> CHIT export -> manifest sync -> urlencode -> audit gates (FORCE=1 to overwrite stale)
 	@$(MAKE) --no-print-directory env-shared-repair
 	@$(MAKE) --no-print-directory secrets-local-hydrate
@@ -371,6 +380,13 @@ secrets-funnel: ## Portable secrets flow: env repair -> local hydrate -> CHIT ex
 	@# After the sync: it writes most tiers but not all (env.tier-ui), and a
 	@# tier's stale NATS_URL overrides env.shared's for that tier's services.
 	@$(MAKE) --no-print-directory secrets-nats-promote
+	@# Same stale-override class, heavier key: the Supabase JWT alias keys. The
+	@# sync writes only manifest-targeted tiers and compose resolves env files
+	@# last-wins with env.tier-ui last, so a stale tier key overrides
+	@# env.shared's for EVERY service. Measured on SPARK 2026-12-17..20: Kong
+	@# came up on one service key, cipher-api presented another, live lookup
+	@# 401 for three days (register lane ops/spark-jwt-secret-reconcile-2026-12-17).
+	@$(MAKE) --no-print-directory secrets-jwt-promote
 	@$(CODEX_PY) tools/credential_urlencoder.py
 	@$(MAKE) --no-print-directory secrets-audit
 	@$(MAKE) --no-print-directory tooling-audit
