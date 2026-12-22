@@ -14,6 +14,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 PMOVES_DIR = Path(__file__).resolve().parents[2]
 MAKEFILE = PMOVES_DIR / "Makefile"
 ENV_SHARED = PMOVES_DIR / "env.shared"
@@ -44,13 +46,41 @@ def test_wrapper_detects_differing_process_value() -> None:
     )
 
 
+def test_wrapper_never_pins_an_empty_env_shared_value() -> None:
+    """A session URL must survive when env.shared carries no NATS_URL line.
+
+    Control review P1 (B850-CLAUDE 2026-12-21, reproduced): with an empty
+    ES_URL the original condition pinned NATS_URL to the empty string,
+    wiping a correct session value. The empty-check must gate the pin.
+    """
+    recipe = _compose_recipe().replace("$$", "$")
+    assert '[ -n "$ES_URL" ]' in recipe, (
+        "guard must require a non-empty env.shared NATS_URL before pinning"
+    )
+
+
+def test_wrapper_strips_windows_line_endings() -> None:
+    """A CRLF env.shared must not smuggle \\r into the pinned URL.
+
+    Control review P2 (B850-CLAUDE 2026-12-21, reproduced): the extracted
+    value kept its trailing carriage return, so the pinned URL ended in
+    ...4222\\r and every NATS dial failed. Extraction strips \\r.
+    """
+    recipe = _compose_recipe()
+    assert "tr -d '\\r'" in recipe, "extraction must strip carriage returns"
+
+
 def test_env_shared_nats_url_host_is_in_network() -> None:
     """env.shared's NATS_URL must point at the in-network host, never loopback.
 
     The compose interpolators inherit whatever this file says; a localhost
     host here is the exact defect the wrapper guard exists to neutralize.
+    Node-local sanity only: env.shared is gitignored, so CI (which never
+    has the file) skips rather than fails (control review P1, B850-CLAUDE
+    2026-12-21).
     """
-    assert ENV_SHARED.exists(), f"{ENV_SHARED.name} missing; run make env-setup first"
+    if not ENV_SHARED.exists():
+        pytest.skip("env.shared is node-local and absent in CI")
     value = ""
     for line in ENV_SHARED.read_text(encoding="utf-8").splitlines():
         if line.startswith("NATS_URL="):
