@@ -11,6 +11,12 @@ services:
     build:
       context: ./ui
       dockerfile: Dockerfile
+      args:
+        # NEXT_PUBLIC_* values are inlined into the Next.js client bundle at
+        # build time (runtime container env cannot reach browser code). Restored
+        # from PR #2261 after the #2275 overlay split regression.
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-http://localhost:8000}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-${ANON_KEY:-${SUPABASE_PUBLISHABLE_KEY:-}}}
     restart: unless-stopped
     env_file:
     - path: env.shared.generated

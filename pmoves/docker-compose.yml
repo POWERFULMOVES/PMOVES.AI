@@ -2318,6 +2318,48 @@ services:
         limits:
           cpus: '0.5'
           memory: 256M
+  shape-attestation-bridge:
+    <<: *tier-worker-hardened
+    build: ./services/shape-attestation-bridge
+    restart: unless-stopped
+    environment:
+    - NATS_URL=${NATS_URL}
+    - CHIT_PASSPHRASE=${CHIT_PASSPHRASE:-}
+    - PMOVES_NODE_ID=${PMOVES_NODE_ID:-unknown}
+    - HIRAG_NAMESPACE=${HIRAG_NAMESPACE:-default}
+    - ATTEST_SUBSCRIBE_SUBJECT=${ATTEST_SUBSCRIBE_SUBJECT:-content.lexicon.shaped.v1}
+    - ATTESTED_SUBJECT=${ATTESTED_SUBJECT:-content.provenance.attested.v1}
+    - ACCEPTED_SUBJECT=${ACCEPTED_SUBJECT:-content.hirag.accepted.v1}
+    # Host environment leak guard (see x-host-leak-guard docs above)
+    - SSL_CERT_FILE=
+    - SSL_CERT_DIR=
+    - REQUESTS_CA_BUNDLE=
+    - CURL_CA_BUNDLE=
+    - NODE_EXTRA_CA_CERTS=
+    - HTTP_PROXY=
+    - HTTPS_PROXY=
+    - NO_PROXY=
+    - PMOVES_NETWORKS=pmoves_app,pmoves_bus
+    profiles:
+    - workers
+    - orchestration
+    networks:
+    - pmoves_app
+    - pmoves_bus
+    depends_on:
+      nats:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import os; exit(0 if os.path.exists('/proc/1/cmdline') else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
   persona-thirdref:
     <<: *tier-worker-hardened
     build:
@@ -5779,6 +5821,12 @@ services:
     build:
       context: ./ui
       dockerfile: Dockerfile
+      args:
+        # NEXT_PUBLIC_* values are inlined into the Next.js client bundle at
+        # build time (runtime container env cannot reach browser code). Restored
+        # from PR #2261 after the #2275 overlay split regression.
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-http://localhost:8000}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-${ANON_KEY:-${SUPABASE_PUBLISHABLE_KEY:-}}}
     restart: unless-stopped
     env_file:
     - path: env.shared.generated
