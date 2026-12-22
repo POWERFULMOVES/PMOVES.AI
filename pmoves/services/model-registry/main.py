@@ -54,6 +54,9 @@ from pmoves.services.common.model_fitness import (  # noqa: E402
     build_model_fitness_event,
     require_trusted_agent_identity,
 )
+# Shared redactor (also used by agent-zero /healthz). services/common is copied
+# into the image by this service's Dockerfile, so no local copy is needed.
+from pmoves.services.common.nats_client import redact_url  # noqa: E402
 
 try:
     from nats.aio.client import Client as NATS
@@ -90,8 +93,8 @@ async def lifespan(app: FastAPI):
 
     # Startup
     logger.info("PMOVES Model Registry starting up...")
-    logger.info(f"Supabase URL: {SUPABASE_URL}")
-    logger.info(f"NATS URL: {NATS_URL}")
+    logger.info(f"Supabase URL: {redact_url(SUPABASE_URL)}")
+    logger.info(f"NATS URL: {redact_url(NATS_URL)}")
 
     # Connect to NATS for GPU event sync + catalog change publishing
     nats_client = RegistryNatsClient(NATS_URL, supabase)
@@ -397,7 +400,7 @@ class RegistryNatsClient:
                 max_reconnect_attempts=-1,
             )
             self._connected = True
-            logger.info(f"Model Registry connected to NATS at {self.nats_url}")
+            logger.info(f"Model Registry connected to NATS at {redact_url(self.nats_url)}")
 
             # Subscribe to GPU orchestrator events
             await self._nc.subscribe(self.SUB_MODEL_LOADED, cb=self._on_model_loaded)
@@ -783,8 +786,9 @@ async def health_check():
         status="healthy",
         timestamp=datetime.utcnow().isoformat(),
         services={
-            "supabase": SUPABASE_URL,
-            "nats": NATS_URL
+            # Unauthenticated endpoint: never echo URL userinfo (user:password).
+            "supabase": redact_url(SUPABASE_URL),
+            "nats": redact_url(NATS_URL),
         }
     )
 

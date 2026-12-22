@@ -1718,6 +1718,59 @@ Operator-directed on knuckles. It started as harness mutual backup (gap 1: one h
 
 ---
 
+## B850-CLAUDE knuckles stock-take (2026-12-20)
+
+Operator-directed on knuckles: take stock of B850-CLAUDE's own history, its capabilities and the knuckles stack before acting. The operator's purpose for this identity, recorded in Cipher `OJEIML91a4XH`, is the ledger and approval from the room. Lane `docs/b850-stocktake-2026-12-20`, claimed in #3614. All measurement was read-only. Full cited doc: [`pmoves/docs/audit/KNUCKLES_STOCKTAKE_2026-12-20.md`](../audit/KNUCKLES_STOCKTAKE_2026-12-20.md).
+
+### Three-Body Pattern
+- **Delivery bodies:** subagents acting FOR B850-CLAUDE, with no identities of their own: `stocktake-survey` (first survey), `b850-stocktake-doc` (re-measured every finding and wrote the doc), `registry-redact` (#3618).
+- **Control bodies:** `review-3618` reviewed #3618. The control body for this doc PR is **pending**.
+- **Memory body:** Cipher (`b850-claude`) records `302QN-62--sg` (survey), `OJEIML91a4XH` (purpose), `xka8u3bJiUYl` (inbox correction plus the persistence-fabric rule). No sign-trail for this entry: the lane brief excludes it, and `CHIT_PASSPHRASE` is unset on knuckles.
+
+### What the re-measurement found
+Services are up but unwired:
+- **NATS:** 13 JetStream streams; 12 have never stored a message. AGENT_INBOX, the #3505 prototype, has stored 3 and retains 1. There are no subscribers on `claw.`, `chit.`, `branch.`, `p7.`, `botz.` or `a2ui`.
+- **Data stores:** Supabase `pmoves_core` agent/event/memory/session tables have 0 rows. n8n has 0 workflows. HiRAG, gpu-orchestrator and the HF agents have no containers. Model-registry has 0 deployments against 56 catalogued models.
+- **botz-mcp-bridge** calls `tensorzero-gateway:3030`, the host port. The gateway listens on 3000 inside the network.
+- **Security:** NATS userinfo shows on unauthenticated `/healthz` of model-registry and Agent Zero. Both are fixed in source; both live images predate the fix. `MODEL_REGISTRY_API_KEY` is read and never enforced.
+
+### Corrections to the survey (teachable moments)
+1. **a2ui is worse than recorded.** The bridge's `A2UI` stream never got created: its subjects overlap (`bridge.py:296-304`, NATS err 10052), and health still reports healthy (`:424`). The survey said only that a subscription was missing.
+2. **sign_trail publishes `agent.graphiti.signed.v1`, not `chit.signed.v1`** (`sign_trail.py:69`). The docstring at `:354` is the stale part.
+3. **Two `pmoves_core` schemas exist.** The live one is in db `pmoves` (56 models); the copy in db `postgres` is entirely empty. A count against the wrong database reports a false zero.
+4. **PR state moved:** #3618 merged during the stock-take (`1a7de84e4`). #3432 was merged on 2026-11-23, not an open draft.
+5. **Path:** `pmoves/configs/node-vocabulary.yaml`, not `config/`.
+
+### Wiring gaps (owner named)
+| # | Gap | Owner |
+|---|---|---|
+| 1 | CHIT trail unwired (local overwrite, gated publish, no retaining stream) | B850-CLAUDE; operator for the passphrase |
+| 2 | Agent inbox prototype: keep and land, or stop | operator |
+| 3 | Two healthz leaks, NATS password rotation and container recreation | operator |
+| 4 | Idle publishers; no stream for `chit.>`, `claw.>`, `branch.>`, `p7.>`, `a2ui.>` | B850-CLAUDE |
+| 5 | Empty Supabase agent tables; duplicate empty schema | B850-CLAUDE |
+| 6 | a2ui stream creation failure and missing subscription (blocks room approval) | B850-CLAUDE |
+| 7 | botz-mcp-bridge in-network port | CRUSH-GLM52 (Knuckles); operator for the env layer |
+| 8 | No dynamic model loading by node capability or affinity | B850-CLAUDE + operator |
+| 9 | n8n has no workflows | operator |
+| 10 | Passport (#3317) and LEDGER lanes stalled; Firefly / PMOVES-Wealth not running on knuckles | B850-CLAUDE + operator |
+
+### Signoff Checklist Status
+✅ Three-body separation (delivery and memory bodies named above)
+⚠️ Village Rule: the control body for this PR is pending
+✅ Read-only: no restarts, no DB/NATS writes, no secret reads, no credential in the doc
+⚠️ Neo4j, JuiceFS, Open Notebook and Cipher content counts were not measured (doc §9)
+⚠️ No signed trail (`CHIT_PASSPHRASE` unset; sign-trail out of scope for this lane)
+
+### Agent ACK
+- Agent: `B850-CLAUDE (Knuckles)` (claude-code harness, card `…036`, registry `claude_b850`), delivered by subagent `b850-stocktake-doc`
+- Signature: `ACK::B850-CLAUDE::STOCKTAKE-2026-12-20`
+- Scope: signed only for the read-only measurements and citations in the stock-take doc and the correction list above. Not signed for any fix, for operator decisions (gaps 2, 3, 9 and the operator share of the others), for the #3618 code review (that belongs to `review-3618`), or for surfaces marked not measured.
+
+<!-- GRAPHITI_MARK: B850-CLAUDE::STOCKTAKE-2026-12-20::2026-12-20 -->
+
+---
+
 ## PMOVES.AI Brand & Vision — registered 2026-09-17
 
 Articulated by the operator (DARKXSIDE) on knuckles, recorded verbatim in

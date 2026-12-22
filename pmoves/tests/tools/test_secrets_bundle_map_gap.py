@@ -64,6 +64,10 @@ DB_INIT_LOCAL = {
     "SERVICE_PASSWORD_POSTGRES", "SERVICE_PASSWORD_ADMIN", "SERVICE_USER_ADMIN",
 }
 
+# The key that seals the uploaded bundle (chit_bundle_crypto.py). It must
+# never ride inside the bundle it seals, so it can never have a map row.
+NEVER_BUNDLE = {"CHIT_BUNDLE_KEY"}
+
 
 @pytest.fixture(scope="module")
 def bmap():
@@ -89,8 +93,9 @@ def test_must_not_map_names_have_no_row(bmap):
     # #3188 review P1 (addresses) and P2 (self-generated / DB-init values).
     assert set(gap.NODE_LOCAL) == NODE_LOCAL
     assert set(gap.DB_INIT_LOCAL) == DB_INIT_LOCAL
-    assert set(gap.MUST_NOT_MAP) == NODE_LOCAL | DB_INIT_LOCAL
-    forbidden = (NODE_LOCAL | DB_INIT_LOCAL) & set(bmap.rows)
+    assert set(gap.NEVER_BUNDLE) == NEVER_BUNDLE
+    assert set(gap.MUST_NOT_MAP) == NODE_LOCAL | DB_INIT_LOCAL | NEVER_BUNDLE
+    forbidden = (NODE_LOCAL | DB_INIT_LOCAL | NEVER_BUNDLE) & set(bmap.rows)
     assert not forbidden, sorted(forbidden)
     assert set(gap.NODE_LOCAL_ADDRESSES) == NODE_LOCAL_ADDRESSES
     assert set(gap.NODE_SOVEREIGN_SUPABASE) == NODE_SOVEREIGN_SUPABASE
