@@ -25,7 +25,7 @@
       {
         "parameters": {
           "httpMethod": "GET",
-          "url": "={{$json.WGER_BASE_URL || $env.WGER_BASE_URL || 'http://cataclysm-wger:8000'}}/api/v2/workoutlog/",
+          "url": "={{$json.WGER_BASE_URL || $env.WGER_BASE_URL || 'http://cataclysm-wger:8000'}}/api/v2/workoutlog/?ordering=-id&limit=100",
           "options": {
             "headers": {
               "Authorization": "=Token {{$env.WGER_API_TOKEN}}"
@@ -43,7 +43,7 @@
       },
       {
         "parameters": {
-          "functionCode": "// Map Wger items to PMOVES health_workouts upsert shape\nconst items = $json.results || [];\nreturn items.map(i => ({ json: {\n  namespace: 'pmoves',\n  source: 'wger',\n  external_id: String(i.id),\n  observed_at: i.date || new Date().toISOString(),\n  summary: i.comment || null,\n  metrics: { reps: i.reps, weight: i.weight, duration: i.duration },\n  raw: i\n}}));"
+          "functionCode": "// Map Wger items to PMOVES health_workouts upsert shape\nconst items = $json.results || [];\nreturn items.map(i => ({ json: {\n  namespace: 'pmoves',\n  source: 'wger',\n  external_id: String(i.id),\n  observed_at: i.date || new Date().toISOString(),\n  summary: i.notes || null,\n  metrics: { reps: i.repetitions, weight: i.weight, rir: i.rir, rest: i.rest, exercise: i.exercise },\n  raw: i\n}}));"
         },
         "id": "MapToUpsert",
         "name": "Map → upsert rows",
