@@ -41,7 +41,7 @@ else
 SECRETS_FUNNEL_BOOT_USER_TARGET :=
 endif
 
-.PHONY: codex-config codex-audit codex-parity-check codex-parity-check-strict codex-home codex-health-quick secrets-audit compose-hardening compose-hardening-write-baseline tooling-audit tooling-audit-strict chit-export chit-manifest-sync chit-manifest-check secrets-local-hydrate secrets-runtime-hydrate secrets-funnel-sync secrets-funnel secrets-ensure-generated secrets-ensure-check secrets-rotate secrets-untrack a0-plugins-check a0-plugins-check-remote
+.PHONY: codex-config codex-audit codex-parity-check codex-parity-check-strict codex-home codex-health-quick secrets-audit compose-hardening compose-hardening-write-baseline tooling-audit tooling-audit-strict chit-export chit-manifest-sync chit-manifest-check secrets-local-hydrate secrets-runtime-hydrate secrets-funnel-sync secrets-funnel secrets-ensure-generated secrets-ensure-check secrets-rotate secrets-untrack secrets-jwt-converge-durable a0-plugins-check a0-plugins-check-remote
 codex-config: ## Install repo-pinned Codex config into ~/.codex/config.toml
 	@pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/codex_apply_config.ps1
 
@@ -156,8 +156,10 @@ secrets-funnel-sync: chit-manifest-sync chit-export ## Materialize generated env
 	@PYTHONPATH="$(CURDIR)/.." $(CODEX_PY) tools/secrets_sync.py generate --manifest pmoves/chit/secrets_manifest.yaml --cgp "$(CHIT_EXPORT_PATH)" $(SECRETS_SYNC_FLAGS)
 
 .PHONY: secrets-pull secrets-funnel-from-prod chit-provenance-check
-secrets-pull: ## Pattern B consumer: install the newest CI CHIT bundle at the canonical user-scoped path (runnerless nodes; no path juggling)
-	@bash scripts/chit_bundle_lock.sh bash scripts/pull_chit_bundle.sh
+secrets-pull: ## Pattern B consumer: pull the newest sealed CI CHIT bundle, decrypt it with this node's CHIT_BUNDLE_KEY, install at the canonical user-scoped path (runnerless nodes)
+	@# PMOVES_PY: the decrypt needs `cryptography`, which the project venv has
+	@# and a bare interpreter often lacks. The script fails closed without a key.
+	@PMOVES_PY='$(CODEX_PY)' bash scripts/chit_bundle_lock.sh bash scripts/pull_chit_bundle.sh
 
 chit-provenance-check: ## Is this node's CHIT bundle CI-pulled, and is a pullable artifact still alive? (read-only; ARGS='--strict' to gate, '--offline' to skip the artifact query)
 	@# STANDING, not rotate-triggered. The two existing warnings -- chit-export's
@@ -208,8 +210,8 @@ docker-mcp-secrets-hydrate: ## Re-push funnel-managed values into the Docker MCP
 .PHONY: secrets-funnel-sync-from-bundle
 secrets-funnel-sync-from-bundle: chit-manifest-sync ## Materialize env files from a pre-installed CI CHIT bundle (skips chit-export so CI credentials are not overwritten)
 	@if [ ! -f "$(CHIT_EXPORT_PATH)" ]; then \
-	  echo "❌ No bundle at $(CHIT_EXPORT_PATH) — download via:"; \
-	  echo "   gh run download <RUN_ID> --repo POWERFULMOVES/PMOVES.AI --name chit-bundle-4090-<RUN_ID> --dir \"\$$(dirname $(CHIT_EXPORT_PATH))\""; \
+	  echo "❌ No bundle at $(CHIT_EXPORT_PATH) — pull + decrypt it via:"; \
+	  echo "   make -C pmoves secrets-pull   (artifacts are sealed; a raw gh run download yields ciphertext, not a bundle)"; \
 	  exit 1; \
 	fi
 	@echo "→ Reading CHIT bundle from $(CHIT_EXPORT_PATH)"
@@ -325,6 +327,21 @@ secrets-ensure-check: ## Fail if any stack-generated secret is still unprovision
 secrets-derive-nats-url: ## Re-derive NATS_URL credentials in env.shared from NATS_USER/NATS_PASSWORD (no-op when consistent; never prints values)
 	@$(CODEX_PY) tools/derive_nats_url.py
 
+.PHONY: secrets-jwt-converge-durable
+secrets-jwt-converge-durable: ensure-env-shared ## Converge the Supabase JWT alias keys IN env.shared (the durable source) before the CGP bundle is sealed. Same decisions as the funnel's fill_self_generated, written back through the sanctioned rotate_secret writer: the next funnel finds a live donor per role and ADOPTS instead of re-minting. Announces by NAME; never prints values.
+	@# PLACEMENT IS THE FIX. This runs BEFORE secrets-funnel-sync, whose
+	@# chit-export prerequisite seals the bundle FROM env.shared. Converge the
+	@# source first and the sealed bundle carries live keys, the in-funnel
+	@# fill_self_generated pass adopts (no-op), and env.shared + bundle + tier
+	@# files agree within one round. Before this step the funnel converged only
+	@# its OUTPUTS, so every later rotate re-exported stale material and
+	@# re-minted from scratch -- a never-converging treadmill (measured:
+	@# kong_stale_for_env three times on SPARK; register lane
+	@# ops/spark-jwt-secret-reconcile-2026-12-17 NOTE 2026-12-17T17:15:15Z).
+	@# SECRETS_ENSURE_KEYS deliberately excludes the JWT keys because they need
+	@# DERIVATION, not random material -- this step is that derivation road.
+	@$(CODEX_PY) tools/secrets_jwt_durable_converge.py
+
 .PHONY: secrets-nats-check secrets-nats-promote
 secrets-nats-check: ## Compare NATS_URL/NATS_USER/NATS_PASSWORD in every env.tier-* with env.shared (prints match/MISMATCH only; exit 1 on mismatch)
 	@$(CODEX_PY) tools/derive_nats_url.py --check
@@ -343,6 +360,12 @@ secrets-funnel: ## Portable secrets flow: env repair -> local hydrate -> CHIT ex
 	@# target's chit-export prerequisite encodes env.shared into the CGP bundle.
 	@# Mint after this point and the bundle is already sealed without the value.
 	@$(MAKE) --no-print-directory secrets-ensure-generated
+	@# Same ordering rule, same treadmill: the JWT alias keys must be CONVERGED
+	@# in env.shared before the seal, or chit-export encodes stale material and
+	@# the funnel re-mints it on every later round (SPARK 2026-12-17). The
+	@# step reuses fill_self_generated's own decisions at the source, so the
+	@# in-funnel pass below adopts instead of re-minting.
+	@$(MAKE) --no-print-directory secrets-jwt-converge-durable
 	@# Same ordering rule: NATS_URL embeds NATS_PASSWORD, so re-derive it before
 	@# the bundle is sealed or a password rotation ships a stale URL.
 	@$(MAKE) --no-print-directory secrets-derive-nats-url

@@ -405,7 +405,7 @@ MCP_SPECS: List[MCPSpec] = [
             "command": "npx",
             "args": [
                 "-y",
-                "@supabase/mcp-server-postgrest@0.1.1",
+                "@supabase/mcp-server-postgrest@0.2.1",
                 "--apiUrl",
                 "${SUPABASE_REST_URL:-http://localhost:8000/rest/v1}",
                 "--apiKey",
@@ -438,7 +438,7 @@ MCP_SPECS: List[MCPSpec] = [
             "command": "npx",
             "args": [
                 "-y",
-                "@llmindset/hf-mcp-server@0.3.30",
+                "@llmindset/hf-mcp-server@0.5.8",
             ],
             "timeout": 60,
         },

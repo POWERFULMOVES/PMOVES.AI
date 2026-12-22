@@ -13,11 +13,19 @@
 #
 # Contract (SECRETS_DISTRIBUTION_PATTERNS.md, Pattern B):
 #   - producer: .github/workflows/sync-secrets-local.yml uploads
-#     chit-bundle-<target>-<run_id> (CHIT hex-encoded env.cgp.json, no
-#     cleartext) with 1-day retention.
+#     chit-bundle-<target>-<run_id> with 1-day retention. The artifact holds
+#     env.cgp.json.enc: the bundle SEALED with AES-256-GCM
+#     (pmoves/tools/chit_bundle_crypto.py), bound to its run id, target and
+#     repo. Until that seal existed the artifact was env.cgp.json itself --
+#     base16 hex, which is an encoding, not encryption -- on a PUBLIC repo.
 #   - consumer (this script): resolve the newest SUCCESSFUL run, pick this
 #     node's bundle (PMOVES_NODE, default 5090; falls back to any
-#     chit-bundle-*), validate the payload, install 0600 at CHIT_EXPORT_PATH.
+#     chit-bundle-*), DECRYPT it with this node's CHIT_BUNDLE_KEY, validate
+#     the payload, install 0600 at CHIT_EXPORT_PATH.
+#   - key (fail closed): CHIT_BUNDLE_KEY in the environment, else the file
+#     named by CHIT_BUNDLE_KEY_FILE, else <bundle dir>/chit_bundle.key. With
+#     none of them this script stops BEFORE any gh call -- no dispatch, no
+#     download. An unsealed (legacy) artifact is refused, never installed.
 #     When no unexpired bundle exists, it DISPATCHES the producer run itself,
 #     waits for it, and installs that run's bundle (PMOVES_BUNDLE_NO_DISPATCH=1
 #     restores the old fail-with-a-hint behaviour).
@@ -68,6 +76,33 @@ DEST_DIR="$(dirname "$DEST")"
 
 command -v gh >/dev/null || { echo "❌ gh CLI required"; exit 1; }
 
+# Python that runs the decrypt + validation. PMOVES_PY is set by the make
+# target to CODEX_PY (the project venv when present) and may be two words on
+# Windows ("py -3"), hence the array.
+read -r -a PYCMD <<< "${PMOVES_PY:-python}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CRYPTO="$SCRIPT_DIR/../tools/chit_bundle_crypto.py"
+
+# BUNDLE KEY PREFLIGHT -- before any gh call. Dispatching a producer run, or
+# downloading an artifact, that this node cannot decrypt only spends a CI run
+# and leaves a sealed file lying around. The key is never printed or passed on
+# argv; the decryptor reads it from the environment / key file itself.
+if [ -z "${CHIT_BUNDLE_KEY:-}" ]; then
+  if [ -n "${CHIT_BUNDLE_KEY_FILE:-}" ] && [ -s "$CHIT_BUNDLE_KEY_FILE" ]; then
+    :
+  elif [ -s "$DEST_DIR/chit_bundle.key" ]; then
+    export CHIT_BUNDLE_KEY_FILE="$DEST_DIR/chit_bundle.key"
+  else
+    echo "❌ No CHIT bundle key on this node -- refusing to pull (nothing dispatched, nothing downloaded)."
+    echo "   Pattern B artifacts are SEALED (AES-256-GCM) and this node needs the key to open them."
+    echo "   The operator places it out of band (it is never inside the bundle), as one of:"
+    echo "     - $DEST_DIR/chit_bundle.key  (mode 0600, the key on one line)"
+    echo "     - CHIT_BUNDLE_KEY_FILE=<path to such a file>"
+    echo "     - CHIT_BUNDLE_KEY in the environment"
+    exit 1
+  fi
+fi
+
 # Distinguish gh auth/API failures from a genuine absence of successful runs.
 GH_ERR="$(mktemp)"
 RUN_ID="$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --status success \
@@ -81,10 +116,18 @@ fi
 command rm -- "$GH_ERR"
 
 # Newest unexpired chit-bundle-* of a run, this node's own preferred.
+# Prints "name<TAB>id<TAB>digest" (digest as the artifacts API reports it,
+# "sha256:<hex>", empty when the API omits it), or nothing.
 artifact_of() {
   gh api "repos/$REPO/actions/runs/$1/artifacts" \
     --jq "[.artifacts[]|select(.name|startswith(\"chit-bundle-\"))|select(.expired|not)]
-          | (map(select(.name|startswith(\"chit-bundle-$NODE-\"))) + .) | .[0].name // empty"
+          | (map(select(.name|startswith(\"chit-bundle-$NODE-\"))) + .) | .[0]
+          | if . == null then empty else \"\\(.name)\\t\\(.id)\\t\\(.digest // \"\")\" end"
+}
+# split_artifact LINE -> sets ARTIFACT, ARTIFACT_ID, ARTIFACT_DIGEST
+split_artifact() {
+  ARTIFACT="" ARTIFACT_ID="" ARTIFACT_DIGEST=""
+  IFS=$'\t' read -r ARTIFACT ARTIFACT_ID ARTIFACT_DIGEST <<< "$1" || true
 }
 
 # gh_run_field ID FIELD -- one run view query, fails soft (empty) so a
@@ -224,12 +267,16 @@ if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
   self_dispatch "No successful $WORKFLOW run found."
 fi
 
-ARTIFACT="$(artifact_of "$RUN_ID")"
+split_artifact "$(artifact_of "$RUN_ID")"
 if [ -z "$ARTIFACT" ]; then
   self_dispatch "Run $RUN_ID has no unexpired chit-bundle-* artifact (retention is 1 day)."
-  ARTIFACT="$(artifact_of "$RUN_ID")"
-  [ -n "$ARTIFACT" ] || { echo "❌ Run $RUN_ID succeeded but uploaded no chit-bundle-* artifact."; exit 1; }
+  split_artifact "$(artifact_of "$RUN_ID")"
+  [ -n "$ARTIFACT" ] || { echo "❌ Run $RUN_ID succeeded but uploaded no chit-bundle-* artifact (the producer skips the upload when it has no CHIT_BUNDLE_KEY -- see the run's annotations)."; exit 1; }
 fi
+# The target the artifact was sealed for: chit-bundle-<target>-<run_id>.
+ART_TARGET="${ARTIFACT#chit-bundle-}"
+ART_TARGET="${ART_TARGET%-"$RUN_ID"}"
+
 
 TMP="$(mktemp -d)"
 STAGE=""
@@ -245,12 +292,31 @@ trap cleanup EXIT
 echo "→ Downloading $ARTIFACT from run $RUN_ID"
 gh run download "$RUN_ID" --repo "$REPO" --name "$ARTIFACT" --dir "$TMP"
 
-BUNDLE="$(find "$TMP" -name 'env.cgp.json' | head -1)"
-[ -n "$BUNDLE" ] || { echo "❌ Artifact did not contain env.cgp.json"; exit 1; }
+SEALED="$(find "$TMP" -name 'env.cgp.json.enc' | head -1)"
+if [ -z "$SEALED" ]; then
+  if [ -n "$(find "$TMP" -name 'env.cgp.json' | head -1)" ]; then
+    echo "❌ $ARTIFACT holds an UNSEALED env.cgp.json (pre-encryption producer). Refusing to install it."
+    echo "   Dispatch a fresh producer run so a sealed artifact exists, then re-run secrets-pull."
+  else
+    echo "❌ Artifact did not contain env.cgp.json.enc"
+  fi
+  exit 1
+fi
+
+# DECRYPT + AUTHENTICATE. A wrong key, a tampered envelope, or an envelope
+# sealed for a different run / target / repo fails here, and the existing
+# bundle is left exactly as it was. The plaintext lands in $TMP (mktemp -d,
+# owner-only) and is removed by the EXIT trap.
+BUNDLE="$TMP/env.cgp.json"
+if ! "${PYCMD[@]}" "$CRYPTO" open --in "$SEALED" --out "$BUNDLE" \
+     --expect-run-id "$RUN_ID" --expect-target "$ART_TARGET" --expect-repo "$REPO"; then
+  echo "❌ Could not open the sealed bundle (wrong/missing CHIT_BUNDLE_KEY, tampered artifact, or a bundle sealed for another run) -- keeping any existing bundle."
+  exit 1
+fi
 
 # Validate the payload BEFORE touching the destination — an empty/corrupt
 # artifact must never clobber a working bundle.
-python - "$BUNDLE" <<'PYEOF' || { echo "❌ Downloaded bundle failed validation — keeping any existing bundle."; exit 1; }
+"${PYCMD[@]}" - "$BUNDLE" <<'PYEOF' || { echo "❌ Downloaded bundle failed validation — keeping any existing bundle."; exit 1; }
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as fh:
     data = json.load(fh)
@@ -296,11 +362,21 @@ mv -f -- "$STAGE" "$DEST"
 # naming the runner's artifact instead of the one just installed. A rename only
 # needs write permission on the (user-owned) directory, so it replaces it;
 # -f because mv would otherwise PROMPT on a tty for a read-only destination.
+#
+# artifact_id / artifact_digest: what the artifacts API reported for the
+# artifact we pulled, so chit_provenance_check can re-ask the API and compare.
+# bundle_sha256: digest of the bundle as installed, so the check can tell
+# whether the marker still describes the file next to it.
+BUNDLE_SHA256="$("${PYCMD[@]}" -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$DEST" 2>/dev/null || true)"
 PROV_STAGE="$DEST.provenance.tmp.$$"
 if (umask 077; printf '%s\n' \
      "source=ci" \
      "artifact=$ARTIFACT" \
      "installed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+     "artifact_id=$ARTIFACT_ID" \
+     "artifact_digest=$ARTIFACT_DIGEST" \
+     "artifact_sealed=AES-256-GCM" \
+     "bundle_sha256=$BUNDLE_SHA256" \
      > "$PROV_STAGE") 2>/dev/null \
    && chmod 600 "$PROV_STAGE" 2>/dev/null \
    && mv -f -- "$PROV_STAGE" "$DEST.provenance" 2>/dev/null; then
@@ -310,5 +386,5 @@ else
   echo "⚠ Could not write the provenance marker $DEST.provenance -- chit-export may not recognise this bundle as CI-pulled."
 fi
 
-echo "✔ CHIT bundle installed at $DEST (artifact: $ARTIFACT, mode 0600)"
+echo "✔ CHIT bundle installed at $DEST (artifact: $ARTIFACT, sealed AES-256-GCM, decrypted locally, mode 0600)"
 echo "  Next: make -C pmoves secrets-funnel-sync-from-bundle (or the one-shot secrets-funnel-from-prod)"
