@@ -91,6 +91,20 @@ fi
 CONFIG="$PROJECT_ROOT/.kimi/config.toml"
 MCP_CONFIG="$PROJECT_ROOT/.kimi/mcp.json"
 
+# inotify pre-flight: Kimi Code watches its config + repo trees; when the
+# node's watcher ceiling is exhausted it dies with
+#   ENOSPC: System limit for number of file watchers reached
+# BEFORE the session starts — after the preflight above already said
+# everything is fine. Detect the condition and name the Known Road instead
+# of letting kimi crash with a raw stack trace (measured on PMOVES-SPARK
+# 2026-12-17: max_user_watches=65536 exhausted, ~90 inotify fds).
+INOTIFY_WATCHES="$(cat /proc/sys/fs/inotify/max_user_watches 2>/dev/null || echo 0)"
+if [ "${INOTIFY_WATCHES:-0}" -lt 131072 ] 2>/dev/null; then
+  echo "[kimi-pmoves] WARNING: fs.inotify.max_user_watches=${INOTIFY_WATCHES} is low." >&2
+  echo "[kimi-pmoves] Kimi Code (and any watcher-heavy harness) can exhaust it and die with ENOSPC before the session starts." >&2
+  echo "[kimi-pmoves] Known Road (operator, root): sudo bash deploy/provision/raise-inotify-watches.sh" >&2
+fi
+
 # Which program is this? Ask its --help ONCE and keep the answer. The match is
 # anchored to a flag-DEFINITION line (`--config-file` at the start of a line,
 # optionally after a short flag and its metavar, `-c CFG, --config-file CFG`),
