@@ -413,31 +413,47 @@ def test_instance_stamp_resolves_its_own_usr_dir_and_never_the_docked_one(name, 
     assert ms._a0_presets_out_path(stamp) == tmp_path / "usr" / "plugins" / "_model_config" / "presets.yaml"
 
 
-def test_identity_labels_follow_the_conventions_and_invent_nothing():
-    """darkxside is a declared identity; spark-a0 is the `<node>-<harness>` label spelling.
+def test_identity_labels_are_declared_identities_and_invent_nothing():
+    """Every identity label is a DECLARED identity (operator, 2026-12-22).
 
-    Nothing reads the label (control review, 2026-12-22), so the node instance
-    follows the fleet's naming convention -- spark-claude, spark-kimi,
-    spark-crush, z890-a0 -- instead of carrying a bare node name. That is a
-    spelling, not a minting: `spark-a0` is absent from identity_vocabulary,
-    and the last assertion keeps it that way until an operator decides.
+    `darkxside` is the operator's persona. `spark-a0` is the node instance's
+    own identity, minted by the z890-a0 precedent: canonical `spark-a0`, node
+    `spark`, alias `SPARK-A0`, register spelling `SPARK-A0 (pmoves-docked-a0)`
+    -- the `<node>-<harness>` convention (spark-claude, spark-kimi,
+    spark-crush, z890-a0). The label equals the canonical; the harness, the
+    agent and the form resolve; and the mint is exactly as deep as the
+    precedent -- no registry key, no signature, no signing card, no node
+    default. The gate accepts the spelling; nothing else is claimed.
     """
     vocabulary = _load(PMOVES / "config" / "identity_vocabulary.yaml")
-    declared = {i["canonical"] for i in vocabulary["identities"]}
+    by_canonical = {i["canonical"]: i for i in vocabulary["identities"]}
     harnesses = {h["canonical"] for h in vocabulary["harnesses"]}
-    nodes = {n["canonical"] for n in _load(PMOVES / "configs" / "node-vocabulary.yaml")["nodes"]}
+    nodes = {n["canonical"]: n for n in _load(PMOVES / "configs" / "node-vocabulary.yaml")["nodes"]}
     agents = set(_load(PMOVES / "config" / "agent_registry.yaml")["agents"])
+    signatures = set(_load(PMOVES / "config" / "agent_signatures.yaml")["signatures"])
+    cards = {c["h"]["agent_id"] for c in _load(PMOVES / "config" / "signing_identity_cards.yaml")["cards"]}
     forms = {p.stem for p in (PMOVES / "configs" / "agents" / "forms").glob("*.yaml")}
-    assert {"z890-a0", "spark-claude"} <= declared, "the convention this follows moved"
+    assert {"z890-a0", "spark-claude", "darkxside"} <= set(by_canonical), "the convention moved"
+
+    mint, precedent = by_canonical["spark-a0"], by_canonical["z890-a0"]
+    assert mint["node"] == "spark" and "spark" in nodes
+    assert mint["aliases"] == ["SPARK-A0"]
+    assert set(mint) == set(precedent), "minted with a field the precedent does not carry"
+    assert "register_form" not in mint
+    for where, declared in (("agent_registry.yaml", agents), ("agent_signatures.yaml", signatures),
+                            ("signing_identity_cards.yaml", cards)):
+        assert "spark-a0" not in declared, f"spark-a0 was minted into {where}; deeper than z890-a0"
+        assert "z890-a0" not in declared, f"the precedent changed: z890-a0 is now in {where}"
+    for node in ("spark", "z890"):
+        for block in ("default_identity", "cipher_agent_id"):
+            assert not any("a0" in key for key in (nodes[node].get(block) or {})), \
+                f"node-vocabulary wires an a0 harness on {node}; the precedent does not"
+
     for name, service in _overlay().items():
         labels = service["labels"]
         label = labels["com.pmoves.identity"]
-        if name == "a0-darkxside":
-            assert label == "darkxside" and label in declared
-        else:
-            match = re.fullmatch(r"(?P<node>[a-z0-9]+)-a0", label)
-            assert match and match.group("node") in nodes, f"{name}: {label!r} is not <node>-a0"
-            assert label == "spark-a0"
+        assert label in by_canonical, f"{name}: {label!r} is not a declared identity"
+        assert label == {"a0-darkxside": "darkxside", "a0-spark": "spark-a0"}[name]
         assert labels["com.pmoves.harness"] in harnesses
         assert labels["com.pmoves.agent"] in agents
         assert labels["com.pmoves.a0.instance"] == name
@@ -446,9 +462,21 @@ def test_identity_labels_follow_the_conventions_and_invent_nothing():
         # load_form() raises on a missing file, so the form name must resolve.
         form = _env(service)["AGENT_FORM"]
         assert form in forms, f"{name}: AGENT_FORM={form} has no form file"
-    assert "spark-a0" not in declared, (
-        "spark-a0 is a LABEL here, not an identity; if it was minted, update the docs and the PR body"
-    )
+
+    # The register gate resolves the spelling each instance will sign with.
+    spec = importlib.util.spec_from_file_location(
+        "identity_lineage_a0_instances", PMOVES / "tools" / "identity_lineage.py")
+    assert spec is not None and spec.loader is not None
+    lineage = importlib.util.module_from_spec(spec)
+    # registered before exec: its dataclasses resolve annotations through sys.modules
+    sys.modules[spec.name] = lineage
+    spec.loader.exec_module(lineage)
+    vocab = lineage.load_vocabulary()
+    for author, identity in (("SPARK-A0 (pmoves-docked-a0)", "spark-a0"),
+                             ("DARKXSIDE (pmoves-docked-a0)", "darkxside")):
+        assert lineage.canonical_identity(author, vocab) == identity
+        worn = lineage.wearing(author, vocab)
+        assert worn.identity == identity and worn.harness == "pmoves-docked-a0"
 
 
 @pytest.mark.parametrize("name", INSTANCES)

@@ -256,14 +256,13 @@ services:
     labels:
       com.pmoves.tier: "agents"
       com.pmoves.a0.instance: "a0-spark"
-      # Label spelling follows the node convention `<node>-<harness>`
-      # (spark-claude, spark-kimi, spark-crush; z890-a0 for a dockerised A0):
-      # the node `spark` (node-vocabulary) wearing the docked-a0 harness, with
-      # the declared agent profile `spark_claw` (configs/agent-profiles).
-      # It is a LABEL and nothing reads it: `spark-a0` is NOT a declared
-      # identity (absent from identity_vocabulary.yaml), has no signing card,
-      # and must not be used as an author string or cipher_agent_id until an
-      # operator decision mints it (the precedent is z890-a0).
+      # The identity `spark-a0` (<node>-<harness>, like z890-a0 / spark-claude),
+      # DECLARED in pmoves/config/identity_vocabulary.yaml (canonical `spark-a0`,
+      # node spark) wearing the declared harness `pmoves-docked-a0`, with the
+      # declared agent profile `spark_claw` (configs/agent-profiles). It is a
+      # label nothing reads; the declaration is what lets the register accept
+      # the author string `SPARK-A0 (pmoves-docked-a0)`. No signing card yet
+      # (same state as z890-a0): it must not be used as a cipher_agent_id.
       com.pmoves.identity: "spark-a0"
       com.pmoves.agent: "agent_zero"
       com.pmoves.harness: "pmoves-docked-a0"
@@ -301,9 +300,9 @@ services:
       - AGENT_ZERO_CAPTURE_OUTPUT=${AGENT_ZERO_CAPTURE_OUTPUT:-false}
       - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-http://pmoves-otel-collector:4317}
       # ── identity ────────────────────────────────────────────────────────
-      # The node identity `spark` (node-vocabulary.yaml). No `spark-a0`
-      # identity is minted here: it is absent from identity_vocabulary.yaml
-      # and minting one is an operator decision (precedent: z890-a0).
+      # The node identity `spark` (node-vocabulary.yaml), wearing the declared
+      # `spark-a0` identity (identity_vocabulary.yaml; minted 2026-12-22 by the
+      # z890-a0 precedent). No card: see the label above.
       # AGENT_FORM: there is NO SPARK form in pmoves/configs/agents/forms and
       # load_form() raises on a missing file, so the default form
       # (POWERFULMOVES -- all AGInTZ are in its custody) is pinned explicitly.
