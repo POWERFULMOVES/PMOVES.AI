@@ -350,7 +350,7 @@ secrets-nats-promote: ## Mirror env.shared's NATS keys into each env.tier-* that
 	@$(CODEX_PY) tools/derive_nats_url.py --promote
 
 .PHONY: secrets-jwt-check secrets-jwt-promote
-secrets-jwt-check: ## Compare the Supabase JWT alias keys in every env.tier-* with env.shared (prints match/MISMATCH only, never a key; exit 1 on MISMATCH or a key that is not live)
+secrets-jwt-check: ## Compare the Supabase JWT alias keys in every env.tier-* with env.shared (a match must be LIVE for its role; dead keys print NOT_LIVE with the named failure; never prints a value; exit 1 on MISMATCH or a key that is not live)
 	@$(CODEX_PY) tools/promote_jwt_tiers.py --check
 
 secrets-jwt-promote: ## Mirror env.shared's Supabase JWT alias keys into each env.tier-* that declares them (never adds a key; never promotes a dead key; never prints values)

@@ -172,6 +172,54 @@ def test_a_key_that_is_not_live_is_never_promoted(tmp_path, capsys):
         assert dead not in out and working not in out, why
 
 
+def test_equal_but_dead_jwts_are_not_live_and_check_fails(tmp_path, capsys):
+    # P2 (chatgpt-codex-connector, on #3647): the equality branch skipped the
+    # liveness judgment, so env.shared and a tier carrying the SAME dead token
+    # read as match and --check exited 0 for credentials no service can use.
+    dead = _jwt("anon", exp_offset=-3600)
+    shared = _shared(tmp_path, SUPABASE_ANON_KEY=dead)
+    body = f"SUPABASE_ANON_KEY={dead}\n"
+    ui = _write(tmp_path, "env.tier-ui", body)
+
+    assert _rows(shared) == [("SUPABASE_ANON_KEY", "env.tier-ui", "NOT_LIVE")]
+    assert p.promote(shared) == []  # copying dead over dead is not a fix
+    assert ui.read_text(encoding="utf-8") == body  # untouched
+
+    assert p.main(["--check", "--env-file", str(shared)]) == 1
+    out = capsys.readouterr().out
+    assert "env.tier-ui NOT_LIVE" in out
+    assert "liveness: expired" in out  # the failed property, by name
+    assert dead not in out  # names only, never a value
+
+
+def test_equal_but_wrong_role_jwts_name_the_role_mismatch(tmp_path):
+    # Equal value, but an anon-role label carrying a service-role token is
+    # dead for that role whoever holds it: named, not matched.
+    token = _jwt("service_role", exp_offset=7200)
+    shared = _shared(tmp_path, SUPABASE_ANON_KEY=token)
+    _write(tmp_path, "env.tier-ui", f"SUPABASE_ANON_KEY={token}\n")
+    rows = [(r.key, r.tier.name, r.status, r.reason) for r in p.tier_status(shared)[0]]
+    assert rows == [("SUPABASE_ANON_KEY", "env.tier-ui", "NOT_LIVE", "role_mismatch")]
+
+
+def test_equal_but_foreign_signed_jwts_name_the_signature(tmp_path):
+    # Signed under a foreign verifier: equal in both files, live under neither.
+    foreign = _jwt("anon", secret=OTHER, exp_offset=7200)
+    shared = _shared(tmp_path, SUPABASE_ANON_KEY=foreign)
+    _write(tmp_path, "env.tier-ui", f"SUPABASE_ANON_KEY={foreign}\n")
+    rows = [(r.key, r.tier.name, r.status, r.reason) for r in p.tier_status(shared)[0]]
+    assert rows == [("SUPABASE_ANON_KEY", "env.tier-ui", "NOT_LIVE", "foreign_signed")]
+
+
+def test_equal_and_live_still_matches(tmp_path):
+    # The fix must not over-fire: an equal, LIVE JWT is still a match.
+    live = _jwt("anon", exp_offset=7200)
+    shared = _shared(tmp_path, SUPABASE_ANON_KEY=live)
+    _write(tmp_path, "env.tier-ui", f"SUPABASE_ANON_KEY={live}\n")
+    assert _rows(shared) == [("SUPABASE_ANON_KEY", "env.tier-ui", "match")]
+    assert p.main(["--check", "--env-file", str(shared)]) == 0
+
+
 def test_out_of_scope_labels_are_untouched(tmp_path):
     shared = _shared(
         tmp_path,

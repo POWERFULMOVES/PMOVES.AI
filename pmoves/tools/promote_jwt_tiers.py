@@ -79,7 +79,11 @@ from pmoves.tools._secrets_common import (  # noqa: E402
 )
 from pmoves.tools.secrets_self_generated import (  # noqa: E402
     _SUPABASE_JWT_KEYS,
+    _claims,
+    _exp_state,
+    _hs256_verifies,
     _is_live_role_key,
+    _jwt_exp_claim,
     verifier_secret,
 )
 
@@ -111,6 +115,10 @@ class Row(NamedTuple):
     key: str
     tier: Path
     status: str
+    # For NOT_LIVE rows: the NAME of the liveness property that failed
+    # (expired / malformed_exp / role_mismatch / foreign_signed / not_hs256).
+    # A property name, never a value.
+    reason: str = ""
 
 
 def tier_files(root: Path) -> list[Path]:
@@ -132,6 +140,35 @@ def _is_jwt_shaped(value: str) -> bool:
     """True for a three-part compact JWT; opaque keys (sb_..., random) are not."""
     parts = value.split(".")
     return len(parts) == 3 and all(parts)
+
+
+def _liveness_failure(value: str, role: str, verifier: str, now: int) -> str:
+    """The NAME of the first liveness property *value* fails for *role*.
+
+    Only called for JWT-shaped values `_is_live_role_key` already judged
+    not-live: the verdict is always the funnel's own helper, this only names
+    the failed property, using the same underlying helpers and the same
+    decision order as fill_self_generated's inline judgment. Names only --
+    never a value.
+    """
+    exp = _jwt_exp_claim(value)
+    decoded = _claims(value)
+    hs256 = decoded is not None and decoded[0].get("alg") == "HS256"
+    if exp is not None and exp <= now:
+        return "expired"
+    if _exp_state(value) == "malformed":
+        return "malformed_exp"
+    if hs256 and (decoded or ({}, {}))[1].get("role") != role:
+        return "role_mismatch"
+    if _hs256_verifies(value, verifier) is False:
+        return "foreign_signed"
+    return "not_hs256"
+
+
+def _note(row: Row) -> str:
+    """A row's status note, with the named liveness failure when there is one."""
+    note = _NOTES.get(row.status, "")
+    return f"{note} (liveness: {row.reason})" if row.reason else note
 
 
 def _is_self_reference(key: str, text: str) -> bool:
@@ -168,21 +205,29 @@ def tier_status(env_path: Path = ENV_SHARED) -> tuple[list[Row], bool]:
                 continue
             want = _usable(shared.get(key))
             have = normalize_env_value(declared[key])
+            role = _SUPABASE_JWT_KEYS[key]
+            judgeable = _is_jwt_shaped(want) and measured
             if not want:
-                status = UNSOURCED if have else MATCH
-            elif have == want:
-                status = MATCH
-            elif is_unexpanded_ref(have) and not _is_self_reference(key, have):
-                status = REF
-            elif (
-                _is_jwt_shaped(want)
-                and measured
-                and not _is_live_role_key(want, _SUPABASE_JWT_KEYS[key], verifier, now)
+                status, reason = (UNSOURCED if have else MATCH), ""
+            elif have == want and (
+                not judgeable or _is_live_role_key(want, role, verifier, now)
             ):
+                status, reason = MATCH, ""
+            elif have != want and is_unexpanded_ref(have) and not _is_self_reference(key, have):
+                status, reason = REF, ""
+            elif judgeable and not _is_live_role_key(want, role, verifier, now):
+                # Dead is dead in EITHER direction. Differing values were
+                # already NOT_LIVE here; the equality branch used to skip the
+                # judgment, so env.shared and a tier carrying the SAME dead
+                # token read as match and --check exited 0 for credentials no
+                # service can use (P2, chatgpt-codex-connector, #3647). A LIVE
+                # source with a differing tier value is still a MISMATCH
+                # (promote can fix it).
                 status = NOT_LIVE
+                reason = _liveness_failure(want, role, verifier, now)
             else:
-                status = MISMATCH
-            rows.append(Row(key, tier, status))
+                status, reason = MISMATCH, ""
+            rows.append(Row(key, tier, status, reason))
     return rows, measured
 
 
@@ -248,7 +293,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check:
         for row in rows:
-            print(f"jwt-tier-check: {row.key} {row.tier.name} {row.status}{_NOTES.get(row.status, '')}")
+            print(f"jwt-tier-check: {row.key} {row.tier.name} {row.status}{_note(row)}")
         if not rows:
             print("jwt-tier-check: no tier file declares a JWT alias key")
         return 1 if any(r.status in (MISMATCH, NOT_LIVE) for r in rows) else 0
@@ -263,7 +308,7 @@ def main(argv: list[str] | None = None) -> int:
         for row in rows:
             if row.status in (UNSOURCED, REF, NOT_LIVE):
                 print(f"jwt-tier-promote: would leave alone {row.key} {row.tier.name} {row.status}"
-                      f"{_NOTES.get(row.status, '')}")
+                      f"{_note(row)}")
         print("jwt-tier-promote: DRY RUN - no writes")
         return 0
 
@@ -275,7 +320,7 @@ def main(argv: list[str] | None = None) -> int:
     for row in rows:
         if row.status in (UNSOURCED, REF, NOT_LIVE):
             print(f"jwt-tier-promote: left alone {row.key} {row.tier.name} {row.status}"
-                  f"{_NOTES.get(row.status, '')}")
+                  f"{_note(row)}")
 
     # Verify after writing: a rewrite that did not land must fail the road.
     after, _ = tier_status(args.env_file)
