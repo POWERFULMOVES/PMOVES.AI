@@ -2,6 +2,7 @@
 
 **Author:** delivery subagent (OpenCode, `zai-coding-plan/glm-5.4`) · 2026-12-22 · node `PMOVES-SPARK` (GB10, 128 GB unified)
 **Status:** OPEN — one operator act only: the approval, from DARKXSIDE's room (§6.2, step 10). Everything else is an agent act through a named road.
+**Revised 2026-12-22 — operator decision, which overrides the first verdict:** PMOVES-OPeN-CoDeR is **not** a pin and a bookmark. It becomes a full fork seated as a submodule, the way `PMOVES-Agent-Zero` is, and **a PMOVES build of OpenCode from that fork** is what runs on the node and ships in the PMOVES OS stack. The earlier verdict is kept in §1.4 marked superseded; §0, §1.2–§1.6, the map's first row and §6 are rewritten to match.
 **Scope:** `note.md` (72 unique URLs: 65 POWERFULMOVES repos + OpenCode plugin/SDK docs, NVIDIA's Spark vLLM pages, LM Studio) — treated as the whole scope; **PMOVES-OPeN-CoDeR at the center.**
 **Inputs read, not redone:** `roster-check.md`, `g1-opencode-harness.md`, `g2-vllm-inference.md`, `g3-services-platform.md`, `PLAN.md` (all in `/tmp/opencode/opencode-agint/`).
 **Mode:** read-only everywhere except this file. Measured today: `gh api` reads, `GET /api/{version,tags,ps}` on both Ollama daemons, `git show`/`git grep` on `origin/main`, one `opencode --version`, one read-only `docker ps`. No stash, no state-changing docker or make, no env file opened, no secret printed, no other worktree edited, **no register row written** (by brief), `sign-trail` not run (state-changing make — for the lane owner).
@@ -10,12 +11,14 @@
 
 ## 0. The answer in brief
 
-- **The edition is an overlay, and none of it lives in a fork.** It runs the *upstream* `opencode` binary at a pinned version and adds, all inside PMOVES.AI: the `opencode-pmoves` launcher (node identity + cipher token), `.opencode/opencode.jsonc` (providers, V2 MCP servers, model pin), `.opencode/agents/{delivery,control,memory}.md`, the skills projected from `skills/PMOVES-skills`, and the model suits. PRs #3588 and #3646 already draft most of it (§1.3 names the deltas).
-- **Fork verdict: PMOVES-OPeN-CoDeR has no reason to exist as a fork.** 0 PMOVES commits, 131 behind upstream today, not in the tree, not wired, and the binary on this node is an upstream build. Every PMOVES seam is a config, plugin, skill or pin surface. Keep it as a **pin and a bookmark** only (§1.4).
+- **The edition is a PMOVES build plus an in-repo overlay.** It runs a **PMOVES build of OpenCode from the fork** `PMOVES-OPeN-CoDeR` (branch `PMOVES.AI-Edition-Hardened`, seated as a submodule like `PMOVES-Agent-Zero`) and adds, inside PMOVES.AI, the overlay that needs no fork code: the `opencode-pmoves` launcher, `.opencode/opencode.jsonc`, `.opencode/agents/{delivery,control,memory}.md`, the skills projected from `skills/PMOVES-skills`, and the model suits. PRs #3588 and #3646 already draft the overlay (§1.3 names the deltas).
+- **Fork verdict — superseded 2026-12-22.** The first verdict (pin and a bookmark) is withdrawn by the operator's decision. The fork becomes a full fork: hardened branch, PMOVES code on it, gitlink promotion, PMOVES build, PMOVES OS membership (§1.4, §1.5).
+- **The fork road (§1.5):** cut `PMOVES.AI-Edition-Hardened` at the latest release `v2.6.6`; land the PMOVES plugin, the build stamp, the image Dockerfile and `PMOVES.AI_INTEGRATION.md` **in the fork**; keep providers, permissions, agents, skills and suits **in PMOVES.AI**; seat the submodule in one PR that mirrors A0's; publish through the existing GHCR make road; switch the node in three reversible layers.
+- **PMOVES OS (§1.6):** no stack manifest exists in the repo. Membership is recorded in the two generated lists the planned host image already bakes — the PMOVES launcher set and the host-CLI list — plus the compose service. No manifest is invented.
 - **Model suit:** PR #3646's choice holds against the evidence — `qwen3-coder:30b` interactive default, `nemotron-3-super` offline — plus `qwen3:30b-a3b` as utility (the only tag on *both* Ollama daemons) and `qwen3:8b` as the small model. Every chat candidate's fit is **unmeasured** (§3).
-- **A0: the operator's premise does not hold as stated, and the simple road still wins.** The fork's 61 commits are not additive config: 24 files are new, 18 edit upstream files in place, and upstream v2.16 still lacks three of those patches. The PMOVES layer is baked into an image, not mounted. The simplest *sound* road is a thin PMOVES overlay image `FROM` the pinned upstream image — no fork merge, no gitlink move — with the three surviving patches carried as PMOVES-owned override files (§4.5, recommended).
+- **A0: the operator's earlier premise did not hold as stated.** The fork's 61 commits are not additive config: 24 files are new, 18 edit upstream files in place, and upstream v2.16 still lacks three of those patches. The PMOVES layer is baked into an image, not mounted. §4.5 states both roads and recommends the thin overlay image; it stands as written, and notes that the OpenCode decision pulls the other way (§4.5).
 - **Slice A:** validate in the lane's own worktree, commit the 7 applied items as 5 concern-split commits, rebase (15 behind), open one PR that names the 12 descoped items (§5).
-- **Sequence:** 9 non-mutating steps, 1 approval, 11 mutating steps each citing the approval and naming its make target (§6). Rule conflicts are stated rather than relabelled (§6.4).
+- **Sequence:** 9 non-mutating steps, 1 approval, 15 mutating agent acts, each citing the approval and naming its make target or skill (§6). Rule conflicts are stated rather than relabelled (§6.4).
 
 ---
 
@@ -26,6 +29,7 @@
 | Fact | Measurement |
 |---|---|
 | Fork `POWERFULMOVES/PMOVES-OPeN-CoDeR` | default branch `dev`; `dev...anomalyco:dev` = **0 ahead / 131 behind** (it was −10 at the roster scan, 2026-12-21 21:30 UTC); 919,411 KB; branches `dev`, `codex-mini`, `dontlook` (the last two are upstream-era, not PMOVES); 0 PMOVES commits |
+| Fork shape | default branch `dev` at `2078fb6c2a5d`; branches `dev`, `codex-mini`, `dontlook` — **no `PMOVES.AI-Edition-Hardened`**; a Bun monorepo (`bun@1.4.4`; `packages/cli` = `@opencode/cli` 2.6.6, `build` = `bun run script/build.ts`, upstream's own `pack:docker` multi-arch script). Upstream's default branch is `dev`; latest release `v2.6.6` = `bd15a6c20e7f…` (25 assets incl. `opencode-linux-arm64`); upstream `dev` is 673 commits past it |
 | Fork in the tree | not in `.gitmodules`, no clone on this node, referenced by nothing in `pmoves/configs`, `pmoves/config`, `deploy/provision` |
 | Binary on this node | `opencode v2.6.5` at `~/.opencode/bin/opencode` — the path the **upstream** installer writes; 0 `powerfulmoves` strings (roster-check L99) |
 | Upstream | latest release `v2.6.6` (2026-12-20) |
@@ -37,22 +41,22 @@
 
 | Part | What runs / what PMOVES adds | Carrier | Status |
 |---|---|---|---|
-| **The binary** | upstream `opencode` (anomalyco/opencode) at a pinned 2.6.x — today v2.6.5, never a fork build | `pmoves/configs/cli_tools.yaml` `host_clis.opencode`; ACP registry pin | installed; **pin is the delta** |
+| **The binary** | **a PMOVES build of OpenCode from the fork** `PMOVES-OPeN-CoDeR` at its promoted hardened commit (operator decision 2026-12-22); until it ships, the node runs upstream v2.6.5 | the gitlink; `OPENCODE_IMAGE`; `pmoves/configs/cli_tools.yaml` `host_clis.opencode`; ACP registry pin | **ordered, not built** (§1.5) |
 | **The launcher** | `opencode-pmoves` binds node identity (`spark-opencode`, signs as `PMOVES-SPARK-OPENCODE`) and the per-agent cipher token through `pm-cipher-token-bind.sh` | `deploy/provision/opencode-pmoves{,-spark}.{sh,ps1,cmd}` + installers | PR #3588 (open) |
 | **The project config** | `.opencode/opencode.jsonc`: built-in `ollama` provider + `providers.tensorzero` (`/openai/v1`), `mcp.servers.*` in the V2 shape, `model: ollama/qwen3-coder:30b` | repo file | PR #3646 (open) |
 | **Three-Body** | `.opencode/agents/{delivery,control,memory}.md` with the denials each body carries; `.opencode/README.md` (claim → sign → release) | repo files | PR #3646 (open) |
 | **Skills** | projected from `skills/PMOVES-skills` (the source of truth) through `skills:` entries or `.opencode/skills/`; `.claude/skills` (39) is already visible by V2 compatibility | `skills:` config | **delta** — #3646 deliberately adds none |
 | **Model suits** | `qwen3-coder-30b` (interactive default), `nemotron-3-super` (offline), agent profile `opencode_spark.yaml` | `pmoves/configs/model-suits/`, `pmoves/configs/agent-profiles/` | PR #3646 (open); fit unmeasured |
 | **Known Roads** | the damage-control table as `permissions` deny/ask on `shell` | `.opencode/opencode.jsonc` | **delta** — #3646 carries no `permissions` key |
-| **The plugin** (later) | identity context in a bare session, `shell.create.before` redirect to Make targets, `/claim` and `/release`, push | a PMOVES-owned package loaded by local path | **delta** — none exists (0 `@opencode/plugin` matches in PMOVES.AI) |
+| **The plugin** | identity context in a bare session, `shell.create.before` redirect to Make targets, `/claim` and `/release`, push | **in the fork**, on `PMOVES.AI-Edition-Hardened`, shipped inside the build (§1.5 b) | **delta** — none exists (0 `@opencode/plugin` matches in PMOVES.AI) |
 
-The doctrine holds here exactly: additive overlays on upstream, no code changes upstream. The one piece of new code the edition needs (the plugin) is a **new PMOVES-owned package**, not a fork.
+Two layers, per the operator's decision: the **fork** carries the code the edition needs (the plugin, the build stamp, the image build); **PMOVES.AI** carries everything that is config. Upstream code is still not edited in place — the fork's hardened branch adds to the upstream tree, and fork-sync keeps it current (§1.5).
 
 ### 1.3 Deltas against PR #3646 (and #3588) — build on them, do not redo them
 
 | # | Delta | Evidence | Where it lands |
 |---|---|---|---|
-| D-a | **Pin the binary.** `cli_tools.yaml` installs upstream unpinned; the ACP pin is a major version behind (`v1.18.31` vs v2.6.5) | G1 §0; `opencode --version` today | lane `feat/opencode-edition-pins` (+ a PR in `PMOVES-registry`) |
+| D-a | **Pin the binary — now the gitlink.** `cli_tools.yaml` installs upstream unpinned; the ACP pin is a major version behind (`v1.18.31` vs v2.6.5) | G1 §0; `opencode --version` today | the seat PR (§1.5 c) + a PR in `PMOVES-registry` |
 | D-b | **Permissions / Known Roads** are absent from `.opencode/opencode.jsonc` (top-level keys are `$schema`, `model`, `providers`, `mcp` only) | `git show a01a0d541:.opencode/opencode.jsonc` | lane `feat/opencode-permissions-known-roads`, stacked on #3646 |
 | D-c | **Skills projection** is named but not done; it waits on the seat path from `feat/skills-constellation-root-fold` | #3646 body ("Where OpenCode skills install") | after the skills fold lane |
 | D-d | **The model pin is repo-wide**: V2 has no per-node switch, so non-SPARK nodes fall back to the newest available model | #3646 body ("Only the operator can do", last bullet) | decide with the pins lane: keep repo-wide, or move behind a launcher-set variable |
@@ -62,13 +66,82 @@ The doctrine holds here exactly: additive overlays on upstream, no code changes 
 | D-h | `pmoves/tools/bootstrap_opencode.py` may still write the V1 shape; the claws V1 reference files are not regenerated; `agent-zero` there still points at `:8080/mcp` | PLAN §7 | follow-up inside #3646's lane, not this sequence |
 | D-i | The OpenCode harness doc has no row in `AGENTS.md`'s doc table | #3646 "Disclosures" | **not schedulable** — see rule conflict R1 |
 
-### 1.4 Fork verdict — has PMOVES-OPeN-CoDeR any reason to exist as a fork?
+### 1.4 Fork verdict — SUPERSEDED 2026-12-22 by operator decision
+
+**The decision (operator, 2026-12-22):** *"will be full submodule like a0; time for OpenCode to get its shine and PMOVES; plus we are prepping for PMOVES os and this will be part of the stack."* PMOVES-OPeN-CoDeR becomes a full fork seated as a submodule, carrying PMOVES work on the fleet's hardened branch, promoted as a gitlink; a PMOVES build from it is what runs on the node and ships in the PMOVES OS stack. §1.5 is the road.
+
+**The first verdict, kept for the record — superseded:**
 
 **A patch series? No.** There is nothing to merge: 0 PMOVES commits, and no PMOVES seam needs upstream code (plugins, providers, MCP, skills, agents and permissions are all config or plugin-package surfaces — G1 §0).
 **A plugin package? Not this repo.** If PMOVES needs code, it is a new PMOVES-owned plugin repo (or an in-tree local-dir plugin), referenced the way OpenCode already supports (`plugins: ["github:POWERFULMOVES/<repo>#<tag-or-sha>"]`), with no gitlink.
 **A pin and a bookmark? Yes — that is all it is good for.** An 879 MB monorepo gitlink buys nothing; the fleet already records the binary where it records pins.
 
-**Recommendation:** keep the fork as **pin + bookmark**. Record the edition's validated upstream version in `cli_tools.yaml` and the ACP registry (D-a); optionally give the fork a `PMOVES.AI-Edition-Hardened` branch pinned at that upstream SHA with zero patches, so a future patch has a seat and fork-sync stays a fast-forward. Do not build from it, do not add it as a submodule. The two stray branches (`codex-mini`, `dontlook`) should go — but there is no road for that write (R2).
+**Recommendation (superseded):** keep the fork as **pin + bookmark**. Record the edition's validated upstream version in `cli_tools.yaml` and the ACP registry (D-a); optionally give the fork a `PMOVES.AI-Edition-Hardened` branch pinned at that upstream SHA with zero patches, so a future patch has a seat and fork-sync stays a fast-forward. Do not build from it, do not add it as a submodule. The two stray branches (`codex-mini`, `dontlook`) should go — but there is no road for that write (R2).
+
+---
+
+### 1.5 The fork road — concretely (the decision, made operational)
+
+**(a) Create the hardened branch from upstream latest.** Cut `PMOVES.AI-Edition-Hardened` at the latest **release**, `v2.6.6` — not at the `dev` tip: upstream `dev` moves about 131 commits a day and a build input cannot pin a moving tip. The fork's `dev` stays the byte-identical mirror, so fork-sync stays a fast-forward. Road: the `fleet-fork-sync` skill's manual pattern (blobless clone, pushes to fresh branches, never a force):
+
+```bash
+find /tmp/opencode/fork-opencoder -delete 2>/dev/null          # never rm -rf (guard)
+git clone --filter=blob:none --no-tags https://github.com/POWERFULMOVES/PMOVES-OPeN-CoDeR.git /tmp/opencode/fork-opencoder
+cd /tmp/opencode/fork-opencoder && git remote add upstream https://github.com/anomalyco/opencode.git
+git fetch --filter=blob:none upstream dev refs/tags/v2.6.6:refs/tags/v2.6.6   # upstream default is dev, not main
+git push origin upstream/dev:dev                               # mirror branch: clean fast-forward (fork dev is 0 ahead)
+git push origin v2.6.6:refs/heads/PMOVES.AI-Edition-Hardened  # hardened = latest release
+git ls-remote origin refs/heads/PMOVES.AI-Edition-Hardened    # record the full sha: it is the first gitlink
+```
+
+If the blobless push is refused for missing objects, drop `--filter=blob:none` for this first clone — the fork and its upstream share one object store on GitHub, so nothing needs to be built locally to create the branch.
+
+**(b) What must be code in the fork, and what stays config in PMOVES.AI**
+
+| Must be code in the fork (on `PMOVES.AI-Edition-Hardened`) | Why it cannot be config | Stays in PMOVES.AI |
+|---|---|---|
+| the PMOVES plugin package — identity context in a bare session, the Known Roads redirect (`shell.create.before`), `/claim` and `/release`, push | hooks and commands are plugin-only surfaces, and the plugin ships inside the build | `.opencode/opencode.jsonc`: `providers` (built-in `ollama`, `providers.tensorzero` on `/openai/v1`), `mcp.servers.*`, the model pin |
+| a PMOVES build stamp on the binary (`+pmoves.<gitlink>`, through the fork's version script) | without it nothing on the node can tell the PMOVES build from the upstream binary | the `permissions` list that mirrors the Known Roads table |
+| a root `Dockerfile` (the `PMOVES-Agent-Zero` `DockerfileLocal` precedent) and the lint / Trivy policy | the image must build from the fork alone for `pmoves/images.yaml` | `.opencode/agents/*`, the skills projection, the model suits, the agent profile |
+| `PMOVES.AI_INTEGRATION.md` | the Integration Overlay Standard — every fork carries one (`.claude/context/submodules.md`) | the `opencode-pmoves` launcher family, `cli_tools.yaml`, the compose service, `ports.yaml`, `OPENCODE_IMAGE` |
+
+The **provider is config, not code**: TensorZero is an openai-compatible provider entry. A provider package is needed only if routing or telemetry must sit in the request path. No upstream file is edited in place.
+
+**(c) The seat — the mirror of `PMOVES-Agent-Zero`.** One PMOVES.AI PR:
+
+| Artifact | `PMOVES-Agent-Zero` today | `PMOVES-OPeN-CoDeR` |
+|---|---|---|
+| `.gitmodules` | path `PMOVES-Agent-Zero`, the fork URL, `branch = PMOVES.AI-Edition-Hardened` | `[submodule "PMOVES-OPeN-CoDeR"]`: path = the repo name (no rename hazard), `url = https://github.com/POWERFULMOVES/PMOVES-OPeN-CoDeR.git`, `branch = PMOVES.AI-Edition-Hardened` |
+| gitlink | `3290759a1` | the hardened tip: `git update-index --add --cacheinfo 160000,<sha>,PMOVES-OPeN-CoDeR`; commit `chore(submodules): seat PMOVES-OPeN-CoDeR …` |
+| `pmoves/config/fork_registry.json` | `{upstream: agent0ai/agent-zero, sync: true, branch: PMOVES.AI-Edition-Hardened, reason}` | `{upstream: anomalyco/opencode, sync: false, branch: PMOVES.AI-Edition-Hardened, reason}` first; `sync: true` only together with step 20 |
+| `pmoves/scripts/verify-submodules.sh` | `check_submodule "PMOVES-Agent-Zero" "$EXPECTED_BRANCH"` (L82) | the same line for `PMOVES-OPeN-CoDeR` |
+| `pmoves/Makefile` `submodule-integrity` | `--required-initialized PMOVES-Agent-Zero` | add `--required-initialized PMOVES-OPeN-CoDeR` |
+| `pmoves/config/agent_registry.yaml` | `agent_zero.submodule: "PMOVES-Agent-Zero"` | `opencode.submodule: "PMOVES-OPeN-CoDeR"`; fix `overlay.launcher`; `topology.compose_profile: agents` once the service exists |
+| doc homes | `SUBMODULE_CODEX_HOMES/PMOVES-Agent-Zero.md`; rows in `.claude/context/submodules.md`, `SERVICE_DOCS_MATRIX.md` (L29, L108), `.claude/CATALOG.md` (L28) | `SUBMODULE_CODEX_HOMES/PMOVES-OPeN-CoDeR.md` **in the same PR** (the README's rule; `make -C pmoves codex-audit`) and the same three rows |
+
+Gates the seat PR passes: `submodule-gitlink-gate` (the gitlink must be **on** the declared branch — `compare/<branch>...<gitlink>` reads `behind` or `identical`; it fails while the branch does not exist), `make -C pmoves submodule-integrity` before and after the pointer change, `make -C pmoves submodule-branch-policy-check`, `python3 pmoves/tools/fork_registry_ratchet.py` (rules 4 and 5), `make -C pmoves codex-audit`.
+
+**(d) The build road — modelled on A0.** `pmoves/services/opencode/Dockerfile` with context `.` (the A0 shape): stage 1 clones the fork at the **promoted gitlink** (`ARG OPENCODE_REF`, cache-busted by the branch ref URL as the A0 Dockerfile does), `bun install --frozen-lockfile`, `bun run --cwd packages/cli build`; stage 2 is the hardened runtime (uid 65532, `cap_drop: ALL`, the compiled `opencode`). Publish: an entry in `pmoves/images.yaml` (`repo: PMOVES-OPeN-CoDeR`, `ref: heads/PMOVES.AI-Edition-Hardened`, `image: ghcr.io/powerfulmoves/pmoves-opencode`), a row in `.github/workflows/integrations-ghcr.matrix.json` (multi-arch, SBOM, its own Trivy ignore file, a verify port), and `OPENCODE_IMAGE` in `env.shared.example` under the `AGENT_ZERO_IMAGE` convention. Targets, in order: `make -C pmoves ghcr-build-one IMAGE=opencode` → `make -C pmoves ghcr-prepublish-one IMAGE=opencode` (the Trivy gate) → `make -C pmoves ghcr-dispatch-one IMAGE=opencode`.
+
+**(e) How the node switches from the upstream binary to the PMOVES build** — three layers, each reversible:
+
+1. **Server form.** Service `opencode` in the agents tier: `docker-compose.agents.yml` (`build:` as `agent-zero` has) and `docker-compose.agents.images.yml` (`image: ${OPENCODE_IMAGE:-ghcr.io/powerfulmoves/pmoves-opencode:pmoves-latest}`), a port from the `ports.yaml` allocator, `opencode` added to `AGENT_SERVICES` (`pmoves/Makefile:3088`). Up: `make -C pmoves up-agents`; published: `make -C pmoves up-agents-published`.
+2. **Host CLI.** New target `opencode-host-install` (it exists only after step 14): extract the compiled binary from the published image and install it with **the fork's own installer flag** — `bash PMOVES-OPeN-CoDeR/install --binary <path>` — which writes `~/.opencode/bin`, the path every launcher and config already uses. `pmoves/configs/cli_tools.yaml` `opencode.install.linux` changes from the upstream `curl … | bash` to that target; `check` stays `opencode --version`. Verify: `make -C pmoves cli-check`.
+3. **Launcher.** `opencode-pmoves` (#3588) resolves the PMOVES build first and never labels an upstream binary as the edition; the `opencode-bootstrap-check` target (#3646) gains a build line that reads the stamp.
+
+Rollback: the recorded upstream line — the upstream installer with `VERSION=v2.6.5`.
+
+**(f) Keeping it current.** After step 20, `fork-sync.yml` (daily 06:00 UTC) merges upstream `dev` into `PMOVES.AI-Edition-Hardened` — the branch `.gitmodules` names, never `dev` — and opens a PR on the fork; the gitlink follows by the `pmoves-submodule-fleet` promotion (the compare must read `ahead`; `diverged` = STOP).
+
+### 1.6 PMOVES OS — what exists
+
+**No PMOVES OS stack manifest or image list exists in the repo.** Searched: the whole tree for `PMOVES OS`, `pmoves-os`, `os stack`, `stack manifest`, `image list`, and the org for an OS-named repository. What exists:
+
+- `plans/HYPERAGINTZ_ORCHESTRATION_SCOPE_2026-09-19.md` §A.2 names "the PMOVES OS forks" — `PMOVES-omarchy` (Arch/Hyprland: "Danger Room host-OS candidate" and "a PMOVES-branded dev desktop"), the GrapheneOS forks, `PMOVES-Darkmatter`, `PMOVES-warp`, `PMOVES-cloud` — and describes the host image in lane **W2-4** (never CLAIMed): *"base E2B template + PMOVES launcher set + CHIT carry pre-baked"*.
+- The **PMOVES launcher set** is a generated manifest: `deploy/provision/launchers.manifest.json` (`identity_count 12`, `tool_count 8`; every file `managed_by: generator`; emitted by `pmoves/tools/pmoves_launcher_generator.py`). The `opencode-pmoves` family joins it with #3588 — there are 0 `opencode` relpaths on `main` today.
+- `pmoves/configs/os-images.yaml` lists node install ISOs (Ubuntu, Proxmox) — not a PMOVES OS. `PMOVES-cloudflare-os` is an unrelated fork. One prose mention exists: `pmoves/configs/tac_trees/pinokio-p7.tac.yaml:335`, "the boundary between Pinokio JS space and PMOVES OS space".
+
+**Where OpenCode's membership should be recorded — without inventing a manifest:** in the two generated lists the planned host image already bakes — the launcher set (through the generator; never hand-edited) and the host-CLI list (`pmoves/configs/cli_tools.yaml`) — plus the compose service the stack brings up. The stack itself has no membership list; that list belongs to the W2-4 lane's own image-build repo, which does not exist yet. Proposed: the W2-4 owner records the membership where the template build reads it, and OpenCode's entry cites the gitlink, `OPENCODE_IMAGE` and the launcher family. Nothing is created here.
 
 ---
 
@@ -78,7 +151,7 @@ Legend — role: **core** (OpenCode, its clients, its toolchain, the model catal
 
 | # | Repo | Role | What it contributes to the edition | Disposition (source) | Surface |
 |---|---|---|---|---|---|
-| 1 | **PMOVES-OPeN-CoDeR** | core | the binary the edition runs — upstream, pinned; the fork itself is a bookmark | reference-only (R, G1) | doc pin |
+| 1 | **PMOVES-OPeN-CoDeR** | core | **the fork the edition is built from** — hardened branch, PMOVES plugin, image build; seated as a submodule like `PMOVES-Agent-Zero` | **fold-as-submodule — operator decision 2026-12-22** (was reference-only in R, G1; not yet seated — §1.5) | plugin |
 | 2 | PMOVES.AI | core | **the seat**: `.opencode/`, the launcher, the suits, the plugin all live here | superproject (R) | none |
 | 3 | Pmoves-opencode-android | core | standalone Android client; superseded by opencode-mobile | archive (G1) | none |
 | 4 | PMOVES-opencode-mobile | core | iOS/Android apps + notification relay — how a plugin's push reaches a phone | reference-only (G1) | plugin |
@@ -144,7 +217,7 @@ Legend — role: **core** (OpenCode, its clients, its toolchain, the model catal
 | 64 | Pmoves-hardened_malloc | hardening | allocator; its +4 commits are the upstream author's | needs-owner (G3) | none |
 | 65 | PMOVES-Vanadium | hardening | hardened Chromium; a runtime on a phone-class node, not a build input | needs-owner (G3) | none |
 
-Counts: core 20 · skills+docs 7 · inference 16 · services 18 · hardening 4 = **65**. Final dispositions: fold-as-submodule 4 (all already gitlinks) · reference-only 27 · skill-wrapper 6 (+1 provisional) · vendor-a-piece 3 · archive 13 · needs-owner 10 · superproject 1 — identical to `PLAN.md` §1.1.
+Counts: core 20 · skills+docs 7 · inference 16 · services 18 · hardening 4 = **65**. Dispositions: fold-as-submodule **5** (4 already gitlinks, plus `PMOVES-OPeN-CoDeR` by the operator's decision of 2026-12-22) · reference-only 26 · skill-wrapper 6 (+1 provisional) · vendor-a-piece 3 · archive 13 · needs-owner 10 · superproject 1. This differs from `PLAN.md` §1.1 in exactly one row: the first.
 
 **External links in `note.md` (not repos):** `opencode.ai/docs/build/plugins` and `/docs/cli/plugins/` — the plugin surface the edition's plugin will use (read by G1); `opencode.ai/docs/build/sdk/cloudflare/` and `ai-sdk.dev` — embedded-host and SDK surfaces, not recommended until the config path is proven (ai-sdk.dev was not fetchable by G1); `build.nvidia.com/spark/vllm` (listed twice) — the validated Spark recipes in §3 (read by G2); `build.nvidia.com/spark/comfyui` — the Creator lane, not the edition; `lmstudio.ai/docs/app` — opened by no report; LM Studio is not on this node.
 
@@ -223,7 +296,7 @@ Which in-place patches upstream v2.16 still lacks (read at tag `v2.16` today):
 
 ### 4.4 Road O — the operator's (upstream image at a pinned tag + PMOVES overlay, no fork merge, no rebuild)
 
-**What is sound in it:** no fork merge, no gitlink move, upstream pinned by digest, PMOVES strictly additive, the fork demoted to a bookmark — the same verdict as OPeN-CoDeR. The overlay is a hand-maintained compose file in the PR #3645 pattern (`docker-compose.a0-instances.yml`): `image:` pinned, `no build:`, PMOVES `entrypoint`, read-only binds of the PMOVES layer straight from the checkout.
+**What is sound in it:** no fork merge, no gitlink move, upstream pinned by digest, PMOVES strictly additive, the fork demoted to a bookmark — the verdict §1.4 first gave OPeN-CoDeR, which the operator has since withdrawn for that fork. The overlay is a hand-maintained compose file in the PR #3645 pattern (`docker-compose.a0-instances.yml`): `image:` pinned, `no build:`, PMOVES `entrypoint`, read-only binds of the PMOVES layer straight from the checkout.
 
 **What the overlay must carry:** the wrapper and namespace (`./services`, `./chit`, `./contracts`, `./configs`, `./tools/{__init__,chit_common,chit_security}.py`); the ENTRYPOINT string the Dockerfile uses today; `init-a0.sh`; a writable `/a0` owned by 65532; and the three surviving patches as single-file overrides (the `tunnel_manager.py` precedent).
 
@@ -253,6 +326,8 @@ Which in-place patches upstream v2.16 still lacks (read at tag `v2.16` today):
 **What is lost or risked against the fork, on Road O or Road T:** the fork-only modules (`persona_agent_create`, `persona_integration`, `pmoves_announcer`, `pmoves_common`, `pmoves_health`, `pmoves_registry`, the `pmoves_custom` system prompt) are not carried — the wrapper imports none of them (grep of `main.py`: `fastapi`, `prometheus_client` only); whether `voice-relay/main.py` or `acp_registry_map.py` depend on one of those names was not read. Also lost: the fork's own docker files and CI, which the PMOVES image never used.
 
 **The one point where the brief's "no rebuild" cannot be honoured:** a build of the PMOVES layer. It is an agent act through `build-svc`, not an operator act, so the operator's actual constraint — nothing to do but approve — holds.
+
+**Note (2026-12-22):** the operator's OpenCode decision makes that fork a build input, seated "like a0". Whether A0 should follow the same doctrine — keep its fork as the build input, which would moot this section — is the operator's call. §4.5 stands as written until then; §1.5 is the OpenCode road the decision asked for.
 
 ---
 
@@ -288,59 +363,65 @@ Which in-place patches upstream v2.16 still lacks (read at tag `v2.16` today):
 |---|---|
 | **The room** | `darkxsides.room` — "DARKXSIDES", **owner-only** (`access.visibility: private`, `owner_only: true`), agent `darkxside-persona`, alter `darkxside`, stage `rehearsal`. The manifest: it "houses the dedicated publish-gate, surfaced in Open Notebook." |
 | **What the operator does in it** | Opens the pub-gate notebook — app `pub-gate-notebook`, route `/notebook/darkxside`, thread `pub-gate-queue`, default page `gate` — selects the queued workorder entry and invokes the room's `pub-gate-approve` binding ("Publish Gate — Approve / Hold"; trigger "open the gate for …"), or holds it. The binding is explicit-invocation, `requires_selection: true`, `require_approval: true`, `fail_open: false`. |
-| **What the agents wait for** | `content.publish.approved.v1` whose `approved_by` names DARKXSIDE and whose `artifact_uri` / `title` names this workorder — observed read-only (`nats sub 'content.publish.approved.v1'`, the p7-stage *observe* operation; the A2UI bridge forwards it) and corroborated by the append to the notebook page `pages/gate-log`. **No step in Part 3 starts before it.** A hold, or no event, means nothing in Part 3 runs and the plan returns to Part 1. |
-| **How it is recorded** | The gate-open intent `geometry.publish.gate.v1` (`approved_by: DARKXSIDE`; schema `schemas/geometry/publish.gate.v1.schema.json` requires `artifact_uri` `s3://…`, `title`, `approved_by`) reaches the hi-rag-gateway-v2 pub-gate bridge, which enforces the fail-closed egress floor and, only on a clean verdict, emits `content.publish.approved.v1`; the notebook gets the `gate-log` append; the publisher records `approved_by` and the review time. Any problem is a **hold** — no event. Every step in Part 3 cites those three values (`approved_by`, `artifact_uri`, timestamp) as its authority. |
-| **What it is not** | Not a stage transition. The room stays in `rehearsal`; the 7-item CHIT activation checklist gates only `rehearsal → live`, and an approval does not trigger it. From the operator's own terminal the same single act is `make -C pmoves gate-emit ARTIFACT=s3://… TITLE=… APPROVED_BY=DARKXSIDE` (`operator-cli` is a declared publisher of the gate subject). |
+| **What the agents wait for** | `content.publish.approved.v1` whose `approved_by` names DARKXSIDE and whose `artifact_uri` / `title` names this workorder — observed read-only (`nats sub 'content.publish.approved.v1'`, the p7-stage *observe* operation) and corroborated by the append to the notebook page `pages/gate-log`. **No step in Part 3 starts before it.** A hold, or no event, means nothing in Part 3 runs. |
+| **How it is recorded** | The gate-open intent `geometry.publish.gate.v1` (`approved_by: DARKXSIDE`; the schema requires `artifact_uri` `s3://…`, `title`, `approved_by`) reaches the hi-rag-gateway-v2 pub-gate bridge, which enforces the fail-closed egress floor and, only on a clean verdict, emits `content.publish.approved.v1`; the notebook gets the `gate-log` append; the publisher records `approved_by` and the review time. Any problem is a **hold** — no event. Every step in Part 3 cites those three values as its authority. |
+| **What it is not** | Not a stage transition. The room stays in `rehearsal`; the 7-item CHIT activation checklist gates only `rehearsal → live`. From the operator's own terminal the same single act is `make -C pmoves gate-emit ARTIFACT=s3://… TITLE=… APPROVED_BY=DARKXSIDE` (`operator-cli` is a declared publisher of the gate subject). |
 
 ### 6.1 Part 1 — before the approval: non-mutating only (docs, PRs opened, dry runs, read-only checks)
 
-File edits on a lane branch and pushes are PR preparation; nothing here merges, recreates, mints or pulls.
+File edits on a lane branch and pushes to PMOVES.AI are PR preparation. **Nothing here writes to the fork, merges, builds, recreates, mints or pulls.**
 
 | # | Lane | Act — and its road | Unblocks | Depends on |
 |---|---|---|---|---|
-| 1 | `docs/opencoder-edition-workorder-2026-12-22` | **This workorder PR**, opened against `main` (done by this lane). | an artifact to approve | — |
-| 2 | `darkxsides.room` (the room's agent) | **Queue the workorder at the pub-gate**: write it into the `darkxside` notebook workspace, thread `pub-gate-queue`, page `gate` (the manifest's `notebook.sync` writeback), namespaced internal. Read-only pre-checks: the bridge is enabled and the egress denylist is non-empty (else every gate-open is HELD, fail-closed — `PUB_GATE_BRIDGE.md`); the publisher files an internal approval instead of releasing it. Road: the notebook writeback — **no make target or skill performs it (R4)**. | 10 | 1 |
-| 3 | `feat/register-spark-opencode-identity` (#3588) | Read-only re-verification: `python3 pmoves/tools/pmoves_launcher_generator.py --check`; `python3 -m pytest -q -p no:cacheprovider pmoves/tools/tests/test_pmoves_launcher_generator.py pmoves/tests/scripts/test_launcher_carry_parity.py`; `make -C pmoves pr-closeout-audit PR=3588 EXPECTED_HEAD=<full sha>` (fail-closed audit, no merge); read `pmoves/scripts/cipher_token_provision.py` and confirm it never prints. Fix forward on the lane branch and push (normal) if red. | 11 | — |
-| 4 | `feat/opencode-bootstrap-deps-and-suit` (#3646) | The same audit against its head; record which of its "Only the operator can do" items this sequence takes over as agent acts (13, 11–12, 21). | 12 | 3 (order only) |
-| 5 | `feat/opencode-edition-pins` | **Open the PR**: pin `host_clis.opencode` to the validated 2.6.x; a sibling PR in `PMOVES-registry` moves the ACP pin off `v1.18.31`. Read-only checks first: `opencode acp --help` on v2.6.5; `{env:NAME}` inside `mcp.servers[].url` (`opencode debug config` in a throwaway directory — it may start the background service; stop it afterwards). | 15 | — |
-| 6 | `feat/opencode-permissions-known-roads` | **Open the PR**, stacked on #3646: `permissions` deny/ask on `shell` mirroring the Known Roads table, `small_model`, and a test that the rules do not under-block. | 15 | 12 (merge order) |
-| 7 | `feat/skills-constellation-root-fold` (its own lane) | Step 0 only: commit the untracked skills workorder by explicit path, with its step 1 corrected (neither checkout value is "advanced"); docs PR. | 16 | — |
-| 8 | `feat/a0-upstream-overlay` | **Open the PR** (Road T, §4.5), stacked after #3645: Dockerfile stage 1 → `FROM agent0ai/agent-zero:v2.16@sha256:0490714bf25b…`; `overrides/{settings,mcp_handler,models}.py`; the three deps into `services/agent-zero/requirements.txt` under `make -C pmoves agent-zero-lock`; the MiniMax provider lines to the presets road; the `AGENT_ZERO_IMAGE` default in `env.shared.example`. Read-only: `python3 pmoves/tools/validate_dockerfile_paths.py`, `validate_composes.py`, the layered `compose … config -q`, `make -C pmoves agent-zero-pin-check`, `make -C pmoves build-gate-dry`. The Three-Body ACK block is written before merge (production-touching). | 18 | #3645 (merge order) |
-| 9 | `fix/spark-stack-ui-notebook-integrations` (slice A) | Validate, commit by concern, rebase, push, open the PR with the twelve descoped items named (§5) — in that worktree, by the lane owner's agent. | 19 | — |
+| 1 | `docs/opencoder-edition-workorder-2026-12-22` | **This workorder PR** (#3651), opened against `main` and revised by this commit. | an artifact to approve | — |
+| 2 | `darkxsides.room` (the room's agent) | **Queue the workorder at the pub-gate**: the `darkxside` notebook workspace, thread `pub-gate-queue`, page `gate`, namespaced internal. Read-only pre-checks: the bridge is enabled and the egress denylist is non-empty (else every gate-open is HELD — `PUB_GATE_BRIDGE.md`); the publisher files an internal approval instead of releasing it. Road: the notebook writeback — **no make target or skill performs it (R4)**. | 10 | 1 |
+| 3 | #3588 and #3646 | Read-only re-verification: `python3 pmoves/tools/pmoves_launcher_generator.py --check`; `make -C pmoves pr-closeout-audit PR=3588 EXPECTED_HEAD=<full sha>` and the same for #3646 (fail-closed audit, no merge); read `pmoves/scripts/cipher_token_provision.py` and confirm it never prints. | 16, 17 | — |
+| 4 | Fork readiness — read-only (`pmoves-submodule-fleet` skill) | `bash .claude/skills/pmoves-submodule-fleet/scripts/fleet_audit.sh` (local refs, exits 0); `gh api` compares: fork `dev` vs upstream `dev` (0 ahead / 131 behind today), tag `v2.6.6` = `bd15a6c20e7f…`; read `packages/cli/script/build.ts` and the version script to fix the compile and stamp points; read `packages/plugins/` to place the PMOVES plugin; list `pmoves/configs/ports.yaml` for a free slot. | 5, 6, 7 | — |
+| 5 | `feat/opencoder-submodule-seat` | **Open the seat PR as a draft** (§1.5 c): the `.gitmodules` entry, the gitlink at the planned hardened tip, `fork_registry.json` (`sync: false` + reason), `verify-submodules.sh`, `submodule-integrity`, `agent_registry.yaml` `submodule:`, the codex home and the three doc rows. Its `submodule-gitlink-gate` is **red by design** until step 11 creates the branch (R7). | 13 | 4 |
+| 6 | `feat/opencoder-build-and-run` | **Open the PR** (§1.5 d–e): `pmoves/services/opencode/Dockerfile`, `pmoves/images.yaml`, the `integrations-ghcr.matrix.json` row, the compose service and images overlay, the `ports.yaml` slot, `AGENT_SERVICES`, `OPENCODE_IMAGE`, the `opencode-host-install` target, the `cli_tools.yaml` switch, the launcher's build resolution, the bootstrap-check build line. Read-only: `python3 pmoves/tools/validate_dockerfile_paths.py`, `validate_composes.py`, `port_registry_ratchet.py`, `make -C pmoves build-gate-dry`. | 14, 15, 18 | 4 |
+| 7 | The fork's patch set — **authored, not pushed** | Prepare, against `v2.6.6` in the lane's scratch clone (the `fleet-fork-sync` blobless clone, nothing pushed): the plugin package, the build stamp, the root `Dockerfile`, `PMOVES.AI_INTEGRATION.md`, the lint/Trivy policy. Record `bun install --frozen-lockfile` and the tree's `check` output. A fork write is mutating, so the push waits for step 12. | 12 | 4 |
+| 8 | The in-repo overlay | **Open the PRs**: `feat/opencode-permissions-known-roads` (stacked on #3646); the ACP-pin PR in `PMOVES-registry`; the skills lane's step 0 (commit the untracked workorder by explicit path). | 19 | — |
+| 9 | A0 and slice A | **Open the PRs**: `feat/a0-upstream-overlay` (§4.5; Three-Body ACK block written before merge) and the slice-A PR (§5: validate, commit by concern, rebase, the twelve descoped items named) — the latter in its own worktree, by the lane owner's agent. | 22, 23 | — |
 
 ### 6.2 Part 2 — the approval: the single operator act
 
 | # | Who | Act | Recorded as | Unblocks | Depends on |
 |---|---|---|---|---|---|
-| **10** | **The operator** | **In DARKXSIDE's room** (`darkxsides.room`): select the queued workorder in the pub-gate notebook (`/notebook/darkxside`, thread `pub-gate-queue`) and **open the gate for it** — or hold it (§6.0). | `content.publish.approved.v1` with `approved_by: DARKXSIDE` + the `pages/gate-log` append; the publisher's audit row. This event is the **authority** for 11–21. | 11–21 | 1–9 |
+| **10** | **The operator** | **In DARKXSIDE's room** (`darkxsides.room`): select the queued workorder in the pub-gate notebook (`/notebook/darkxside`, thread `pub-gate-queue`) and **open the gate for it** — or hold it (§6.0). | `content.publish.approved.v1` with `approved_by: DARKXSIDE` + the `pages/gate-log` append; the publisher's audit row. This event is the **authority** for 11–25. | 11–25 | 1–9 |
 
 ### 6.3 Part 3 — after the approval: mutating, each step citing step 10 and naming its road
 
-Every "Kind" below — a merge, a build, a container, a token, a pull — is an **agent act** through a sanctioned road. Each PR merged here carries an **Authority** line repeating the approval's `approved_by`, `artifact_uri` and timestamp.
+Every "Kind" below — a fork write, a merge, a build, a container, a token, a pull — is an **agent act** through a sanctioned road. Each PR merged here carries an **Authority** line repeating the approval's `approved_by`, `artifact_uri` and timestamp.
 
 | # | Lane | Act — and its road | Kind | Unblocks | Depends on |
 |---|---|---|---|---|---|
-| 11 | #3588 | `make -C pmoves pr-closeout-merge PR=3588 EXPECTED_HEAD=<sha> CONFIRM='MERGE #3588 @ <sha>'` (pmoves-pr-merge skill; never a raw merge). | merge | 12, 13, 14 | 3, 10 |
-| 12 | #3646 | Retarget to `main` (`gh pr edit 3646 --base main`), `make -C pmoves pr-closeout-audit PR=3646 EXPECTED_HEAD=<sha>`, then `make -C pmoves pr-closeout-merge PR=3646 …`. | merge | 6, 14, 16, 17 | 11 |
-| 13 | `spark-opencode` token | `make -C pmoves cipher-token-provision AGENT=spark-opencode` — mints and binds into `pmoves/.env.local`, **never printed** (`pmoves/Makefile:6359`). Confirm only through the boolean `cipher_token` line of the bootstrap check #3646 adds (the `opencode-bootstrap-check` target — it exists on `main` only after step 12), never by reading the file. | token | 14 | 11 |
-| 14 | The first governed session | `deploy/provision/install-opencode-pmoves-command.sh`; one session through `opencode-pmoves-spark`; run the `opencode-bootstrap-check` target (from #3646); paste the table into #3646. Expected red while A0 is not listening on SPARK: `mcp.agent-zero`. | install (node-local) | the edition's first session | 12, 13 |
-| 15 | Governance + pins | `make -C pmoves pr-closeout-merge PR=<n> EXPECTED_HEAD=… CONFIRM=…` for each; then the `PMOVES-registry` ACP-pin PR through that repository's own road (PMOVES.AI's guarded closeout does not govern other repos — AGENTS.md, Commit & PR Guidelines). | merge | Known Roads inside OpenCode; the ACP pin off v1.18.31 | 12 |
-| 16 | Skills projection | After lane 7's fold merges: open and merge `feat/opencode-skills-projection` (`skills:` entries pointing at `skills/PMOVES-skills/…`); `make -C pmoves opencode-bootstrap` only if that lane decides to regenerate the claws V1 files. | merge | the edition's skills | 7 |
-| 17 | Fit verdict | Eval cassette (`uv` + `requirements.lock`: `lm-eval==0.4.13`, `guidellm==0.9.0`); Half A then Half B (G2 §5) against `ollama/qwen3-coder:30b` on the host daemon; record `fit.opencode` as measured with the pins; PR; merge. It loads a model, so it sits after the approval. | measurement | the suit's first measured verdict | 12 |
-| 18 | A0 | Merge #3645 if its lane is ready, then the overlay lane (`pr-closeout-merge`; Three-Body ACK block in `AGNOTE4482_SIGNOFF_CHECKLIST.md`); `make -C pmoves build-svc SVC=agent-zero` → `make -C pmoves secrets-funnel` → `make -C pmoves recreate-svc SVC=agent-zero` → `make -C pmoves health-agent-zero` → `make -C pmoves agents-headless-smoke`; `make -C pmoves a0-model-sync` if presets changed. Fork side: **nothing** — no merge, no promotion; the gitlink stays at `3290759a1`. | build + container | latest upstream A0 under PMOVES | 8 |
-| 19 | Slice A | `make -C pmoves pr-closeout-merge PR=<n> …`; deploy only if the lane owner wants it live: `make -C pmoves build-svc SVC=pmoves-ui && make -C pmoves recreate-svc SVC=pmoves-ui` (the build args need a rebuild) and `make -C pmoves recreate-svc SVC=shape-attestation-bridge`. | merge (+ container, optional) | the WIP off the at-risk list | 9 |
-| 20 | Model tags | **None required** for the recommended suit. Only if the suit decision changes: `make -C pmoves model-pull MODEL=<tag>` (compose daemon) or `make -C pmoves spark-ollama-pull MODEL=<tag>` (host daemon). | pull (conditional) | a changed suit | 19 (the host road's hostname fix is in slice A) |
-| 21 | Closeout | `make -C pmoves docs-reconcile`; `make -C pmoves sign-trail SUMMARY=… AGENT=<id>`; CLAIM/RELEASE rows written by each lane's own agent (this lane wrote none, by brief). | docs + CHIT | provenance | 11–19 |
+| 11 | The fork's branches | **Create `PMOVES.AI-Edition-Hardened` at `v2.6.6` and fast-forward the `dev` mirror** — the §1.5 (a) commands (the `fleet-fork-sync` manual pattern; fresh branches, no force). Road: the skill — **no make target wraps a fork write (R6)**. | fork write | 12, 13 | 5, 10 |
+| 12 | The fork's content | Push the patch set as `feat/pmoves-overlay`; `gh pr create --repo POWERFULMOVES/PMOVES-OPeN-CoDeR --base PMOVES.AI-Edition-Hardened`; the fork's CI (lint, typecheck, Trivy) is the gate; merge with a **merge commit**: `gh pr merge <n> --repo POWERFULMOVES/PMOVES-OPeN-CoDeR --merge --admin` — valid on forks, never squash (the `fleet-fork-sync` skill). | fork write + merge | 13 | 7, 11 |
+| 13 | `feat/opencoder-submodule-seat` | Move the gitlink to the new hardened tip (`git update-index --cacheinfo 160000,<sha>,PMOVES-OPeN-CoDeR`; the compare must read `ahead`); `make -C pmoves submodule-integrity` before and after; `make -C pmoves submodule-branch-policy-check`; `python3 pmoves/tools/fork_registry_ratchet.py`; `make -C pmoves codex-audit`; mark ready; `make -C pmoves pr-closeout-audit PR=<n> EXPECTED_HEAD=<sha>`; `make -C pmoves pr-closeout-merge PR=<n> EXPECTED_HEAD=<sha> CONFIRM='MERGE <n> @ <sha>'` (the `pmoves-pr-merge` skill). | merge | the fork is in the tree | 5, 12 |
+| 14 | `feat/opencoder-build-and-run` | Merge it (`pr-closeout-merge`); then `make -C pmoves ghcr-build-one IMAGE=opencode` → `make -C pmoves ghcr-prepublish-one IMAGE=opencode` → `make -C pmoves ghcr-dispatch-one IMAGE=opencode`. | merge + build | the PMOVES build | 6, 13 |
+| 15 | The server form | `make -C pmoves secrets-funnel` → `make -C pmoves up-agents` (published images: `make -C pmoves up-agents-published`); health on the registered port. | container | OpenCode as a stack service | 14 |
+| 16 | #3588, #3646 | `make -C pmoves pr-closeout-merge PR=3588 EXPECTED_HEAD=<sha> CONFIRM='MERGE #3588 @ <sha>'`; retarget #3646 to `main`, `pr-closeout-audit`, `pr-closeout-merge`. | merge | the launcher and config the build runs with | 3, 10 |
+| 17 | `spark-opencode` token | `make -C pmoves cipher-token-provision AGENT=spark-opencode` — mints and binds into `pmoves/.env.local`, **never printed** (`pmoves/Makefile:6359`). Confirm only through the boolean `cipher_token` line of the bootstrap check #3646 adds (the `opencode-bootstrap-check` target), never by reading the file. | token | 18 | 16 |
+| 18 | The node switch | Run the `opencode-host-install` target (from the build-and-run PR: extract from the published image, then the fork installer's `--binary`); `make -C pmoves cli-check`; one session through `opencode-pmoves-spark`; run the `opencode-bootstrap-check` target and read the build line. Rollback: the upstream installer with `VERSION=v2.6.5`. | install (node-local) | the PMOVES build on the node | 14, 16, 17 |
+| 19 | The in-repo overlay | `make -C pmoves pr-closeout-merge PR=<n> EXPECTED_HEAD=… CONFIRM=…` for each PR of step 8; the `PMOVES-registry` ACP-pin PR through that repository's own road. | merge | Known Roads and skills inside OpenCode | 8, 16 |
+| 20 | Fork-sync enrollment | One PR: `fork_registry.json` → `sync: true` with its reason; the `FORKS` line `anomalyco/opencode\|PMOVES-OPeN-CoDeR\|\|dev` and the matching policy list and App-token `repositories:` block in `fork-sync.yml`; `python3 pmoves/tools/fork_registry_ratchet.py` (rule 5); merge via `pr-closeout-merge`. From then on the daily cron (06:00 UTC) needs no dispatch. | merge | the fork stays current | 13 |
+| 21 | Fit verdict | Eval cassette (`uv` + `requirements.lock`: `lm-eval==0.4.13`, `guidellm==0.9.0`); Half A then Half B (G2 §5) against `ollama/qwen3-coder:30b` on the host daemon; record `fit.opencode` as measured with the pins; PR; merge. It loads a model, so it sits after the approval. | measurement | the suit's first measured verdict | 16 |
+| 22 | A0 | Merge #3645 if its lane is ready, then the overlay lane (`pr-closeout-merge`; Three-Body ACK block in `AGNOTE4482_SIGNOFF_CHECKLIST.md`); `make -C pmoves build-svc SVC=agent-zero` → `make -C pmoves secrets-funnel` → `make -C pmoves recreate-svc SVC=agent-zero` → `make -C pmoves health-agent-zero` → `make -C pmoves agents-headless-smoke`. Fork side: nothing. | build + container | latest upstream A0 under PMOVES | 9 |
+| 23 | Slice A | `make -C pmoves pr-closeout-merge PR=<n> …`; deploy only if the lane owner wants it live: `make -C pmoves build-svc SVC=pmoves-ui && make -C pmoves recreate-svc SVC=pmoves-ui` and `make -C pmoves recreate-svc SVC=shape-attestation-bridge`. | merge (+ container, optional) | the WIP off the at-risk list | 9 |
+| 24 | Model tags | **None required** for the recommended suit. Only if the suit decision changes: `make -C pmoves model-pull MODEL=<tag>` (compose daemon) or `make -C pmoves spark-ollama-pull MODEL=<tag>` (host daemon). | pull (conditional) | a changed suit | 23 |
+| 25 | Closeout | `make -C pmoves docs-reconcile`; `make -C pmoves sign-trail SUMMARY=… AGENT=<id>`; CLAIM/RELEASE rows written by each lane's own agent (this lane wrote none, by brief). | docs + CHIT | provenance | 11–23 |
 
 ### 6.4 Rule conflicts — stated, not relabelled as operator acts
 
-| # | The step that cannot be an agent act under the repo's rules | Citation | Disposition |
+| # | The step that cannot be an agent act under the repo's rules — or cannot run where the sequence would like it | Citation | Disposition |
 |---|---|---|---|
-| R1 | A row for the OpenCode harness doc in `AGENTS.md`'s doc table | root `AGENTS.md` §Hermes-Evolution, Normal Run Boundary: "A normal run must never directly edit … AGENTS.md" | excluded from the sequence; it goes through the Hermes proposal flow |
-| R2 | Archiving the 12 uncontested forks; deleting the two stray OPeN-CoDeR branches | `PLAN.md` §2.5: "an owner write on GitHub; no PR"; no make target or skill exists | not scheduled |
-| R3 | Creating a new GitHub repo for the PMOVES plugin | no make target or skill exists | author it in-tree as a local-dir plugin (`plugins: ["./pmoves/opencode-plugin"]`) |
+| R1 | A row for the OpenCode harness doc in `AGENTS.md`'s doc table | root `AGENTS.md` §Hermes-Evolution, Normal Run Boundary: "A normal run must never directly edit … AGENTS.md" | excluded; it goes through the Hermes proposal flow |
+| R2 | Flipping the fork's default branch to the hardened one (A0's shape); deleting the stray `codex-mini` / `dontlook` branches; archiving the 12 uncontested forks | GitHub writes with no make target or skill (`PLAN.md` §2.5: "an owner write on GitHub; no PR") | not scheduled. Not blocking: `.gitmodules` names the branch explicitly |
+| R3 | Dispatching `fork-sync.yml` by hand (`gh workflow run fork-sync.yml`) | no make target wraps it, and raw `gh workflow` is hook-blocked (root `AGENTS.md`, Known Roads) | the first sync rides the skill's manual pattern (steps 11–12); the cron needs no dispatch once step 20 lands |
 | R4 | Writing the pub-gate queue entry (step 2) | the manifest declares the writeback; no make target or skill performs it | stated; the room's agent does it through the notebook API |
 | R5 | The approval flows on to the publisher, which releases approved content | `pmoves/services/publisher/publisher.py`; n8n `pmoves_content_approval.json` | a hazard rather than a conflict: the entry must be namespaced internal, or step 10 publishes the workorder |
+| R6 | Any write inside the fork — creating the branch, pushing the patch set | the road is the `fleet-fork-sync` skill's git procedure, not a make target | stated; it runs after the approval as steps 11–12 |
+| R7 | The seat PR's `submodule-gitlink-gate` cannot pass before the branch exists | `.github/scripts/validate_submodule_gitlinks.sh`: "declared branch … does not exist" | an ordering fact: the PR is a draft with one red required check until step 11 |
 | — | `pr-closeout-merge` runs `--admin --admin-author POWERFULMOVES` under the node's `gh` login | `pmoves/mk/preflight.mk:511` | sanctioned (AGENTS.md: it outranks every generic route) — disclosed: every merge commit is authored as the operator |
 
 ## 7. Not checked
@@ -353,9 +434,13 @@ Every "Kind" below — a merge, a build, a container, a token, a pull — is an 
 - `~/.config/opencode` and `~/.opencode` contents (not opened); whether `{env:NAME}` is substituted inside `mcp.servers[].url`; whether v2.6.x still serves `opencode acp`.
 - `lmstudio.ai/docs/app`, `build.nvidia.com/spark/comfyui`, `ai-sdk.dev` (not fetched). `Pmoves-hex` (unreviewed by every group).
 - Contents of PRs #3588/#3646/#3645 beyond bodies and file lists; their CI state; whether #3646's stacked base still merges clean.
+- The fork's build internals: what `packages/cli/script/build.ts` emits and where; where the version string is set; what `packages/plugins/` holds; whether the fork's Actions run on a fork at all; whether `install --binary` replaces an existing `~/.opencode/bin/opencode` cleanly.
+- The server form's port (no `opencode` slot and no 4096 in `pmoves/configs/ports.yaml`); whether the hardened runtime needs anything beyond the compiled binary.
+- Whether `pmoves/images.yaml` or `integrations-ghcr.matrix.json` is generated or hand-edited; which tool emits `submodule_skill_registry.json`.
+- The PMOVES OS: nothing beyond §1.6 was found; the W2-4 lane's image-build repo was not looked for outside this tree.
 
 ## 8. Left behind
 
-- This file, on `docs/opencoder-edition-workorder-2026-12-22` in the worktree `/home/powerfulmoves/agent-zero/PMOVES.AI-opencoder-plan`.
+- This file, on `docs/opencoder-edition-workorder-2026-12-22` in the worktree `/home/powerfulmoves/agent-zero/PMOVES.AI-opencoder-plan` — revised 2026-12-22 for the operator's fork decision as a second commit; no clone, fetch, branch or push in the fork.
 - Scratch under `/tmp/opencode/opencoder-plan/` (three read-only probe scripts: `ollama_tags.py`, `hubtags.py`, `mdfacts.py`/`mdtoml.py`). No secrets; safe to delete.
 - No stash; no docker or make state changed; no env file opened; no other worktree edited; no register row; `sign-trail` not run.
