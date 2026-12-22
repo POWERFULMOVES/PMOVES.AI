@@ -5827,11 +5827,19 @@ services:
       context: ./ui
       dockerfile: Dockerfile
       args:
-        # NEXT_PUBLIC_* values are inlined into the Next.js client bundle at
-        # build time (runtime container env cannot reach browser code). Restored
-        # from PR #2261 after the #2275 overlay split regression.
-        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-http://localhost:8000}
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-${ANON_KEY:-${SUPABASE_PUBLISHABLE_KEY:-}}}
+        # NEXT_PUBLIC_* values are inlined into the Next.js bundle at build time
+        # (runtime container env cannot reach client code), so they are build
+        # args. They are sourced from env.shared ONLY — never from the --env-file
+        # chain, which is last-file-wins and can hand back a stale env.tier-ui key
+        # (PR #3604): `make -C pmoves ui-build` / `make up-ui` run
+        # tools/ui_build_env.py, which verifies the key and exports the UI_BUILD_*
+        # variables below (shell env outranks every --env-file). A raw
+        # `docker compose build` gets no key and bakes the build-phase
+        # placeholders instead of a stale one; the Dockerfile refuses any key that
+        # is not the one the gate verified.
+        NEXT_PUBLIC_SUPABASE_URL: ${UI_BUILD_SUPABASE_URL:-http://localhost:8000}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${UI_BUILD_SUPABASE_ANON_KEY:-}
+        UI_BUILD_ANON_KEY_SHA256: ${UI_BUILD_SUPABASE_ANON_KEY_SHA256:-}
     restart: unless-stopped
     env_file:
     - path: env.shared.generated

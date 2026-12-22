@@ -2012,10 +2012,28 @@ up-integrations: ## Start external integrations (n8n, TTS)
 	@$(MAKE) up-n8n || true
 	@echo "✅ Integrations started"
 
+# pmoves-ui's NEXT_PUBLIC_* are inlined at BUILD time, so the image bakes whatever
+# the build was handed. `$(DC)` interpolates ${VAR} from the --env-file chain, which
+# is LAST FILE WINS (env.tier-ui last) and can hand back a stale anon key (#3604).
+# The gate (tools/ui_build_env.py) sources the two values from env.shared, refuses
+# a key that does not verify under env.shared's own JWT secret, and exports the
+# UI_BUILD_* variables for compose (shell env outranks every --env-file). Every
+# target that can BUILD pmoves-ui goes through it; $(DC) / $(OVERLAY_DC) keep their
+# project + env-file pinning. The compose build args read only UI_BUILD_*, so a
+# raw `docker compose build` bakes no key at all (placeholders), never a stale one.
+UI_BUILD_GATE := $(PYTHON) tools/ui_build_env.py
+
+.PHONY: ui-build-check ui-build
+ui-build-check: ## Verify env.shared's Supabase anon key for the UI build (names + verdict only, never a value; exit 1 = refused)
+	@$(UI_BUILD_GATE)
+
+ui-build: ## Build pmoves-ui with NEXT_PUBLIC_* sourced from env.shared and the anon key verified (refuses a stale key)
+	@$(UI_BUILD_GATE) -- $(DC) --profile ui build pmoves-ui
+
 .PHONY: up-ui
 up-ui: ## Start PMOVES UI (centralized dashboard at port 4482)
 	@echo "🖥️ Starting PMOVES UI..."
-	@$(DC) --profile ui up -d pmoves-ui
+	@$(UI_BUILD_GATE) -- $(DC) --profile ui up -d pmoves-ui
 	@timeout 60 bash -c 'until curl -sf http://localhost:4482/api/health; do sleep 2; done' || echo "⚠️ UI may still be starting"
 	@echo "✅ PMOVES UI ready"
 	@echo "   Dashboard:    http://localhost:4482"
@@ -6201,7 +6219,7 @@ overlay-up-media: ## Start media services via overlay
 	@echo "✅ Media services started (15 services)"
 
 overlay-up-ui: ## Start UI services via overlay
-	@$(OVERLAY_DC) $(OVERLAY_CORE) $(OVERLAY_UI) $(OVERLAY_PROFILES_CORE) $(OVERLAY_PROFILES_UI) up -d
+	@$(UI_BUILD_GATE) -- $(OVERLAY_DC) $(OVERLAY_CORE) $(OVERLAY_UI) $(OVERLAY_PROFILES_CORE) $(OVERLAY_PROFILES_UI) up -d
 	@echo "✅ UI services started (8 services)"
 
 overlay-up-workers: ## Start worker services via overlay
