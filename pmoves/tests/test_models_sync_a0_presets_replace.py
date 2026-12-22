@@ -93,3 +93,45 @@ def test_check_mode_still_writes_nothing(plugin):
     assert exc.value.code == 1  # drift reported, nothing replaced
     assert out.stat().st_ino == inode
     assert stat.S_IMODE(out.stat().st_mode) == 0o444
+
+
+# --- canonical form: a sync must not provoke A0's startup rewrite -----------
+#
+# Upstream's startup migration (_10_migrate_model_config.py:120-129) rewrites
+# presets.yaml whenever it differs from A0's canonical on-disk form, where a
+# non-Default preset omits slot fields equal to the implicit default
+# (model_config.py:27-52, :264-303; identical agent0ai v2.13..v2.16). Before
+# this fix every generated Fallback-N preset carried those fields, so every
+# a0-model-sync forced a startup rewrite (EACCES under uid 65532 when the host
+# wrote the file; measured: exit 3).
+
+TWO_LANES = ROWS + [
+    {"service_name": "agent_zero", "function_name": "chat", "model_type": "chat",
+     "model_id": "mistral:7b", "provider_name": "ollama", "provider_type": "ollama",
+     "context_length": 32768, "priority": 5},
+    {"service_name": "agent_zero", "function_name": "embeddings", "model_type": "embedding",
+     "model_id": "qwen3-embedding:4b", "provider_name": "ollama", "provider_type": "ollama"},
+]
+IMPLICIT = {
+    "utility": {"ctx_input", "rl_requests", "rl_input", "rl_output", "kwargs"},
+    "embedding": {"rl_requests", "rl_input", "kwargs"},
+}
+
+
+def test_non_default_presets_omit_implicit_defaults(plugin):
+    out = plugin / "presets.yaml"
+
+    ms._write_a0_presets(TWO_LANES, [], out, apply=True)
+
+    presets = {p["name"]: p for p in yaml.safe_load(out.read_text(encoding="utf-8"))}
+    fallback = presets["Fallback-1"]
+    for slot, keys in IMPLICIT.items():
+        assert not keys & set(fallback[slot]), f"Fallback-1.{slot} keeps implicit defaults"
+    # Non-default values are kept (ctx_length 32768 != implicit 128000), and
+    # the chat slot has no implicit defaults upstream: it stays whole.
+    assert fallback["utility"]["ctx_length"] == 32768
+    assert {"rl_requests", "kwargs", "ctx_history"} <= set(fallback["chat"])
+    # Default is never stripped (A0 does not strip it either).
+    for slot, keys in IMPLICIT.items():
+        assert keys <= set(presets["Default"][slot])
+

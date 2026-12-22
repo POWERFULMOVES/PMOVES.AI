@@ -451,6 +451,54 @@ A0_DEFAULT_PRESET = "Default"
 # Names this generator emits; anything else in the live file is the operator's.
 _GENERATED_PRESET_RE = re.compile(r"^(Default|TensorZero|Registry|Fallback-\d+)$")
 
+# Agent Zero's on-disk canonical form for presets.yaml. A0 omits these slot
+# fields from every preset EXCEPT Default when they equal the implicit default
+# (they inherit from Default). Mirrors upstream
+# plugins/_model_config/helpers/model_config.py:27-52 IMPLICIT_PRESET_SLOT_DEFAULTS
+# and :264-303 _strip_implicit_preset_defaults/_clean_preset_for_file, identical
+# from agent0ai v2.13 (the version the fork ships) through v2.16.
+# Why it matters: the upstream startup migration
+# (_10_migrate_model_config.py:120-129) rewrites presets.yaml whenever the saved
+# file differs from that canonical form. Emitting the generator's fuller form
+# made EVERY sync provoke a startup rewrite -- which strips the provenance
+# header, makes a0-model-sync-check report drift, and fails with EACCES when the
+# runtime uid cannot write the host-written file.
+_A0_IMPLICIT_SLOT_DEFAULTS: dict[str, dict] = {
+    "vision": {"vision": True, "max_embeds": 10, "timeout": 300, "max_tokens": 2000,
+               "override_main": False, "rl_requests": 0, "rl_input": 0,
+               "rl_output": 0, "kwargs": {}},
+    "utility": {"ctx_length": 128000, "ctx_input": 0.7, "rl_requests": 0,
+                "rl_input": 0, "rl_output": 0, "kwargs": {}},
+    "embedding": {"rl_requests": 0, "rl_input": 0, "kwargs": {}},
+}
+
+
+def _a0_canonical_preset(preset: dict) -> dict:
+    """Drop implicit-default slot fields from a non-Default preset, as A0 does."""
+    if str(preset.get("name", "")).strip().casefold() == A0_DEFAULT_PRESET.casefold():
+        return preset
+    out = dict(preset)
+    for slot, defaults in _A0_IMPLICIT_SLOT_DEFAULTS.items():
+        block = out.get(slot)
+        if not isinstance(block, dict):
+            continue
+        cleaned = dict(block)
+        for key, default in defaults.items():
+            if key not in cleaned:
+                continue
+            value = cleaned[key]
+            if isinstance(default, float):
+                try:
+                    same = float(value) == default
+                except (TypeError, ValueError):
+                    same = False
+            else:
+                same = value == default
+            if same:
+                cleaned.pop(key)
+        out[slot] = cleaned
+    return out
+
 # Registry provider_name -> A0 model provider id (model_providers.yaml ids).
 PROVIDER_ID_ALIASES = {
     "tensorzero": "tensorzero",
@@ -983,7 +1031,7 @@ def _write_a0_presets(
         }
         if embed_row is not None:
             preset["embedding"] = _a0_embedding_block(embed_row, tensorzero_base)
-        doc.append(preset)
+        doc.append(_a0_canonical_preset(preset))
     kept = _carried_over_presets(out_path)
     if kept is None:
         if not check:
