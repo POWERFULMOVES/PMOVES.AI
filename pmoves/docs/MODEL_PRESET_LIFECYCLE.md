@@ -24,6 +24,13 @@ only a fallback source, and even its rows are DERIVED at runtime.
            write: see "Agent Zero writes this file too" below). The new file
            is 0666 only when the directory is world-writable without the
            sticky bit; otherwise it keeps the old file's bits plus owner rw.
+           Two behaviour changes versus the old in-place write: (a) a live
+           presets.yaml that is a SYMLINK is now replaced as a link (the
+           link becomes a regular file; its target is no longer written);
+           (b) a live file that is writable but sits in a directory this
+           user cannot write now fails (the temp file cannot be created)
+           instead of being overwritten. Fix (b) by making the directory
+           writable, not by reverting to an in-place write.
            Without the flag, when a live presets file already exists a review
            copy lands in pmoves/data/model-sync/review/ (OUTSIDE the
            bind-mounted usr/plugins/_model_config dir); when no live file
@@ -95,6 +102,17 @@ How PMOVES fits around it (measured on Knuckles 2026-12-22):
   startup rewrite. A0's own probe reported `non_canonical True` for the old
   output and `False` for the new. A boot on the old output with a host-owned
   file exited 3; a boot on the new output left the file untouched.
+  The table is a hand-port, pinned to upstream blob
+  `bf071ce5a6df02f9dea0febaac3d0e58de37518f` of `model_config.py`
+  (`A0_MODEL_CONFIG_UPSTREAM_BLOB`; the same blob at agent0ai v2.13 and
+  v2.16, the fork branch, the submodule pin and the built image). Two checks
+  keep it honest: `pmoves/tests/test_models_sync_a0_upstream_pin.py` compares
+  the blob and the table against the A0 source (the `PMOVES-Agent-Zero`
+  submodule, or `PMOVES_A0_SOURCE=<A0 tree>`) and skips with the reason when
+  neither is present; `python pmoves/tools/models/a0_presets_canonical_probe.py
+  --presets <file> [--image <img>]` is the opt-in end-to-end check. It runs the
+  built image's own canonicaliser on real generator output (exit 0 canonical,
+  1 not, 3 could not measure).
 - **PMOVES runs A0 as uid 65532** (`services/agent-zero/Dockerfile`,
   `USER pmoves`). That is a deliberate PMOVES overlay, not upstream. Host
   writers (`git pull`, `a0-model-sync`, an editor) leave the file owned by the
@@ -103,7 +121,19 @@ How PMOVES fits around it (measured on Knuckles 2026-12-22):
   replaces `presets.yaml` and `config.json` with identical copies the runtime
   owns, but only when the runtime cannot write them and can write their
   directory. It uses the same mode rule as APPLY. It changes nothing else in
-  `usr`, and it adds no capability.
+  `usr`, and it adds no capability. It reads the original through an
+  `O_NOFOLLOW` descriptor and checks it is the same inode it examined, so a
+  symlink or another file swapped in meanwhile is refused (logged, A0 starts
+  as before), never copied.
+- **Group bits change meaning with the owner.** A replaced file takes its new
+  owner's primary group: gid 65532 when the wrapper re-homes it, the host
+  user's group (usually 1000) when `a0-model-sync` writes it. "Keep the old
+  bits" therefore keeps a group-write bit that now applies to a different
+  group. The runtime is not in the host group, and the host user is not in
+  gid 65532. So outside a world-writable directory (where the rule gives
+  0666), whichever side wrote last is the only in-place writer: A0 regains
+  write access at its next start (re-home), and the host side needs a
+  directory it can write (atomic replace) or sudo.
 - **`presets.yaml` is git-tracked inside the bind-mounted dir.** A `git pull`
   that touches it replaces the node's live collection. On 2026-12-21 this
   dropped Efficiency, Power and PMOVES-Z (recoverable from commit `5e4ce328e`)

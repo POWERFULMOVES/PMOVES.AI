@@ -254,7 +254,7 @@ GHCR `ghcr.io/powerfulmoves/pmoves-agent-zero` publishes `latest` / `pmoves-late
 **Model presets.** `make -C pmoves a0-model-sync` / `a0-model-sync-check` generate / check
 `pmoves/data/agent-zero/usr/plugins/_model_config/presets.yaml` from the model registry.
 `INSTANCE=` selects a registered usr dir (`INSTANCE=darkxside-inst` maps to
-`A0INST_USR_DIR`: `models_sync.py:444`, `pmoves/docs/MODEL_PRESET_LIFECYCLE.md:56`) and
+`A0INST_USR_DIR`: `models_sync.py:444`, `pmoves/docs/MODEL_PRESET_LIFECYCLE.md:63`) and
 `OUT=` names an arbitrary target file.
 
 Agent Zero also writes this file. Upstream's `_model_config` startup migration rewrites it
