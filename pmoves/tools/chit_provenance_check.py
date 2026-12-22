@@ -183,6 +183,103 @@ def recovery_window(node: str, offline: bool) -> str:
         return "not checked (%s)" % type(exc).__name__
 
 
+def read_marker(marker: Path) -> dict:
+    """``key=value`` lines of the provenance marker. Values are not secret.
+
+    Old markers carry ``source``/``artifact``/``installed_at`` only (or, in
+    tests, a bare ``run=``); unknown or malformed lines are ignored.
+    """
+    out: dict = {}
+    try:
+        text = marker.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return out
+    for line in text.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def _sha256_file(path: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 16), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _norm_digest(d: str) -> str:
+    d = (d or "").strip().lower()
+    return d[len("sha256:"):] if d.startswith("sha256:") else d
+
+
+def api_artifact_digest(artifact_id: str) -> tuple[str, str]:
+    """(digest, why-not). Ask the artifacts API what it holds for this id."""
+    if not re.fullmatch(r"[0-9]+", artifact_id or ""):
+        return "", "no numeric artifact_id in the marker"
+    try:
+        out = subprocess.run(
+            ["gh", "api", "repos/%s/actions/artifacts/%s" % (REPO, artifact_id),
+             "--jq", ".digest // \"\""],
+            capture_output=True, text=True, timeout=45,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "", "gh unavailable (%s)" % type(exc).__name__
+    if out.returncode != 0:
+        return "", "artifact query failed (gh exit %d; deleted, or gh unauthenticated)" % out.returncode
+    digest = (out.stdout or "").strip().strip('"')
+    if not digest:
+        return "", "the artifacts API reports no digest for this artifact"
+    return digest, ""
+
+
+def integrity(bundle: Path, fields: dict, offline: bool) -> tuple[bool, list[str]]:
+    """Does the marker still describe this bundle, and the artifact it names?
+
+    Returns (mismatch, report lines). A field the marker does not carry is
+    "not recorded", never a pass: markers written before digest recording
+    exist on every node, and calling them verified would be a false OK.
+    """
+    lines: list[str] = []
+    mismatch = False
+
+    want = _norm_digest(fields.get("bundle_sha256", ""))
+    if not want:
+        lines.append("bundle      sha256 not recorded in the marker (older producer/puller)")
+    else:
+        try:
+            got = _sha256_file(bundle)
+        except OSError as exc:
+            got = ""
+            lines.append("bundle      could not hash (%s)" % type(exc).__name__)
+        if got and got == want:
+            lines.append("bundle      sha256 matches the marker")
+        elif got:
+            mismatch = True
+            lines.append("bundle      MISMATCH -- the file is not the one this marker was "
+                         "written for (replaced after install?)")
+
+    rec = _norm_digest(fields.get("artifact_digest", ""))
+    if not rec:
+        lines.append("artifact    digest not recorded in the marker")
+    elif offline:
+        lines.append("artifact    digest recorded (sha256:%s...), not compared (--offline)" % rec[:12])
+    else:
+        api, why = api_artifact_digest(fields.get("artifact_id", ""))
+        if not api:
+            lines.append("artifact    digest recorded, not compared: %s" % why)
+        elif _norm_digest(api) == rec:
+            lines.append("artifact    digest matches the artifacts API (id %s)" % fields.get("artifact_id"))
+        else:
+            mismatch = True
+            lines.append("artifact    MISMATCH -- the marker's digest differs from what the "
+                         "artifacts API reports for id %s" % fields.get("artifact_id"))
+    return mismatch, lines
+
+
 def _needs_producer(window: str) -> bool:
     """Is dispatching a workflow the actual remedy, or would a pull work?
 
@@ -267,6 +364,17 @@ def main() -> int:
     print()
 
     if ci:
+        mismatch, lines = integrity(bundle, read_marker(marker), args.offline)
+        for ln in lines:
+            print("  integrity  %s" % ln)
+        print()
+        if mismatch:
+            print("  WARN The marker says CI, but its recorded digests do not match.")
+            print("       Treat this bundle as unverified; re-pull it:")
+            print("      PMOVES_NODE=%s make -C pmoves secrets-pull" % args.node)
+            print()
+            print("  recovery   %s" % recovery_window(args.node, args.offline))
+            return 1 if args.strict else 0
         print("  OK  This bundle came from sync-secrets-local.yml, so the")
         print("      prod-only keys it delivers are present.")
         print()
