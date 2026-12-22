@@ -64,8 +64,10 @@ model:
 offline:
   model_suit: nemotron-3-super
   model: nemotron-3-super:120b
+  form: ollama Q4_K_M GGUF
   tag_bytes: 86827834104
   co_resident: false                       # 86.8 GB > 33.3 GiB MemAvailable
+  vllm_nvfp4_recipe: candidate             # NVIDIA validates this model on DGX Spark with vLLM 0.31.0 (see the suit's paths[vllm]); whether it fits beside the running stack in that form is unmeasured
 
 opencode:
   config: .opencode/opencode.jsonc

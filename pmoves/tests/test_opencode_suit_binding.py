@@ -120,3 +120,83 @@ def test_profile_affinity_is_the_registry_rows_affinity() -> None:
     assert row.get("signature") == "spark-opencode"
     affinity = [str(v).casefold() for v in (row.get("topology") or {}).get("node_affinity") or []]
     assert [str(v).casefold() for v in _yaml(PROFILE)["node_affinity"]] == affinity == ["spark"]
+
+
+# --- control review of 7132eea49 (2026-12-22) --------------------------------
+#
+# It refuted one claim: nemotron-3-super IS NVIDIA-validated on DGX Spark with
+# vLLM (the playbook tab lists it under Station; NVIDIA's recipe repository
+# carries the Spark recipe). It added fit-method constraints. Both are pinned.
+
+RECIPE_URL = (
+    "https://raw.githubusercontent.com/NVIDIA/local-ai-inference-recipes/main/"
+    "models/nvidia/nemotron-3-super-120b-a12b/dgx-spark/linux/vllm/recipe.yaml"
+)
+
+
+def _path(suit: str, path_id: str) -> dict:
+    """One serving path of a suit."""
+    return next(p for p in _yaml(SUITS / f"{suit}.yaml")["serving"]["paths"] if p["id"] == path_id)
+
+
+def test_nemotron_has_an_nvidia_validated_dgx_spark_vllm_recipe() -> None:
+    """The refuted claim, corrected: the vLLM path cites NVIDIA's recipe and its pins, and is a candidate."""
+    vllm = _path(OFFLINE, "vllm")
+    assert vllm["state"] == "candidate"
+    assert RECIPE_URL in vllm["server"] and "vllm/vllm-openai:v0.31.0" in vllm["server"]
+    measured = " ".join(vllm["measured"])
+    for fact in ("status optimized", "2026-10-14", "vLLM 0.31.0", "NVFP4", "concurrency 8", "min_vidmem_gb 128"):
+        assert fact in measured, fact
+    unmeasured = " ".join(vllm["unmeasured"])
+    assert "fits beside the running stack in this form" in unmeasured and "not run" in unmeasured
+    # NVIDIA's throughput is an upstream number: recorded as declared, never as measured here
+    assert "26.93 tok/s" in " ".join(vllm["declared"]) and "26.93" not in measured
+    form = _yaml(SUITS / f"{OFFLINE}.yaml")["serving"]["vllm_nvfp4_recipe"]
+    assert form == {"min_vidmem_gb": 128, "gpu_memory_utilization": 0.8, "co_resident": "unmeasured"}
+    # the pins name this model's recipe image, not the Qwen3.8 recipe's
+    pins = _yaml(SUITS / f"{OFFLINE}.yaml")["fit_verdict"]["pins"]
+    assert pins["vllm"] == "0.31.0"
+    assert pins["vllm_image"].startswith("vllm/vllm-openai:v0.31.0@sha256:c1c9f6fd5c109ba7f0546a59f5b2f15fb87f64c77782e90a27b648b42a8e67c3")
+    assert "nvcr.io" not in pins["vllm_image"] and pins["vllm_image_qwen38_recipe"].startswith("nvcr.io/nvidia/vllm:26.10.pre1-py3@sha256:cb38bbef")
+    assert "ff433f5493e25d631c9f12b5d55c674229923d02" in pins["checkpoint"]
+
+
+def test_offline_stands_for_the_ollama_path_and_the_stale_claim_is_gone() -> None:
+    """Ollama GGUF stays offline on the measured numbers; the suit no longer asserts 'not validated' except as a correction."""
+    text = (SUITS / f"{OFFLINE}.yaml").read_text(encoding="utf-8")
+    assert "NOT NVIDIA-validated" not in text
+    correction = text.index("CORRECTION 2026-12-22")
+    assert text.index("not NVIDIA-validated on Spark") > correction
+    suit = _yaml(SUITS / f"{OFFLINE}.yaml")
+    assert suit["serving"]["placement"] == "offline" and suit["serving"]["size"]["co_resident"] is False
+    assert suit["serving"]["size"]["form"] == "ollama Q4_K_M GGUF"
+    assert _path(OFFLINE, "ollama-direct")["state"] == "offline"
+
+
+def test_qwen3_coder_still_has_no_recipe_anywhere() -> None:
+    """The claim the review confirmed: no vLLM recipe for this model in the mirror or in NVIDIA's repository."""
+    vllm = _path(INTERACTIVE, "vllm")
+    assert vllm["state"] == "candidate" and "No recipe for this model" in vllm["server"]
+    assert "NVIDIA/local-ai-inference-recipes models/qwen lists" in vllm["server"]
+    assert RECIPE_URL not in vllm["server"]
+
+
+def test_the_fit_verdict_records_the_control_review_constraints() -> None:
+    """Four constraints, in both suits, and the protocol carries them."""
+    for name in (INTERACTIVE, OFFLINE):
+        verdict = _yaml(SUITS / f"{name}.yaml")["fit_verdict"]
+        constraints = verdict["constraints"]
+        assert sorted(constraints) == ["canary", "fault_class", "half_a_scope", "served_context"], name
+        assert "not the OpenCode agent loop" in constraints["half_a_scope"]
+        assert "never measured end to end" in constraints["half_a_scope"]
+        assert "DECLARED, not served" in constraints["served_context"] and "262144" in constraints["served_context"]
+        assert "concurrency 8" in constraints["served_context"] and "infeasible" in constraints["served_context"]
+        assert "infra fault or model fault before it is called unmeasured" in constraints["fault_class"]
+        assert "GENERATIVE" in constraints["canary"] and "cannot run loglikelihood or multiple-choice" in constraints["canary"]
+        protocol = verdict["protocol"]
+        for phrase in ("local-chat-completions", "SERVED context", "GENERATIVE canary", "infra fault", "model fault", "never fail"):
+            assert phrase in protocol, (name, phrase)
+        assert verdict["status"] == "unmeasured" and verdict["run"] == "none"  # the constraints changed the method, not the result
+    assert "DECLARED, not served" in (SUITS / f"{INTERACTIVE}.yaml").read_text(encoding="utf-8").splitlines()[next(
+        i for i, line in enumerate((SUITS / f"{INTERACTIVE}.yaml").read_text(encoding="utf-8").splitlines()) if "context_window:" in line
+    )]
