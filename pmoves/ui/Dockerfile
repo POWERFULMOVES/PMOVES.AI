@@ -15,13 +15,21 @@ RUN npm install
 # Copy source and build.
 # NEXT_PUBLIC_* values are inlined into the browser bundle at build time —
 # runtime container env cannot reach client code. Compose passes these as
-# build args (the anon key is Supabase's publishable key by design). When
-# absent (e.g. bare CI builds) the build still succeeds via the build-phase
+# build args (the anon key is Supabase's publishable key by design), sourced
+# from env.shared ONLY by tools/ui_build_env.py (`make -C pmoves ui-build`) —
+# never from the last-wins --env-file chain, which can hand back a stale
+# env.tier-ui key (PR #3604) that would then ship to every browser. When absent
+# (e.g. bare CI builds) the build still succeeds via the build-phase
 # placeholders in lib/supabaseClient.ts / config/index.ts.
 ARG NEXT_PUBLIC_SUPABASE_URL=
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY=
+# sha256 of the key ui_build_env.py verified against env.shared. A non-empty key
+# whose digest this is not fails the build (scripts/check-supabase-build-env.mjs).
+ARG UI_BUILD_ANON_KEY_SHA256=
 ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL     NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY
 COPY . .
+# Refuse to bake a stale key (it cannot be fixed at runtime: the bundle is fixed).
+RUN node scripts/check-supabase-build-env.mjs
 RUN npm run build
 
 # Production image

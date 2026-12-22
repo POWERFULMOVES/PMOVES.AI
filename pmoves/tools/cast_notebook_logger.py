@@ -35,7 +35,7 @@ import argparse
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 import httpx
@@ -45,6 +45,25 @@ def _env(name: str, default: str) -> str:
     """Get environment variable with default."""
     v = os.getenv(name)
     return v.strip() if v else default
+
+
+class NotebookResolutionError(RuntimeError):
+    """A cast event was NOT written because its notebook could not be resolved.
+
+    ``log_cast_event`` raises this instead of returning ``None`` when the
+    notebook name has no record (or the notebook list cannot be fetched). The
+    caller asked for a log write; returning ``None`` here made "no such
+    notebook" indistinguishable from a failed POST and let the caller carry on
+    believing the event was logged.
+    """
+
+    def __init__(self, notebook: str) -> None:
+        """Name the notebook that was asked for; the cause is on stderr already."""
+        self.notebook = notebook
+        super().__init__(
+            f"cast-notebook: event NOT logged - notebook {notebook!r} could not be resolved "
+            "(not found, or the notebook list could not be fetched)"
+        )
 
 
 class CastNotebookLogger:
@@ -70,6 +89,51 @@ class CastNotebookLogger:
             "Content-Type": "application/json",
         }
         self.default_notebook = default_notebook
+        self._notebook_id_cache: Dict[str, str] = {}
+
+    def _resolve_notebook_id(self, notebook: str) -> Optional[str]:
+        """Resolve a notebook name or record ID to an Open Notebook record ID.
+
+        Args:
+            notebook: Notebook display name (e.g. ``cast-logs``) or record ID
+                (``notebook:<id>``).
+
+        Returns:
+            Canonical ``notebook:<id>`` record ID if found, otherwise ``None``.
+        """
+        target = (notebook or "").strip()
+        if not target:
+            return None
+        if target.startswith("notebook:"):
+            return target
+        if target in self._notebook_id_cache:
+            return self._notebook_id_cache[target]
+
+        try:
+            response = httpx.get(
+                f"{self.api_base}/notebooks",
+                headers=self.headers,
+                timeout=30,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except Exception as exc:
+            sys.stderr.write(f"[cast-notebook] Failed to list notebooks: {exc}\n")
+            return None
+
+        items = payload if isinstance(payload, list) else payload.get("items", payload.get("notebooks", []))
+        target_cf = target.casefold()
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                continue
+            item_id = str(item.get("id") or "").strip()
+            item_name = str(item.get("name") or item.get("title") or "").strip()
+            if item_id and (item_id == target or item_name.casefold() == target_cf):
+                self._notebook_id_cache[target] = item_id
+                return item_id
+
+        sys.stderr.write(f"[cast-notebook] Notebook not found: {target}\n")
+        return None
 
     def log_cast_event(
         self,
@@ -95,10 +159,20 @@ class CastNotebookLogger:
             notebook: Notebook name (uses default if not specified).
 
         Returns:
-            Source ID if successful, None otherwise.
+            Source ID if successful, None if the write itself failed.
+
+        Raises:
+            NotebookResolutionError: the target notebook has no record, or the
+                notebook list could not be fetched. Nothing was written.
         """
-        timestamp = datetime.utcnow().isoformat() + "Z"
+        # datetime.utcnow() is deprecated (removal scheduled); same wire format.
+        timestamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "") + "Z"
         notebook_name = notebook or self.default_notebook
+        notebook_id = self._resolve_notebook_id(notebook_name)
+        if not notebook_id:
+            # Loud on purpose: this is a dropped log write. The resolver has
+            # already said why on stderr; returning None here hid it.
+            raise NotebookResolutionError(notebook_name)
 
         # Create human-readable title
         if error:
@@ -122,14 +196,14 @@ class CastNotebookLogger:
             "type": "text",
             "title": title,
             "content": content,
-            "notebooks": [notebook_name],
+            "notebooks": [notebook_id],
             "embed": False,
             "async_processing": True,
         }
 
         try:
             response = httpx.post(
-                f"{self.api_base}/sources",
+                f"{self.api_base}/sources/json",
                 json=payload,
                 headers=self.headers,
                 timeout=30,
@@ -227,6 +301,10 @@ class CastNotebookLogger:
 
         Returns:
             Source ID if successful.
+
+        Raises:
+            NotebookResolutionError: the default notebook has no record; nothing
+                was logged.
         """
         return self.log_cast_event(
             event_type="voice_cast_completed",
@@ -256,6 +334,10 @@ class CastNotebookLogger:
 
         Returns:
             Source ID if successful.
+
+        Raises:
+            NotebookResolutionError: the default notebook has no record; nothing
+                was logged.
         """
         return self.log_cast_event(
             event_type="voice_cast_failed",
@@ -361,17 +443,22 @@ def main(argv: Optional[list[str]] = None) -> int:
             sys.stderr.write(f"ERROR: Invalid JSON metadata: {args.metadata}\n")
             return 1
 
-    # Log event
-    source_id = logger.log_cast_event(
-        event_type=args.event,
-        device=args.device,
-        text=args.text,
-        voice=args.voice,
-        duration_ms=args.duration,
-        error=args.error,
-        metadata=metadata,
-        notebook=args.notebook,
-    )
+    # Log event. An unresolved notebook is an error, not a quiet no-op: the
+    # CLI exits non-zero and says which notebook was missing.
+    try:
+        source_id = logger.log_cast_event(
+            event_type=args.event,
+            device=args.device,
+            text=args.text,
+            voice=args.voice,
+            duration_ms=args.duration,
+            error=args.error,
+            metadata=metadata,
+            notebook=args.notebook,
+        )
+    except NotebookResolutionError as exc:
+        sys.stderr.write(f"\u2717 Event NOT logged: {exc}\n")
+        return 1
 
     if source_id:
         sys.stderr.write(f"✓ Logged to Open-Notebook: {source_id}\n")

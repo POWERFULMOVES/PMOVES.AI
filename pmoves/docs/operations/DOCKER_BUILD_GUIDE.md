@@ -85,6 +85,22 @@ make -C pmoves ghcr-prepublish-all
 
 **Implementation:** `pmoves/tools/ghcr_local_prepublish.py` — reads `images.yaml` (for `build-images` matrix) or `integrations-ghcr.matrix.json` (for integrations matrix) and runs deterministic build + optional Trivy validation.
 
+### `pmoves-ui` image — `NEXT_PUBLIC_*` build args
+
+`NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` are **inlined into the bundle at build time** — a rebuilt image is the only way to change them (runtime container env cannot reach browser code, and the server-side `/api/health` check reads the same inlined values).
+
+Build it through the gate, never a raw compose build:
+
+```bash
+make -C pmoves ui-build-check   # names + verdicts only, never a value; exit 1 = refused
+make -C pmoves ui-build         # build with the verified key
+make -C pmoves up-ui            # the same gate, then start on :4482
+```
+
+- **Source.** `pmoves/tools/ui_build_env.py` reads the two values from `env.shared` only — the durable file. It never reads the `--env-file` chain, which is last-file-wins (`env.tier-ui` last) and can hand back a stale anon key (PRs #2261 / #2275 / #3604; `specs/supabase-stack-default-up-2026-07-31.md` §B–C measured the shadowing). It exports `UI_BUILD_SUPABASE_URL`, `UI_BUILD_SUPABASE_ANON_KEY` and `UI_BUILD_SUPABASE_ANON_KEY_SHA256`; the `build.args` of `pmoves-ui` in `docker-compose.yml` and `docker-compose.ui.yml` read only those names (shell env outranks every `--env-file`).
+- **Verification.** The anon key must verify under `env.shared`'s own JWT secret (HS256, `role=anon`, unexpired). An expired, wrong-role, foreign-signed or placeholder key is refused with exit 1 and nothing is built. A key that cannot be judged locally (a new-model `sb_publishable_*` key, a non-HS256 JWT, no JWT secret in `env.shared`) is accepted because it comes from the durable source and is reported `OPAQUE` on every build.
+- **Refusal inside the image.** `pmoves/ui/Dockerfile` runs `scripts/check-supabase-build-env.mjs` before `next build`: a non-empty key whose sha256 is not the one the gate verified fails the build. A raw `docker compose build` therefore bakes **no** key (the build-phase placeholders — a console that cannot reach Supabase, visibly) rather than a stale one.
+
 ---
 
 ## 4. CI Pipelines
@@ -277,3 +293,4 @@ Consult [`PORT_REGISTRY.md`](PORT_REGISTRY.md) and the **CI Pipeline** annotatio
 | `context: .` not finding files | Wrong context path | In-tree services use `context: pmoves`, not `./services/` |
 | PyAV (`av`) build failure | Missing system deps | Add `gcc`, `libavformat-dev` to Dockerfile |
 | Buildx builder not found | Builder not initialized | `make -C pmoves buildx-setup` |
+| `pmoves-ui build: REFUSED - ...` | The anon key handed to the image is not the one `ui_build_env.py` verified against `env.shared` (raw compose build, or a stale key) | Build via `make -C pmoves ui-build`; if `make -C pmoves ui-build-check` refuses, fix the durable source (`make -C pmoves secrets-funnel` re-derives the anon key from the JWT secret) |
