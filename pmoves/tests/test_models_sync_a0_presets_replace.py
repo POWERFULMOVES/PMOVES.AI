@@ -24,7 +24,7 @@ ms = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ms)
 
 pytestmark = pytest.mark.skipif(
-    os.name != "posix" or os.geteuid() == 0,
+    os.name != "posix" or (hasattr(os, "geteuid") and os.geteuid() == 0),
     reason="permission semantics need a non-root POSIX process",
 )
 

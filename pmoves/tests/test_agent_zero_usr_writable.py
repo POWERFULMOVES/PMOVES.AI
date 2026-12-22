@@ -31,7 +31,7 @@ if str(PMOVES) not in sys.path:
 from services.agent_zero import usr_writable as uw  # noqa: E402
 
 pytestmark = pytest.mark.skipif(
-    os.name != "posix" or os.geteuid() == 0,
+    os.name != "posix" or (hasattr(os, "geteuid") and os.geteuid() == 0),
     reason="permission semantics need a non-root POSIX process",
 )
 
@@ -61,7 +61,7 @@ def test_unwritable_file_in_writable_dir_is_rehomed_byte_for_byte(usr):
     presets.write_bytes(PRESETS)
     presets.chmod(0o444)
     with pytest.raises(PermissionError):  # what A0's files.write_file hit
-        open(presets, "w").close()
+        open(presets, "w", encoding="utf-8").close()
 
     outcomes = {o.path.name: o for o in uw.ensure_model_config_writable(usr)}
 
@@ -70,7 +70,7 @@ def test_unwritable_file_in_writable_dir_is_rehomed_byte_for_byte(usr):
     assert presets.read_bytes() == PRESETS
     # World-writable dir without sticky bit: 0666 grants nothing new.
     assert stat.S_IMODE(presets.stat().st_mode) == 0o666
-    with open(presets, "w") as fh:  # the migration's in-place write now works
+    with open(presets, "w", encoding="utf-8") as fh:  # the migration's in-place write now works
         fh.write("- name: Default\n")
     assert not (plugin / "config.json").exists(), "absent files are never created"
     assert [p.name for p in plugin.iterdir()] == ["presets.yaml"], "no temp file left"
