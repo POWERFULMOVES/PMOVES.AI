@@ -36,6 +36,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from pmoves.tools import chit_bundle_crypto as cbc
 from pmoves.tools.bash_resolver import resolve_bash  # never System32's WSL stub
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +45,7 @@ _WORKFLOW = _ROOT / ".github" / "workflows" / "sync-secrets-local.yml"
 _CHECK = _ROOT / "pmoves" / "tools" / "chit_provenance_check.py"
 
 _SECRET_SENTINEL = "SENTINEL-VALUE-MUST-NOT-PRINT"
+_FAKE_KEY = "fake-bundle-key-for-tests-ONLY-not-real-0123456789"
 
 
 # --------------------------------------------------------------------------
@@ -57,6 +59,14 @@ def _stub_bin(tmp_path: Path, *, run_id: str, artifact: str) -> Path:
     bindir.mkdir()
     bundle = json.dumps({"version": "cgp-1", "points": [
         {"label": "A_KEY", "value": _SECRET_SENTINEL, "anchor": 0, "encoding": "hex"}]})
+    # Artifacts are sealed: serve a real envelope (FAKE key) bound to the run.
+    envelope = tmp_path / "env.cgp.json.enc"
+    if run_id and artifact:
+        envelope.write_text(json.dumps(cbc.seal_bundle(bundle.encode(), _FAKE_KEY, aad={
+            "repo": "POWERFULMOVES/PMOVES.AI", "run_id": run_id,
+            "target": artifact[len("chit-bundle-"):-len("-" + run_id)],
+            "workflow": "sync-secrets-local.yml"})), encoding="utf-8")
+    api = f"{artifact}\\t9{run_id}\\tsha256:{'0' * 64}" if artifact else ""
     gh = bindir / "gh"
     gh.write_text(textwrap.dedent(f"""\
         #!/usr/bin/env bash
@@ -64,8 +74,8 @@ def _stub_bin(tmp_path: Path, *, run_id: str, artifact: str) -> Path:
           "run list") printf '%s\\n' '{run_id}' ;;
           "run download")
             dir=""; while [ $# -gt 0 ]; do [ "$1" = "--dir" ] && dir="$2"; shift; done
-            mkdir -p "$dir/x"; printf '%s' '{bundle}' > "$dir/x/env.cgp.json" ;;
-          api*) printf '%s\\n' '{artifact}' ;;
+            mkdir -p "$dir/x"; cp '{envelope}' "$dir/x/env.cgp.json.enc" ;;
+          api*) printf '{api}\\n' ;;
           *) echo "unexpected gh $*" >&2; exit 9 ;;
         esac
         """), encoding="utf-8")
@@ -97,6 +107,8 @@ def _run_pull(tmp_path: Path, extra_env: dict | None = None, *, umask: int | Non
     # These tests pin the manual recovery HINT. Self-dispatch (the default since
     # 2026-11-18) has its own suite: test_pull_chit_bundle_self_dispatch.py.
     env["PMOVES_BUNDLE_NO_DISPATCH"] = "1"
+    env["CHIT_BUNDLE_KEY"] = _FAKE_KEY
+    env.pop("CHIT_BUNDLE_KEY_FILE", None)
     env.update(extra_env or {})
     preexec = (lambda: os.umask(umask)) if umask is not None else None
     # encoding: the script prints UTF-8 (❌/→); Windows' cp1252 default made the
