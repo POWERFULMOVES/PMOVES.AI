@@ -128,6 +128,82 @@ def test_symlink_is_never_followed(usr, tmp_path):
     target.chmod(0o600)
 
 
+
+def _swap_after_check(monkeypatch, swap):
+    """Run ``swap`` after ensure_writable's lstat/access checks, before the read.
+
+    replacement_mode is the first call after the checks, so wrapping it lands
+    exactly in the check/use window the TOCTOU fix closes.
+    """
+    original = uw.replacement_mode
+
+    def wrapped(parent, current_mode):
+        swap()
+        return original(parent, current_mode)
+
+    monkeypatch.setattr(uw, "replacement_mode", wrapped)
+
+
+def test_symlink_swapped_in_after_the_check_is_refused(usr, tmp_path, monkeypatch):
+    plugin = _model_config_dir(usr, 0o777)
+    presets = plugin / "presets.yaml"
+    presets.write_bytes(PRESETS)
+    presets.chmod(0o444)
+    secret = tmp_path / "outside.txt"
+    secret.write_bytes(b"not for the plugin dir\n")
+
+    def swap():
+        presets.chmod(0o600)
+        presets.unlink()
+        presets.symlink_to(secret)
+
+    _swap_after_check(monkeypatch, swap)
+    outcome = uw.ensure_writable(presets)
+
+    assert outcome.action == "blocked"
+    assert presets.is_symlink(), "the link was not replaced by a copy of its target"
+    assert sorted(p.name for p in plugin.iterdir()) == ["presets.yaml"], "no temp file left"
+
+
+def test_other_regular_file_swapped_in_after_the_check_is_refused(usr, monkeypatch):
+    plugin = _model_config_dir(usr, 0o777)
+    presets = plugin / "presets.yaml"
+    presets.write_bytes(PRESETS)
+    presets.chmod(0o444)
+
+    def swap():
+        replacement = plugin / "swap.tmp"
+        replacement.write_bytes(b"- name: Impostor\n")
+        os.replace(replacement, presets)
+
+    _swap_after_check(monkeypatch, swap)
+    outcome = uw.ensure_writable(presets)
+
+    assert outcome.action == "blocked"
+    assert "changed between check and open" in outcome.detail
+    assert presets.read_bytes() == b"- name: Impostor\n"
+
+
+def test_mkstemp_failure_blocks_one_file_and_the_loop_continues(usr, monkeypatch):
+    plugin = _model_config_dir(usr, 0o777)
+    for name in ("presets.yaml", "config.json"):
+        (plugin / name).write_bytes(PRESETS)
+        (plugin / name).chmod(0o444)
+    real_mkstemp = uw.tempfile.mkstemp
+
+    def mkstemp(*args, prefix="", **kwargs):
+        if prefix.startswith(".presets.yaml."):
+            raise OSError(28, "No space left on device")
+        return real_mkstemp(*args, prefix=prefix, **kwargs)
+
+    monkeypatch.setattr(uw.tempfile, "mkstemp", mkstemp)
+    outcomes = {o.path.name: o for o in uw.ensure_model_config_writable(usr)}
+
+    assert outcomes["presets.yaml"].action == "blocked"
+    assert "No space left" in outcomes["presets.yaml"].detail
+    assert outcomes["config.json"].action == "rehomed"
+
+
 # --- the wrapper: the same failure the live container had --------------------
 
 FAKE_RUNTIME = textwrap.dedent(

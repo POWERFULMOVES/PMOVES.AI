@@ -90,6 +90,36 @@ def replacement_mode(parent: Path, current_mode: Optional[int]) -> int:
     return (stat.S_IMODE(current_mode) & 0o777) | 0o600
 
 
+class _ChangedUnderfoot(Exception):
+    """The path no longer names the regular file that was checked."""
+
+
+def _read_same_regular_file(path: Path, checked: os.stat_result) -> bytes:
+    """Read ``path`` only if it is still the regular file ``checked`` describes.
+
+    Closes the check/use window: the file is opened with O_NOFOLLOW (a symlink
+    swapped in after the lstat fails with ELOOP), then fstat'd so a different
+    regular file swapped in is refused by inode/device mismatch. The bytes come
+    from that verified descriptor, never from a second path lookup.
+    """
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode) or (
+            (opened.st_ino, opened.st_dev) != (checked.st_ino, checked.st_dev)
+        ):
+            raise _ChangedUnderfoot(f"{path} changed between check and open")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1 << 16)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
 def ensure_writable(path: Path) -> Outcome:
     """Make ``path`` writable by this uid if its directory allows it."""
     try:
@@ -110,19 +140,22 @@ def ensure_writable(path: Path) -> Outcome:
             f"uid {uid} can write neither the file (owner uid {st.st_uid}, "
             f"mode {oct(stat.S_IMODE(st.st_mode))}) nor its directory",
         )
-    mode = replacement_mode(parent, st.st_mode)
-    fd, tmp = tempfile.mkstemp(dir=parent, prefix=f".{path.name}.", suffix=".rehome")
+    tmp: Optional[str] = None
     try:
+        mode = replacement_mode(parent, st.st_mode)
+        data = _read_same_regular_file(path, st)
+        fd, tmp = tempfile.mkstemp(dir=parent, prefix=f".{path.name}.", suffix=".rehome")
         with os.fdopen(fd, "wb") as fh:
-            fh.write(path.read_bytes())
+            fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
         os.chmod(tmp, mode)
         os.replace(tmp, path)
-    except OSError as exc:
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(tmp)
-        return Outcome(path, "blocked", f"replace failed: {exc}")
+    except (OSError, _ChangedUnderfoot) as exc:
+        if tmp is not None:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(tmp)
+        return Outcome(path, "blocked", f"replace refused or failed: {exc}")
     return Outcome(
         path,
         "rehomed",
