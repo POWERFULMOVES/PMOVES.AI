@@ -64,8 +64,18 @@ load_env_file() {
 }
 
 # Base/shared defaults first.
-load_env_file "$ROOT_DIR/env.shared.generated"
-load_env_file "$ROOT_DIR/env.shared"
+# PMOVES_ENV_SHARED points the loader at an env.shared outside this checkout --
+# the same override every generated launcher honours. Why: the gitignored env
+# lives in ONE checkout per node (the main one), while a lane's worktree holds
+# the branch under test, so a road needing BOTH had no checkout that could run
+# it. Measured 2026-12-17 on lane feat/register-spark-opencode-identity:
+# `cipher-token-provision` needs env.shared for the service key and the
+# checkout's active signing card, and neither checkout had both. The sibling
+# `env.shared.generated` follows the override, because the two are a pair.
+# Unset, nothing changes.
+_env_shared="${PMOVES_ENV_SHARED:-$ROOT_DIR/env.shared}"
+load_env_file "$(dirname "$_env_shared")/env.shared.generated"
+load_env_file "$_env_shared"
 
 # Hardened 6-tier architecture overlays.
 load_env_file "$ROOT_DIR/env.tier-data"
