@@ -39,7 +39,9 @@ gh workflow run fork-sync.yml --ref main -f dry_run=false -f max_forks=12
 
 Merge fork sync PRs with a **merge commit** (`gh pr merge <n> --repo POWERFULMOVES/<fork> --merge --admin`) — NEVER squash (squashing severs shared upstream history → every future sync re-conflicts). This App-token merge route is for **other repositories** (`POWERFULMOVES/<fork>`) only: a pull request against `POWERFULMOVES/PMOVES.AI` itself — including a gitlink-promotion PR — goes through the guarded closeout preflight (`.claude/skills/pmoves-pr-merge`, `make -C pmoves pr-closeout-merge`), which outranks this generic route on PMOVES.AI.
 
-Promote each gitlink ONLY when it's a clean fast-forward:
+**Before merging the fork PR and before promoting its gitlink, run the overlay gate** (Step 3a below). A clean fast-forward proves the git graph, not that the overlay still works against the new upstream.
+
+Promote each gitlink ONLY when it's a clean fast-forward AND Step 3a passed:
 ```bash
 cur=$(git ls-tree HEAD <submodule-path> | awk '{print $3}')
 new=$(gh api repos/POWERFULMOVES/<fork>/git/ref/heads/PMOVES.AI-Edition-Hardened --jq .object.sha)
@@ -47,6 +49,27 @@ gh api repos/POWERFULMOVES/<fork>/compare/$cur...$new --jq .status   # must be "
 git update-index --cacheinfo 160000,$new,<submodule-path>            # no submodule checkout needed
 ```
 Commit as `chore(submodules): promote …` → PR (CI = submodule-smoke). Batch multiple gitlinks per PR.
+
+## Step 3a — overlay gate: does the overlay still resolve and boot?
+
+Why: the 2026-12-21 wger sync merge (Pmoves-Health-wger PR #9 @ `8a0a3621`) was 2-parent, fast-forward, and built with exit 0, and Django still could not start. The fork-only `wger/observability/signals.py` imported `WeightEntry` from `wger.weight.models`, which upstream had deleted, and read `WorkoutSession.date/time_start/time_end`, which upstream had renamed to `datetime_start/datetime_end`. Upstream never touched `signals.py`, so a check that intersects changed files (the `agent-zero-upstream-check.yml` conflict surface) cannot see it. The defect is a dependency edge, not a shared file.
+
+1. **Static gate** (any overlay fork with Python; git + `ast`, no network):
+   ```bash
+   make -C pmoves fork-overlay-gate FORK_REPO=/abs/path/to/fork-clone \
+        FORK_UPSTREAM=<new upstream tip> FORK_HARDENED=<sync PR head> \
+        FORK_OLD_BASE=<Hardened commit before the sync>
+   # or: uv run pmoves/tools/fork_overlay_gate.py --repo ... --upstream ... --hardened ... --old-base ... [--json]
+   ```
+   It reports every overlay `file:line` that imports a module, imports a name, or reads a model field that upstream removed or renamed in the sync range. Exit `0` clean / `1` findings / `3` could not measure. **Read the `FORK_OVERLAY_GATE_EXIT=` line, not make's exit code.** make collapses 1 and 3 to 2. Treat `3` as a blocker, not a pass. Every run prints `UPSTREAM RANGE <old>..<tip> (N commits)`. If it also prints `WARNING: old-base fallback fired`, check that the range starts before the FIRST sync merge you mean to cover. When the range is narrowed, an overlay import of a module deleted before it comes back as `3`, not as clean. A blobless clone (Step 4) is enough. Run it on the sync PR head before the merge, and again on the head that will be pinned.
+   Measured on wger: `8a0a3621` gives exit 1 with 8 findings (`signals.py:33` module-removed `wger.weight.models.WeightEntry`, plus 7 `WorkoutSession` field-removed). The fixed head `b77c18eb` and the merged tip `2ad7509d` give exit 0.
+2. **Boot check** (when the fork ships an image): build the sync head locally (`docker build`, never push), then boot it offline. For wger:
+   ```bash
+   make -C pmoves wger-boot-check WGER_IMAGE=<local tag> [WGER_RC_FILE=/tmp/rc]   # manage.py check, migrate --plan, wger.observability tests
+   ```
+   It prints `WGER_BOOT_CHECK_EXIT=`. Each step runs in `docker run --rm --network none` against a throwaway sqlite. No compose, no pull, no push. Docker's own 125/126/127 count as could-not-measure, not as a boot verdict. To find a submodule's fork entry, run `uv run pmoves/tools/fork_overlay_gate.py --registry-lookup <submodule path>`. It tries the exact key, then the basename, then the repo name, then a case-insensitive match. It exits 3 and names the path if nothing matches; never treat an unmatched path as first-party. For another Django fork, copy `pmoves/scripts/wger_boot_check.sh`. For non-Django forks, the equivalent is the app's own import/boot command in a throwaway container.
+
+The gate is static and its limits are listed in the tool's header: it analyses Python only, does not follow star re-exports, and traces fields only through receiver `instance` attributes and ORM lookups. A clean gate does not replace the boot check, and a boot check does not replace the overlay's own tests.
 
 ## Step 4 — manual CRITICAL merge (diverged / guard-skipped forks)
 
@@ -73,6 +96,7 @@ Mint via the reusable `.github/workflows/_app-token.yml` (SHA-pinned, scoped). N
 
 ## Anti-patterns
 - ❌ Promoting a `diverged` gitlink (drops hardening).
+- ❌ Promoting a gitlink because the merge is 2-parent and the image built. Build green is not boot green; run Step 3a.
 - ❌ Syncing the fork's default branch when the gitlink tracks hardened.
 - ❌ Squash-merging fork sync PRs.
 - ❌ `/merges` API for cross-repo upstream→fork (use local git).
@@ -80,5 +104,6 @@ Mint via the reusable `.github/workflows/_app-token.yml` (SHA-pinned, scoped). N
 
 ## Citations
 - `pmoves/docs/operations/GITHUB_APP.md`, `.github/workflows/fork-sync.yml`, `_app-token.yml`
+- Overlay gate: `pmoves/tools/fork_overlay_gate.py`, `pmoves/scripts/wger_boot_check.sh`, targets in `pmoves/mk/build-gate.mk`, tests `pmoves/tests/tools/test_fork_overlay_gate.py`
 - `research/SUBMODULE_SYNC_AUDIT_2026-06-07.md`, `.claude/skills/pmoves-submodule-fleet/`
 - Fix chain: PRs #1733/#1735/#1736/#1738/#1739/#1741; Headscale gitlink #1740; Archon manual merge PMOVES-Archon#17.

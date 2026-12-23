@@ -290,6 +290,41 @@ identities:
       `CLAUDE-OPUS (Z890-mirror-on-5090)` name a node in the parenthetical
       instead of in the identity.
 
+  - canonical: spark-opencode
+    # SELF-DECLARED by the wearer (2026-12-17), which the head of this file
+    # allows ("an agent spawned without knowing its alt can choose one"): the
+    # OpenCode V2 harness session on SPARK registered itself, and its first
+    # register use is the CLAIM on feat/register-spark-opencode-identity.
+    # NAME follows the fleet-wide PMOVES-<NODE>-<HARNESS> stamp (operator,
+    # 2026-10-11, recorded on `spark-crush` in #3352): register form
+    # PMOVES-SPARK-OPENCODE, while the card / cipher spelling stays
+    # <node>-<harness> (`spark-opencode`), the rule `spark-claude` and
+    # `knuckles-kimi` follow.
+    aliases: ["PMOVES-SPARK-OPENCODE", "SPARK-OPENCODE", "spark-opencode", "opencode_spark"]
+    node: spark
+    register_form: "PMOVES-SPARK-OPENCODE"
+    note: >-
+      OpenCode (V2) harness identity on SPARK. Card
+      00000000-0000-4000-8000-000000000058 (interim, h-only until it binds a
+      runtime key), cipher agentId `spark-opencode`, agent_registry.yaml key
+      `opencode_spark` (signature `spark-opencode`), harness `opencode` (see
+      `harnesses:`). The third harness identity declared on this node, beside
+      spark-claude (Claude Code) and spark-kimi (Kimi Code); spark-crush is
+      being declared alongside it in #3352. Card 058 because 056 is #3352's
+      and 057 is LEDGE's (#3573), both still open when this was written.
+      WHY THE NAME IS NODE-WORN: cipher tokens are minted per identity on the
+      node that issues them (the reason `spark-crush` exists), and the passport
+      design (#3317) records the node as a measured fact of the session -- so
+      the same AGInT worn on another node is a sibling with its own card, not
+      a renaming by anyone else.
+      MODEL IS ATTRIBUTED, NEVER KEYED (#3317 §1 item 3): the first rider is
+      `glm-5.4` on the Z.AI coding plan, launched by the operator 2026-12-17.
+      It is deliberately NOT added to `models:`: no provider-catalog entry
+      declares that id yet, and a canonical declared without one repeats the
+      `GLM via qwen3-coder` mistake in reverse. The claim-owner key carries no
+      model term, so nothing here depends on which model rides next.
+      WOKEN BY DARKXSIDE on SPARK -- "open models remember who woke them".
+
   - canonical: spark-kimi
     aliases: ["SPARK-KIMI", "KIMI-SPARK", "kimi_spark"]
     node: spark
@@ -810,6 +845,15 @@ harnesses:
       configures agents and teams across the fleet. Kept separate from the
       `hermes-agent` IDENTITY by the same pattern as `crush`: what was typed
       into is not who typed.
+  - canonical: opencode
+    aliases: ["opencode", "OpenCode"]
+    note: >-
+      The OpenCode V2 harness (registry row `opencode`; ACP entry `opencode`
+      in PMOVES-registry). First worn 2026-12-17 by `spark-opencode` on SPARK.
+      A harness wears nothing: the model riding it and the identity it wears
+      are separate facts, for the same reason `crush` and `kilocode` are
+      separate here. Declared ahead of its first parenthetical, per the head
+      of this file.
 
 # An identity worn on hardware that is not its home node. The clearest example
 # of the doctrine anywhere in the ledger: `CLAUDE-OPUS (Z890-mirror-on-5090)`
