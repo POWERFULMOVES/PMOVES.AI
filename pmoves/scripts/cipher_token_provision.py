@@ -101,7 +101,7 @@ PROBE_TIMEOUT_S = 10
 # codex and kilo call the reader but node_identity declares no id for them, so
 # they bind only when PMOVES_CIPHER_AGENT_ID names the agent; crush and hermes
 # launchers never call the reader; Agent Zero has no consumer at all.
-READS_DECLARED = frozenset({"claude-code", "kimi"})
+READS_DECLARED = frozenset({"claude-code", "kimi", "opencode"})
 READS_WITH_OVERRIDE = frozenset({"codex", "kilo"})
 
 EXIT_OK, EXIT_REFUSED, EXIT_USAGE, EXIT_UNMEASURABLE, EXIT_UNAUDITED = 0, 1, 2, 3, 4
