@@ -176,18 +176,18 @@
       "sha256": "3339c0cc9e72d2c36bed9fc2050bd558ac32135dc5b62f7cd78e50ae20dee4ed"
     },
     {
-      "bytes": 4181,
+      "bytes": 4183,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/install-kilo-pmoves-command.sh",
-      "sha256": "2603dffb6bdc64af696eebe14908f100cb763ab430ac41394204186e8927ed76"
+      "sha256": "6d2d22f67ac21b312495b878c6055e48ea26095ecd3d10feb32d6d66369e6396"
     },
     {
-      "bytes": 4204,
+      "bytes": 4206,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/install-kilo-pmoves-command.ps1",
-      "sha256": "cbb0bacf76602ca14ef809dbf7358ba6d8545307fc0bff3527815898386902b8"
+      "sha256": "29286ab998b3b298d5bb68a1a53ecf7382b183142e3f490d266bbd4d2b58bd81"
     },
     {
       "bytes": 7881,
@@ -253,18 +253,18 @@
       "sha256": "13d0bae6a1a3bb8737b8244bb92c86f49827713dbab498cc3d75cc181373b6b9"
     },
     {
-      "bytes": 4152,
+      "bytes": 4154,
       "executable": true,
       "managed_by": "generator",
       "relpath": "deploy/provision/install-kimi-pmoves-command.sh",
-      "sha256": "708758e581701fe139d3efc09e36926b777962385ea6f8e10beacab593d8e53c"
+      "sha256": "9ede54e3eb805e44166e72a95dac701f7228f2f8e61a35ac134e784a0a48b5d3"
     },
     {
-      "bytes": 4175,
+      "bytes": 4177,
       "executable": false,
       "managed_by": "generator",
       "relpath": "deploy/provision/install-kimi-pmoves-command.ps1",
-      "sha256": "6306bc42457d94f81992e7a0f07a157765d9196e01c9017380fb4f771613dd8a"
+      "sha256": "4dcb2e5e0162e9d513ef39796b179c1196056b3ede9f8210b8a064090bfbfc9c"
     },
     {
       "bytes": 7534,
@@ -428,6 +428,62 @@
       "sha256": "6b8f8d9f0df4bad899636324d21c2a27a197296d1936a2b52be6a619a59e49c4"
     },
     {
+      "bytes": 4130,
+      "executable": true,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/install-opencode-pmoves-command.sh",
+      "sha256": "b3dacc37eac92dc62038aadc11f9c546f4a9f237330746433594bbacf0f2eb3e"
+    },
+    {
+      "bytes": 4045,
+      "executable": false,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/install-opencode-pmoves-command.ps1",
+      "sha256": "7d6eda780cebde779afca5cb496262d45d41a3cc9ee00eb24d5464535f12d907"
+    },
+    {
+      "bytes": 10082,
+      "executable": true,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/opencode-pmoves.sh",
+      "sha256": "979fd300007bbccd5c2c9ee9f993053ca252c9e6aedb3b13d215e81468c3ca24"
+    },
+    {
+      "bytes": 10368,
+      "executable": false,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/opencode-pmoves.ps1",
+      "sha256": "7732097f0d4a2f4d61fbeb7e607d37fb724003fc6cc5fc7359c7ec53c33aabac"
+    },
+    {
+      "bytes": 753,
+      "executable": false,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/opencode-pmoves.cmd",
+      "sha256": "9fc15fec20c0a9372aaefc447c920b4a44eaa85f617a5aca1c33f12f2a3bb09f"
+    },
+    {
+      "bytes": 1687,
+      "executable": true,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/opencode-pmoves-spark.sh",
+      "sha256": "296ba1b8057dc54b4ff89881ca48dc22d6869ca4e2f59bda0e22618fd9a6f260"
+    },
+    {
+      "bytes": 1155,
+      "executable": false,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/opencode-pmoves-spark.ps1",
+      "sha256": "1becc4e1d30e673ffcece948050e814608461a2c25e665f234c06529230d3e98"
+    },
+    {
+      "bytes": 780,
+      "executable": false,
+      "managed_by": "generator",
+      "relpath": "deploy/provision/opencode-pmoves-spark.cmd",
+      "sha256": "9f9d4581459f157952c6630700f6937500ce649a4faeb54113e93514aa890529"
+    },
+    {
       "bytes": 4021,
       "executable": true,
       "managed_by": "generator",
@@ -464,6 +520,6 @@
     }
   ],
   "generator_version": "1.0.0",
-  "identity_count": 12,
-  "tool_count": 8
+  "identity_count": 13,
+  "tool_count": 9
 }

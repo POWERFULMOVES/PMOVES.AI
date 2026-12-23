@@ -168,4 +168,34 @@ if [ -z "${ZAI_API_KEY:-}" ] && [ -n "${Z_AI_API_KEY:-}" ]; then
   echo "[crush-pmoves] ZAI_API_KEY <- Z_AI_API_KEY (upstream/PMOVES name bridge)" >&2
 fi
 
+# ---------------------------------------------------------------------------
+# NODE IDENTITY + CIPHER TOKEN BIND + CARRY — the twin of the block in
+# pmoves/scripts/crush-pmoves, closing the gap test_launcher_carry_parity.py
+# pinned (operator direction 2026-12-20). This provisioning launcher resolves a
+# repo root and loads env.shared, so it already exports the node's BOOTSTRAP
+# CIPHER_API_TOKEN -- every cipher MCP call from a session launched here filed
+# under 'bootstrap', attributed to no one. Order matters: env.shared loaded
+# ABOVE, so binding here makes the per-agent cipher_ token WIN over the
+# bootstrap bearer. If the bind finds no minted token it stays fail-open and
+# loud (the carry verdict below reports the bootstrap reality).
+# ---------------------------------------------------------------------------
+if [ -n "${ROOT:-}" ] && [ -f "${ROOT}/pmoves/scripts/pm-node-identity.sh" ]; then
+  # shellcheck source=../../pmoves/scripts/pm-node-identity.sh
+  . "${ROOT}/pmoves/scripts/pm-node-identity.sh"
+  pm_node_identity "$ROOT" crush crush-pmoves || true
+  echo "${PM_IDENT_LINE}" >&2
+  if [ -f "${ROOT}/pmoves/scripts/pm-cipher-token-bind.sh" ]; then
+    # shellcheck source=../../pmoves/scripts/pm-cipher-token-bind.sh
+    . "${ROOT}/pmoves/scripts/pm-cipher-token-bind.sh"
+    pm_cipher_token_bind "$ROOT" "${PM_IDENT_CIPHER_ID:-}" || true
+    echo "[crush-pmoves] ${PM_CARRY_BIND_LINE}" >&2
+  fi
+  if [ -f "${ROOT}/pmoves/scripts/pm-cipher-identity.sh" ]; then
+    # shellcheck source=../../pmoves/scripts/pm-cipher-identity.sh
+    . "${ROOT}/pmoves/scripts/pm-cipher-identity.sh"
+    pm_cipher_identity "$ROOT" "${PM_IDENT_CIPHER_ID:-${PMOVES_NODE_IDENTITY:-}}" ${PM_IDENT_PY[@]+"${PM_IDENT_PY[@]}"} || true
+    echo "[crush-pmoves] ${PM_CARRY_LINE}" >&2
+  fi
+fi
+
 exec crush "$@"

@@ -145,6 +145,7 @@ MAVIS_SDK_NEEDS_BY_TOOL_codex=()
 MAVIS_SDK_NEEDS_BY_TOOL_kimi=()
 MAVIS_SDK_NEEDS_BY_TOOL_hermes=()
 MAVIS_SDK_NEEDS_BY_TOOL_crush=()
+MAVIS_SDK_NEEDS_BY_TOOL_opencode=()
 MAVIS_SDK_NEEDS_BY_TOOL_pmoves_mini=(
   "*"
 )
@@ -165,6 +166,7 @@ mavis_sdk_needs_for() {
     kimi)   printf '%s\n' "${MAVIS_SDK_NEEDS_BY_TOOL_kimi[@]}";;
     hermes) printf '%s\n' "${MAVIS_SDK_NEEDS_BY_TOOL_hermes[@]}";;
     crush)  printf '%s\n' "${MAVIS_SDK_NEEDS_BY_TOOL_crush[@]}";;
+    opencode) printf '%s\n' "${MAVIS_SDK_NEEDS_BY_TOOL_opencode[@]}";;
     pmoves-mini) printf '%s\n' "${MAVIS_SDK_NEEDS_BY_TOOL_pmoves_mini[@]}";;
     *)      return 0;;
   esac
