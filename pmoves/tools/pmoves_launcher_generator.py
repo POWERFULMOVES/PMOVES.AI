@@ -103,6 +103,25 @@ DEFAULT_BLOCKLIST_BY_TOOL: dict[str, list[str]] = {
     "kilo":    ["KILOCODE_API_KEY", "KILO_*", "OPENCODE_*"],
     "kimi":    ["KIMI_API_KEY", "MOONSHOT_API_KEY", "KIMI_*"],
     "hermes":  ["HERMES_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "HERMES_*"],
+    # OpenCode V2 reads its own config from disk (~/.config/opencode/opencode.json,
+    # project opencode.json / .opencode/). `OPENCODE_*` are the client's own control
+    # variables, so env.shared must not steer the client. Provider credentials are
+    # deliberately NOT listed: which env spelling the harness answers to is its own
+    # documented precedence, and an unmapped block would be a silent no-op that
+    # reads like a policy.
+    #
+    # CIPHER_API_TOKEN is listed for a different reason (Codex P1 on #3588). The
+    # launcher binds the per-agent cipher token in its identity block, AFTER
+    # env.shared (IDENTITY_HARNESS_BY_FAMILY below). A successful bind overwrites
+    # whatever env.shared exported, but a bind that finds no minted token returns
+    # without exporting one -- and this loader exports every key it reads, so an
+    # env.shared `CIPHER_API_TOKEN=` (the node bootstrap bearer, or the empty
+    # assignment in env.shared.example) would then ride into the session. The
+    # blocklist keeps that load out. An unbound session runs with no token rather
+    # than on the bootstrap bearer, which its declared agentId could not use
+    # anyway (auth.ts rejects that pairing).
+    # Guarded by deploy/provision/tests/test-launcher-cipher-token-survives.sh.
+    "opencode": ["OPENCODE_*", "CIPHER_API_TOKEN"],
     # MiniMax Code: the client reads its own provider config from
     # ~/.mmx/config.json, so ANTHROPIC_* must not leak in from the shell --
     # it would route the MiniMax backend at an Anthropic endpoint.
@@ -120,6 +139,9 @@ BINARY_BY_TOOL: dict[str, str] = {
     "kilo":    "kilo",
     "kimi":    "kimi",
     "hermes":  "hermes",
+    # OpenCode V2. Its own program, not Kilo's: two registry rows (`opencode`
+    # and `kilocode_glm`), two binaries, two skills dirs.
+    "opencode": "opencode",
     # MiniMax Code (the Mavis desktop client). The `minimax` command is the
     # client's own CLI shim; the desktop install lays it down under
     # ~/.minimax/bin/ (minimax.cmd on Windows). Added 2026-10-26 with the
@@ -142,6 +164,9 @@ DEFAULT_SIGNATURE_ALIASES: dict[str, list[str]] = {
     "kilo":    ["kilo", "kilocode"],
     "kimi":    ["kimi"],
     "hermes":  ["hermes"],
+    # The node-worn identities (`spark-opencode`) bind through the Suffix matcher
+    # in `load_node_identities`; this alias only catches a bare `opencode` signature.
+    "opencode": ["opencode"],
 }
 
 # Name bridges: alias `Z_AI_API_KEY` -> `ZAI_API_KEY` (crush's upstream name).
@@ -155,6 +180,9 @@ DEFAULT_BRIDGES_BY_TOOL: dict[str, list[tuple[str, str]]] = {
     "hermes": [],
     "claude": [],
     "minimax": [],
+    # No bridge: `ZAI_API_KEY` is Crush's upstream name, and no measurement says
+    # OpenCode reads it. A bridge nobody asked for would be a paper-over.
+    "opencode": [],
 }
 
 
@@ -333,7 +361,21 @@ ROSTER_CLIENT_BY_FAMILY: dict[str, tuple[str, str]] = {
 # `minimax-code` harness key; on node 5090 that resolves the `mavis` passport.
 IDENTITY_HARNESS_BY_FAMILY: dict[str, str] = {
     "minimax": "minimax-code",
+    # OpenCode V2 binds the `opencode` harness key; on node spark that resolves
+    # `opencode_spark` (node-vocabulary.yaml spark.default_identity.opencode).
+    # Added on #3588 review: the per-node pin trio execs THIS launcher, so the
+    # binding has to live here or `opencode-pmoves-spark` launches unbound.
+    "opencode": "opencode",
 }
+
+# Families whose bash identity block also MEASURES the cipher carry
+# (pm-cipher-identity.sh -> PM_CARRY_LINE). The ratchet in
+# pmoves/tests/scripts/test_launcher_carry_parity.py says a launcher that
+# learns WHO it is owes its agent whether cipher agrees; opencode's launcher
+# did this when it was a hand wrapper and keeps doing it here. A separate set,
+# not folded into IDENTITY_HARNESS_BY_FAMILY, so minimax-pmoves stays
+# byte-identical until its own lane decides to report the carry.
+CARRY_REPORT_FAMILIES: frozenset[str] = frozenset({"opencode"})
 
 
 def load_cli_tools(registry_root: Path) -> list[CliTool]:
@@ -636,6 +678,17 @@ def _render_bash_identity_block(tool: CliTool) -> str:
     harness = IDENTITY_HARNESS_BY_FAMILY.get(tool.family)
     if not harness:
         return ""
+    carry_block = ""
+    if tool.family in CARRY_REPORT_FAMILIES:
+        carry_block = f"""
+  # Measure the carry: does cipher agree with the identity just bound?
+  # (pm-cipher-identity.sh; ratchet: test_launcher_carry_parity.py)
+  if [ -f "$ROOT/pmoves/scripts/pm-cipher-identity.sh" ]; then
+    # shellcheck source=../../pmoves/scripts/pm-cipher-identity.sh
+    . "$ROOT/pmoves/scripts/pm-cipher-identity.sh"
+    pm_cipher_identity "$ROOT" "${{PM_IDENT_CIPHER_ID:-${{PMOVES_NODE_IDENTITY:-}}}}" ${{PM_IDENT_PY[@]+"${{PM_IDENT_PY[@]}}"}} || true
+    echo "[{tool.launcher_basename}] ${{PM_CARRY_LINE}}" >&2
+  fi"""
     return f"""
 # --- NODE IDENTITY + CIPHER TOKEN BIND ------------------------------------
 # The session wakes as the node identity declared in
@@ -667,7 +720,7 @@ if [ -f "$ROOT/pmoves/scripts/pm-node-identity.sh" ]; then
     . "$ROOT/pmoves/scripts/pm-cipher-token-bind.sh"
     pm_cipher_token_bind "$ROOT" "${{PM_IDENT_CIPHER_ID:-}}" || true
     echo "[{tool.launcher_basename}] ${{PM_CARRY_BIND_LINE}}" >&2
-  fi
+  fi{carry_block}
 else
   echo "[{tool.launcher_basename}] WARN: pm-node-identity.sh missing at $ROOT/pmoves/scripts/ -- node identity not resolved." >&2
 fi"""
@@ -1290,9 +1343,19 @@ def _render_install_bash_pin_functions(tool: CliTool, identities: list[NodeIdent
         # form: export for the duration of the function, call once, forward
         # args. Emits: name-suffix() { local __saved=...; PMOVES_NODE_ID="id"
         # cmd "$@"; }
+        #
+        # 2026-12-17 fix (Codex review on #3588): "$@" MUST be emitted
+        # ESCAPED ("\$@"). These lines land inside the installer's UNQUOTED
+        # heredoc -- the same heredoc whose own comment says so for the
+        # canonical function right above -- so a bare "$@" expanded to the
+        # INSTALLER's arguments at install time. Measured: running an
+        # installer normally wrote `...-spark() { ... opencode-pmoves ""; }`
+        # (every later call dropped its arguments), and running it with
+        # --force wrote a function that forwarded --force forever. This is
+        # the kilo-review finding of 2026-09-17 recurring one function lower.
         lines.append(
             f"{tool.launcher_basename}-{suffix}() {{ "
-            f"PMOVES_NODE_ID=\"{ident.node_id}\" {tool.launcher_basename} \"$@\"; }}"
+            f"PMOVES_NODE_ID=\"{ident.node_id}\" {tool.launcher_basename} \"\\$@\"; }}"
         )
     return "\n".join(lines)
 
@@ -1401,9 +1464,17 @@ def _render_install_powershell_pin_functions(tool: CliTool,
     lines: list[str] = []
     for ident in identities:
         suffix = _pin_label(ident)
+        # 2026-12-17 fix (Codex review on #3588): `$env:PMOVES_NODE_ID` is
+        # emitted BACKTICK-ESCAPED. These lines land inside the installer's
+        # EXPANDABLE here-string (`$block = @" ... "@`), where an unescaped
+        # `$env:...` is substituted while the INSTALLER runs: with the
+        # variable unset the profile received ` = 'spark'`, with it set,
+        # `spark = 'spark'`. Neither pins the node, so the installed function
+        # called the canonical launcher unbound. `@args` needs no escape --
+        # it carries no `$`.
         lines.append(
             f"function {tool.launcher_basename}-{suffix} {{\n"
-            f"    $env:PMOVES_NODE_ID = '{ident.node_id}'\n"
+            f"    `$env:PMOVES_NODE_ID = '{ident.node_id}'\n"
             f"    & {tool.launcher_basename} @args\n"
             f"    Remove-Item Env:PMOVES_NODE_ID -ErrorAction SilentlyContinue\n"
             f"}}"

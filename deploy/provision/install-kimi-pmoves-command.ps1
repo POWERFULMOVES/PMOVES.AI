@@ -44,12 +44,12 @@ $begin
 # Purpose: Kimi Code with PMOVES context files + Cipher/Agent Zero MCP
 function kimi-pmoves { & "$cmd" @args }
 function kimi-pmoves-knuckles {
-    $env:PMOVES_NODE_ID = 'pmoves-b850'
+    `$env:PMOVES_NODE_ID = 'pmoves-b850'
     & kimi-pmoves @args
     Remove-Item Env:PMOVES_NODE_ID -ErrorAction SilentlyContinue
 }
 function kimi-pmoves-spark {
-    $env:PMOVES_NODE_ID = 'spark'
+    `$env:PMOVES_NODE_ID = 'spark'
     & kimi-pmoves @args
     Remove-Item Env:PMOVES_NODE_ID -ErrorAction SilentlyContinue
 }

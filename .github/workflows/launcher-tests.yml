@@ -53,8 +53,18 @@ jobs:
     env:
       # Named exclusions, one per line: <filename>|<reason>. A stale entry
       # (file gone) fails the job — exclusions are debt, and debt is visible.
+      #
+      # PAID 2026-12-17 (#3588). test-launcher-cipher-token-survives.sh was
+      # excluded for hanging at the kilo/kimi launcher pairs (knuckles,
+      # 2026-11-21), pending a bound on the launcher pre-exec path. Root
+      # cause: the fixture stubbed every harness binary but kilo, so on any
+      # node with Kilo installed it launched the REAL CLI, which waits for a
+      # terminal. Both halves are done: kilo/kilocode are stubbed, and each
+      # launch now runs under a per-launch timeout so a launcher that never
+      # reaches exec fails its own case. It matters beyond tidiness: this is
+      # the one ratchet guarding "the bound cipher token survives to exec",
+      # and it was off when #3588's own launcher clobbered the token.
       EXCLUDED_TESTS: |
-        test-launcher-cipher-token-survives.sh|Hangs at the kilo/kimi launcher pairs (never reaches exec within 120s locally on knuckles, 2026-11-21); the launcher pre-exec path needs bounding before this can gate CI. Re-include after that lands.
       PER_TEST_TIMEOUT_SECS: "300"
     steps:
       - name: Checkout
