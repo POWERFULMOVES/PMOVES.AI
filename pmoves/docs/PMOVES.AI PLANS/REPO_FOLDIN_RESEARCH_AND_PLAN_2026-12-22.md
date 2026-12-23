@@ -14,7 +14,8 @@ The note lists 65 URLs. Measured against the current 85-submodule inventory:
 |---|---|
 | 1 | `PMOVES.AI` itself (the root — not a fold-in) |
 | 4 | **already integrated**: `PMOVES-Creator`, `PMOVES-CRuSH` (≡ `PMOVES-crush` submodule — GitHub repo names are case-insensitive-unique; the n8n rename trap, AGNOTE4482_SITREP 2026-09-20), `PMOVES-OpenRoom` |
-| **61** | **new repos to fold in** |
+| **61** | **new repos to fold in** (note.md)
+| **+38** | **gap repos** added 2026-12-22 after operator direction (§8: NATS ×6, pipecat ×5, skills ×7, harness/bridge ×12, ACP ×4, defer-list) — **~99 total candidates** (§10) |
 | ~10.4 GB | combined `diskUsage` (git hosting size — submodules carry gitlinks, not payloads, so checkout cost is opt-in) |
 
 The 61 new repos cluster into **six upstream families**, not 61 independent decisions:
@@ -181,8 +182,153 @@ radiant → Wealth roadmap row; grim → room catalog entry; context-hub → Flu
 | E | Wave order confirm — operator annotated priority hints (grim room, radiant wealth, vllm fabric) | as sequenced in §6 |
 | F | `Pmoves-vllm-skills` — dead since 2026-04, 0MB. Fold in or skip? | **skip** (recorded here) |
 | G | Mobile tier (opencode-android 217MB + opencode-mobile) — fold now or defer to a mobile lane? | defer to Wave 5b decision |
+| H | Gap-wave scope (§8/§10, +38 repos: NATS/pipecat/skills/ACP/harness-bridge) — fold in as planned, or registry-only for the skill-source tier? | fold in per §10; skill-sources can ride the `PMOVES-skills/sources/` nested contract instead of parent-level submodules |
+| I | Case-twins: `pmoves-claude-code` vs `PMOVES-CLaUDe-CoDe` (and `PMOVES-CRuSH` ≡ `PMOVES-crush`, already caught) — one canonical each? | yes, GitHub canonical spelling; collision table in Wave 0 |
 
-## 8. Known risks
+## 8. Gap analysis — the org is 601 repos, not 65 (operator-confirmed gaps)
+
+Operator direction 2026-12-22: *"the list has gaps — nats has additional forks, pipecat
+too — research more, esp. for skill pairing between harness."* Measured: the
+POWERFULMOVES account carries **601 repos**; note.md covers 65; submodules cover 85.
+The 456 unlisted are mostly research-archive forks (2024–2025 vintage: dify, crewai,
+autogen, langgraph, gpt-researcher...). The **family-completion gaps** that matter:
+
+### 8.1 NATS family (+6; `PMOVES-nats-server` already a submodule)
+
+| Repo | Upstream | Role |
+|---|---|---|
+| `PMOVES-natscli-CHIT-EeZz` | nats-io/natscli | the CLI the fleet already uses (CHIT-EeZz branch pin) |
+| `Pmoves-nats.py` | nats-io/nats.py | Python client — every nats-py service (mesh-agent, beats, geometry) |
+| `Pmoves-nats.net` | nats-io/nats.net | .NET client (JetStream/KV/Object) — C# claw surfaces |
+| `Pmoves-prometheus-nats-exporter` | nats-io/prometheus-nats-exporter | NATS metrics → Prometheus (bus observability) |
+| `Pmoves-nats-architecture-and-design` | nats-io/nats-architecture-and-design | the A&D docs the NATS topology lane cites |
+| `Pmoves-nats-docker` | nats-io/nats-docker | official server image source |
+
+→ **Wave 3b (NATS fabric completion).** Direct neighbors of the pmoves-nats.conf /
+accounts/leafnodes/websocket topology work already in flight.
+
+### 8.2 Pipecat family (+5; `Pmoves-pipecat-context-hub` already in note)
+
+| Repo | Upstream | Role |
+|---|---|---|
+| `pmoves-pipecat` | pipecat-ai/pipecat | **the framework** — voice/multimodal conversations; Flute tier |
+| `PMOVES-pipecat-cli` | pipecat-ai/pipecat-cli | official dev CLI |
+| `Pmoves-pipecat-mcp-server` | pipecat-ai/pipecat-mcp-server | Pipecat as MCP — MCP roster overlay |
+| `Pmoves-pipecat-client-web-transports` | pipecat-ai/pipecat-client-web-transports | web transports (Hyperdimensions portal WebRTC) |
+| `PMOVES-pipecat-esp32` | pipecat-ai/pipecat-esp32 | **ESP32 client SDK — the esp32 tier of the fleet** (sonatino) |
+
+→ **Wave 5 extension.** esp32 + web-transports close the voice loop edge-to-edge.
+
+### 8.3 Skills family (+7 new)
+
+| Repo | Upstream | Role |
+|---|---|---|
+| `Pmoves-Claude-skills` | anthropics/skills | Anthropic Agent Skills source — already nested at `PMOVES-skills/sources/` |
+| `Pmoves-Minimax-skills` | MiniMax-AI/skills | 17 MIT skills — already nested at `sources/` (the 2026-08-20 no-recentering correction) |
+| `PMOVES-GLM-skills` | zai-org/GLM-skills | official GLM skills — KiloCode-GLM lane |
+| `PMOVES-Cipher-skills` | campfirein/skills | ByteRover/Cipher skills — pairs with PMOVES-CyPHeR |
+| `Pmoves-mike-skills` | open-legal-products/mike-skills | legal skills, skill.md open standard |
+| `Pmoves-composio-comm-skills` | composio-community/skills | composio comms skills (composio keys already in secrets manifest) |
+| `PMOVES-kilo-marketplace` | Kilo-Org/kilo-marketplace | curated Skills/MCP/Models marketplace — the Kilo distribution surface |
+
+→ **Wave 1 extension (skills constellation completion).** The constellation README
+already documents the sources/ contract; these complete the per-model-family sources.
+
+### 8.4 Harness/bridge gaps (+12) — the cross-harness bridge tier
+
+| Repo | Upstream | Role |
+|---|---|---|
+| `PMOVES-CLaUDe-CoDe` | anthropics/claude-code | Claude Code itself — the fleet's primary harness |
+| `Pmoves-claude-code-damage-control` | disler/claude-code-damage-control | **the damage-control hooks this repo runs** (patterns.yaml lineage) |
+| `PMOVESxDISLER--claude-code-hooks-mastery` | disler/claude-code-hooks-mastery | hooks tooling (Archon notes) |
+| `Pmoves-claude-mem` | thedotmack/claude-mem | memory capture plugin — cipher-adjacent |
+| `Pmoves-ollama-claude-code` | ollama/ollama-claude-code | Ollama models in Claude Code — local-first provider |
+| `PMOVES-KiloMan`, `pmoves-kilo-docs`, `pmoves-kilo-design` | Kilo-Org/* | Kilo harness satellites |
+| `PMOVES-kimi-code` | MoonshotAI/kimi-code | **the Kimi harness this node's launcher drives** (kimi-pmoves) |
+| `Pmoves-kimi-agent-sdk` | MoonshotAI/kimi-agent-sdk | programmatic Kimi interface |
+| `Pmoves-claude-task-master` | eyaltoledano/claude-task-master | task management (stale 2025-04 — candidate skip) |
+| `Pmoves-CoDeX-tunnel-client` | openai/tunnel-client | Secure MCP Tunnel client |
+| `PMOVES-ClawRouter` | BlockRunAI/ClawRouter | agent-native LLM router for OpenClaw |
+
+### 8.5 ACP (Agent Client Protocol) family (+4) — the protocol answer to harness pairing
+
+`a0_acp` (Agent Zero ACP sessions), `Pmoves-claude-agent-acp` (Claude Agent SDK from any
+ACP client), `PMOVES-acp-python-sdk` + `PMOVES-acp-typescript-sdk` (agentclientprotocol/*).
+Together with `Pmoves-opencode-console-cli` (note Wave 1: connects Claude Code, Codex, Pi,
+DeepSeek Harness, Hermes to an OpenCode Console) this is the **standards-based
+cross-harness bridge tier** — harnesses talk to each other through ACP, not bespoke
+per-pair adapters. → **Wave 1, promoted**: ACP SDKs + console-cli are the pairing substrate.
+
+### 8.6 Other notable gaps (defer-listed)
+
+`PMOVES-NemoClaw` (NVIDIA OpenShell OpenClaw), `PMOVES-Open-AutoGLM` (zai phone agent),
+`pmoves-claude-code` (case-twin of CLaUDe-CoDe — one is enough; §5 case-check catches it),
+`PMOVES-cipher-brv-bridge` (ByteRover container bridge), `PMOVES-MiniMax-Code-Plugins`
+(MiniMax plugin registry), `PMOVES-MiniMaXX-AGInT`, `PMOVES-MiniMax-M2.7`,
+`Pmoves-kilo-pi-provider`, `autogenstudio-skills` (dead 2024 — skip),
+`pmoves-nemoclaw`, `pmoves-minimaxx-agint`, `pmoves-composio-mcp-plugin`,
+`pmoves-vscode-extension-self-test`, `pmoves-kimi-dev`, `Pmoves-Kimi-Vendor-Verifier`,
+`Pmoves-awesome-minimax-h3-integration`.
+
+## 9. Skill pairing between harnesses — research
+
+The operator's pairing question, answered from the repo's own surfaces + the note's
+opencode/ai-sdk pointers:
+
+**The three layers that make a skill portable:**
+
+1. **Format — the Agent Skills standard (skill.md / SKILL.md, agentskills.io).** One
+   markdown spec (name/description frontmatter + body) adopted by Claude Code, Crush
+   (native `options.skills_paths`), and the `PMOVES-skills` tool. Skills/README.md
+   documents this repo's five-fork constellation on that standard.
+2. **Distribution — `PMOVES-skills` (vercel-labs/skills): `npx skills add owner/repo`
+   installs into 75+ harnesses.** This is the fold-in answer for the skills family:
+   ONE distribution tool, per-model-family sources (`Pmoves-Claude-skills`,
+   `Pmoves-Minimax-skills`, `PMOVES-GLM-skills`, `PMOVES-Cipher-skills`,
+   `Pmoves-composio-comm-skills`, `Pmoves-mike-skills`), and per-harness registries
+   (`PMOVES-kilo-marketplace`, `PMOVES-MiniMax-Code-Plugins`, opencode plugins).
+3. **Composition — `pmoves/configs/skill-pairings.yaml` (FlOO$).** PMOVES pairs skills
+   into pipelines (depends/services/health/hooks → NATS). Pairings are
+   harness-neutral; the harness only needs the skill format + MCP roster.
+
+**Per-harness skill surfaces already in the fleet** (the pairing matrix):
+
+| Harness | skill surface | today |
+|---|---|---|
+| Claude Code | `.claude/skills/` + hooks | 30+ PMOVES skills live |
+| Crush | `options.skills_paths` | native Agent Skills, `.claude/skills` discovered |
+| KiloCode | `.kilo/command/` (field-brief) + kilo-marketplace | blueprints; marketplace fork unlinked |
+| Kimi Code | `<git root>/.mcp.json` + AGENTS.md project layer | no native skill format — skills arrive via MCP roster |
+| OpenCode | plugins (`opencode.ai/docs/build/plugins`) + AI-SDK provider | plugin/SDK surface — `Pmoves-opencode-*` family |
+| Codex | prompts/AGENTS.md conventions | parity map maintained (`CODEX_CLAUDE_PARITY_MAP.md`) |
+
+**The gap the fold-in closes:** distribution (layer 2) is forked but only partially
+wired (kilo-marketplace, GLM-skills, Cipher-skills, mike-skills, composio-comm-skills
+are unlinked), and the bridge tier (ACP + opencode-console-cli, §8.5) is entirely
+unlisted. Wiring them makes a skill written once deployable to every harness the
+fleet runs, with `skill-pairings.yaml` composing them into pipelines.
+
+**Suggested pairing deliverable (Wave 1):** a `skill-pairing-matrix.md` living doc
+that maps each PMOVES skill → harness surfaces it installs on → pairing (FlOO$) it
+joins — generated from `agent_signatures.yaml` + skills constellation +
+skill-pairings.yaml, so drift is visible. Registers in the living-docs registry
+(`pmoves/configs/living_docs_registry.yaml`).
+
+## 10. Revised wave plan (gap-inclusive)
+
+| Wave | Repos | Delta vs §6 |
+|---|---|---|
+| 0 | preflight (collision table now over ~90 candidate names; incl. `pmoves-claude-code` vs `PMOVES-CLaUDe-CoDe` case-twins) | + case-twin resolution |
+| 1 | OpenCode core (9) **+ ACP family (4) + skills constellation completion (7)** + pairing-matrix living doc | +18 |
+| 2 | browser/voice/creative (9) | — |
+| 3 | vLLM fabric (17–18) | — |
+| 3b | **NATS family completion (6)** | +6 |
+| 4 | security + harness forks (9) + **harness bridge gaps (CLaUDe-CoDe, damage-control, hooks-mastery, claude-mem, ollama-claude-code, kimi-code, kimi-agent-sdk, kilo satellites)** | +9 |
+| 5 | data/comms/embodied/brand (10) **+ pipecat family completion (5)** | +5 |
+
+Total fold-in candidates: **~99** (61 note + ~38 gap, minus skips in §7-F/§8.6).
+
+## 11. Known risks
 
 1. **Case-collision renames upstream** (n8n precedent): any upstream rename re-claims names
    case-insensitively; the preflight audit must re-run before every wave.
@@ -199,4 +345,5 @@ radiant → Wealth roadmap row; grim → room catalog entry; context-hub → Flu
 ---
 
 *Generated by spark-crush from operator `note.md` (2026-12-21) + live GitHub metadata
-(2026-12-22). Metadata snapshot: `/tmp/repo_meta.json` on PMOVES-SPARK.*
+(2026-12-22; org-wide 601-repo inventory + gap pass per operator direction 2026-12-22).
+Metadata snapshot: `/tmp/repo_meta.json` on PMOVES-SPARK.*
