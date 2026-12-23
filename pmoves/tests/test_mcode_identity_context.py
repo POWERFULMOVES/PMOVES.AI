@@ -142,12 +142,21 @@ def test_generated_minimax_launchers_carry_identity_block_only_for_minimax():
     assert "--harness minimax-code" in ps1
     assert "Invoke-PmCipherTokenBind" in ps1
 
+    # The identity block is scoped by IDENTITY_HARNESS_BY_FAMILY: minimax and
+    # (since #3588) opencode carry one, each under its OWN harness key. Every
+    # other generated launcher stays free of it.
+    identity_files = {
+        "deploy/provision/minimax-pmoves.sh",
+        "deploy/provision/minimax-pmoves.ps1",
+        "deploy/provision/opencode-pmoves.sh",
+        "deploy/provision/opencode-pmoves.ps1",
+    }
     for rel, body in by_rel.items():
-        if rel in (
-            "deploy/provision/minimax-pmoves.sh",
-            "deploy/provision/minimax-pmoves.ps1",
-        ):
+        if rel.endswith((".sh", ".ps1")) and not rel.startswith("deploy/provision/minimax-pmoves."):
+            assert "--harness minimax-code" not in body, rel
+            assert " minimax-code " not in body, rel
+        if rel in identity_files:
             continue
         if rel.endswith((".sh", ".ps1")):
             assert "pm_node_identity" not in body, rel
-            assert "--harness minimax-code" not in body, rel
+            assert "node_identity.py" not in body, rel
