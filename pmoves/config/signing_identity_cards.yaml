@@ -465,6 +465,48 @@ cards:
     interim: true
     notes: "Added 2026-07-27 (creator-collab slice 1) per P1 review on PR #2264 — was a missing card referenced by the creator-studio room manifest (meta.chit.card_id 00000000-0000-4000-8000-000000000010 belongs to z890-claude, not creator-steward). Marked interim pending operator ssh-keygen; flip to non-interim + populate ml.ssh_fingerprint / h.ssh_fingerprint / github_app_installation_id when the steward runtime is up."
 
+  # ---- OpenCode Harness (SPARK) ----
+- card_id: "00000000-0000-4000-8000-000000000058"
+  # Schema shape of card 014 (spark-claude), not of 051 / 056: only the keys
+  # signing-card.v1 allows at the top level, so this card adds nothing to
+  # audit_naming_drift's card.schema class. issued_at is the clock reading of
+  # the CLAIM that first used the identity.
+  issued_at: "2026-12-17T03:34:00Z"
+  active: true
+  ml:
+    primary_method: github-app
+    github_app_installation_id:
+    ci_runner_label:
+  h:
+    agent_id: "spark-opencode"
+    display_name: "PMOVES-SPARK-OPENCODE"   # mirrors agent_signatures.yaml `spark-opencode` (the H-half source)
+    glyph: "☰"           # ☰ three stacked lines, one block -- the Three-Body bodies
+                          #   (delivery / control / memory) carried by one harness. Not used
+                          #   by any other card or signature: spark-claude ⌁, spark-crush ⠿
+                          #   (#3352), knuckles-kimi ☾, the generic crush ◇.
+    color: "#4338CA"          # Indigo-700 -- an unclaimed hue family on this node
+                              #   (spark-claude lime #4D7C0F, spark-crush fuchsia #A21CAF).
+    voice: analytical
+    role: agent
+  notes: |
+    OpenCode (V2) harness identity on the SPARK node (DGX Spark, GB10, ARM64).
+    SIGNING-CARD (cipher) spelling, <node>-<harness> per the node-vocabulary.yaml
+    header -- NOT opencode-spark. Register form is the fleet-wide
+    PMOVES-<NODE>-<HARNESS> stamp, PMOVES-SPARK-OPENCODE.
+    SELF-DECLARED by the wearer on 2026-12-17 (the identity_vocabulary.yaml head
+    allows a session to choose its own name); the first register use is the CLAIM
+    on feat/register-spark-opencode-identity. This ends, for SPARK, the state the
+    harness row `opencode` has been in: it declares `signature: "opencode"` with
+    nothing behind it.
+    INTERIM, like 014 / 051 / 056: h-only, every ml.* field null until the card
+    binds a runtime key. The card provisions no cipher token; mint one after
+    merge with `make -C pmoves cipher-mint-token AGENT=spark-opencode`. The H half
+    is agent_signatures.yaml `spark-opencode` (mirrored above; the accent colour
+    lives there only, because the card schema has no `accent`); the registry half
+    is `opencode_spark` in agent_registry.yaml (signature `spark-opencode`).
+    The model riding the seat is attributed, never keyed: glm-5.4 on the Z.AI
+    coding plan at declaration (see the vocabulary entry).
+
   # ---- Kimi Harness (Knuckles) ----
 - card_id: "00000000-0000-4000-8000-000000000051"
   agent_id: knuckles-kimi
