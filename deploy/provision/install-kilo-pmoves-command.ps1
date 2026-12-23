@@ -44,12 +44,12 @@ $begin
 # Purpose: KiloCode/OpenCode with per-node configs (pmoves/configs/claws/opencode-<node>.json)
 function kilo-pmoves { & "$cmd" @args }
 function kilo-pmoves-kilocode_glm {
-    $env:PMOVES_NODE_ID = '5090'
+    `$env:PMOVES_NODE_ID = '5090'
     & kilo-pmoves @args
     Remove-Item Env:PMOVES_NODE_ID -ErrorAction SilentlyContinue
 }
 function kilo-pmoves-kiloclaw {
-    $env:PMOVES_NODE_ID = '5090'
+    `$env:PMOVES_NODE_ID = '5090'
     & kilo-pmoves @args
     Remove-Item Env:PMOVES_NODE_ID -ErrorAction SilentlyContinue
 }
