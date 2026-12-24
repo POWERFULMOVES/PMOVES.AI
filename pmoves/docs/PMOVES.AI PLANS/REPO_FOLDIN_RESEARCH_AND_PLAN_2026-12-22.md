@@ -373,6 +373,49 @@ ZCode → Wave 4 extension (model fabric + provider); openshell + governance →
 Wave 4 (security tier); crush integration candidates + vhs sync → Wave 1b (visual
 ecosystem build lane).
 
+### 12.3 note v3 (2026-12-23/24) — +24 crush forks, the deep Charm sweep
+
+Operator added the full Charm ecosystem sweep. Metadata pass (spark-crush) with
+operator annotations honored:
+
+**Integration candidates — PMOVES-specific value (7):**
+
+| Fork | Upstream | Role → tier |
+|---|---|---|
+| `Pmoves-crush-a2tea` | charmbracelet/a2tea | **A2UI-over-MCP terminal rendering library** — the a2tea bridge for TUI. Direct A2UI-lane fit (pairs `a2ui-nats-bridge`, the crush TUI itself). **submodule+integration, highest relevance in the sweep** |
+| `Pmoves-crush-soft-serve` (22MB) | charmbracelet/soft-serve | self-hostable CLI Git server (+ `git-lfs-transfer` LFS-over-SSH, `soft-serve-action` GitHub mirror sync) — fleet git-hosting candidate (Known Roads / signing-card custody). **submodule+integration** |
+| `Pmoves-crush-freeze` | charmbracelet/freeze | images of code/terminal output — **the "screenshot is proof-of-resonance" doctrine's artifact generator** (CHIT trail evidence). **submodule+integration** |
+| `Pmoves-crush-glow` | charmbracelet/glow | markdown-on-CLI renderer — **operator annotation: "grim w opencode"** → grim (darkxside room open notebook) rendering surface + opencode pairing. **submodule+integration** |
+| `Pmoves-crush-keygen` + `Pmoves-crush-melt` | charmbracelet/keygen, melt | SSH keypair generation + Ed25519 backup/restore via seed words — **the signing-card lane's own tooling** (Ed25519 proof-of-possession, key-custody docs). **submodule** |
+| `Pmoves-crush-skate` | charmbracelet/skate | personal key-value store — **operator annotation: "5 by 5"** → candidate store for the 5x5 trail-handshake invariant. **submodule** |
+| `Pmoves-crush-huh` | charmbracelet/huh | terminal forms/prompts — operator-facing interaction tier. **submodule** (modest) |
+
+**vhs pair — wiring nuance:** `Pmoves-crush-vhs` (39MB) AND `pmoves-vhs` both fork
+charmbracelet/vhs — the wired one (PMOVES-crush/.gitmodules, 3 demo tapes) is
+`pmoves-vhs`; `Pmoves-crush-vhs` is a second fork of the same upstream. Plus
+`Pmoves-crush-tree-sitter-vhs` (tape syntax highlighting). **Fold: keep the wired
+`pmoves-vhs` + add tree-sitter-vhs; `crush-vhs` recorded as duplicate (Wave 0
+collision check). Same shape as `Pmoves-crush-gum` vs the wired `pmoves-gum`.**
+
+**Provider SDKs — go.mod proxy tier (3):** `openai-go`, `anthropic-sdk-go`,
+`go-genai` (Go SDKs for OpenAI/Anthropic/Google) — build deps of the crush/fantasy
+provider surface; **skip** (go.mod) unless PMOVES patches providers (TensorZero/CHIT
+hooks — same condition as `crush-fantasy`).
+
+**Skip — small libs / assets / tutorials (11):** console (2025), harmonica,
+hotdiva2000, sequin, ssh, promwish, runway (3D assets), wizard-tutorial (2023),
+git-lfs-transfer + soft-serve-action (fold only if soft-serve lands).
+
+**net crush-sweep delta:** 7 integration + 1 vhs-pair fix + 3 SDK skips + 11 lib
+skips + 2 duplicate-flags. Sweep total (v2+v3): 43 Charm forks → **~10 fold, ~31
+skip, 2 duplicate-flags** — the build-lane conclusion from 12.1 holds: Charm deps
+ride `go.mod`; only PMOVES-specific integrations (a2tea, soft-serve, freeze, glow,
+keygen/melt, skate, huh, vhs pair) become submodules.
+
+**Hermes family (23):** DARKXSIDE a0 research in-flight (`WAhin0TF`, actively
+probing — log shows tool-use planning). **OpenCode additions:** `PMOVES-opencode-android`
+restored to the list (Wave 5b mobile tier); glow+grim+opencode pairing above.
+
 ### 12.2 Dispatch record (provenance)
 
 | Agent | Slice | Status |
