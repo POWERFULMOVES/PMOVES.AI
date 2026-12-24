@@ -1,0 +1,164 @@
+family,repo,local_present,upstream,license,last_push,source_line,note,topics
+F1 Coding harnesses,PMOVES-AnTiGRaViTTi-CliZeli,no,google-antigravity/antigravity-cli,-,2026-12-22,166,,coding-harness;ai-coding-agent;antigravity;pmoves-fork
+F1 Coding harnesses,PMOVES-CLaUDe-CoDe,no,anthropics/claude-code,-,2026-12-22,163,,coding-harness;ai-coding-agent;anthropic;pmoves-fork
+F1 Coding harnesses,PMOVES-CoDeX,no,openai/codex,Apache-2.0,2026-12-21,164,,coding-harness;ai-coding-agent;openai;pmoves-fork
+F1 Coding harnesses,PMOVES-CRuSH,yes,charmbracelet/crush,NOASSERTION,2026-12-24,119,,coding-harness;ai-coding-agent;charmbracelet;pmoves-fork
+F1 Coding harnesses,PMOVES-hermes-agent,yes,NousResearch/hermes-agent,MIT,2026-11-21,175,,coding-harness;ai-coding-agent;nous-research;pmoves-fork
+F1 Coding harnesses,PMOVES-KeYlOkODe,yes,Kilo-Org/kilocode,MIT,2026-10-02,173,,coding-harness;ai-coding-agent;kilocode;pmoves-fork
+F1 Coding harnesses,PMOVES-MiNiMaX-CoDeZ,no,MiniMax-AI/minimax-code,MIT,2026-12-20,162,,coding-harness;ai-coding-agent;minimax;pmoves-fork
+F1 Coding harnesses,PMOVES-OPeN-CoDeR,no,anomalyco/opencode,MIT,2026-12-21,34,,coding-harness;ai-coding-agent;anomalyco;pmoves-fork
+F1 Coding harnesses,PMOVES-ZCode,no,zai-org/ZCode,Apache-2.0,2026-11-16,114,,coding-harness;ai-coding-agent;zai;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-a2tea,no,charmbracelet/a2tea,NOASSERTION,2026-11-09,142,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-anthropic-sdk-go,no,charmbracelet/anthropic-sdk-go,MIT,2026-08-10,147,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-bubbles,no,charmbracelet/bubbles,MIT,2026-12-06,130,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-bubbletea,no,charmbracelet/bubbletea,MIT,2026-12-16,131,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-bubbletea-app-template,no,charmbracelet/bubbletea-app-template,MIT,2026-12-13,132,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-confettysh,no,charmbracelet/confettysh,MIT,2026-12-07,139,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-console,no,charmbracelet/console,Apache-2.0,2025-02-13,160,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-cvt,no,charmbracelet/cvt,Apache-2.0,2026-12-23,120,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-fang,no,charmbracelet/fang,MIT,2026-12-07,138,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-fantasy,no,charmbracelet/fantasy,Apache-2.0,2026-12-22,121,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-freeze,no,charmbracelet/freeze,MIT,2026-09-16,150,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-git-lfs-transfer,no,charmbracelet/git-lfs-transfer,MIT,2026-09-01,151,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-glamour,no,charmbracelet/glamour,MIT,2026-12-13,137,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-glow,no,charmbracelet/glow,MIT,2026-04-26,133,grim w opencode,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-go-genai,no,charmbracelet/go-genai,Apache-2.0,2025-10-21,148,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-gum,no,charmbracelet/gum,MIT,2026-07-13,161,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-harmonica,no,charmbracelet/harmonica,MIT,2026-08-13,153,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-hotdiva2000,no,charmbracelet/hotdiva2000,MIT,2026-08-12,156,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-huh,no,charmbracelet/huh,MIT,2026-11-30,141,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-keygen,no,charmbracelet/keygen,MIT,2026-09-23,152,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-lipgloss,no,charmbracelet/lipgloss,MIT,2026-12-20,123,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-melt,no,charmbracelet/melt,MIT,2026-08-12,154,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-nur,no,charmbracelet/nur,MIT,2026-12-18,125,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-openai-go,no,charmbracelet/openai-go,Apache-2.0,2026-09-21,146,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-promwish,no,charmbracelet/promwish,MIT,2026-04-13,157,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-runway,no,charmbracelet/runway,CC-BY-4.0,2025-07-22,149,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-scoop-bucket,no,charmbracelet/scoop-bucket,-,2026-12-17,127,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-sequin,no,charmbracelet/sequin,MIT,2026-10-01,145,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-skate,no,charmbracelet/skate,MIT,2026-11-01,143,5 by 5,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-soft-serve,no,charmbracelet/soft-serve,MIT,2026-10-26,144,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-soft-serve-action,no,charmbracelet/soft-serve-action,MIT,2026-04-10,159,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-sqlc,no,charmbracelet/sqlc,MIT,2026-12-17,126,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-ssh,no,charmbracelet/ssh,BSD-3-Clause,2026-08-12,155,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-tone,no,charmbracelet/tone,Apache-2.0,2026-12-05,136,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-tree-sitter-vhs,no,charmbracelet/tree-sitter-vhs,MIT,2026-08-12,135,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-turtle,no,charmbracelet/turtle,Apache-2.0,2026-12-18,124,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-ultraviolet,no,charmbracelet/ultraviolet,MIT,2026-12-16,129,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-vhs,no,charmbracelet/vhs,MIT,2026-06-29,134,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-winget-pkgs,no,charmbracelet/winget-pkgs,MIT,2026-12-17,128,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-wish,no,charmbracelet/wish,MIT,2026-12-06,140,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-wizard-tutorial,no,charmbracelet/wizard-tutorial,-,2023-03-07,158,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F2 Charmbracelet TUI library stack,Pmoves-crush-x,no,charmbracelet/x,MIT,2026-12-22,122,,tui-library;terminal-ui;charmbracelet;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-atropos,no,NousResearch/atropos,MIT,2026-07-04,180,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-autonovel,no,NousResearch/autonovel,-,2026-03-20,179,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,pmoves-hermes-agent-self-evolution,no,NousResearch/hermes-agent-self-evolution,-,2026-06-17,190,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-Automodel,no,NousResearch/Automodel,Apache-2.0,2026-09-05,176,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-Hermes-Bot-Mode,no,NousResearch/Hermes-Bot-Mode,MIT,2026-08-17,177,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-collective-wisdom,no,NousResearch/hermes-collective-wisdom,MIT,2026-12-21,191,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-e2e-evidence,no,NousResearch/hermes-e2e-evidence,-,2026-07-23,188,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-foundry,no,NousResearch/hermes-foundry,MIT,2026-11-13,195,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-labs-plugins,no,NousResearch/hermes-labs-plugins,MIT,2026-12-18,183,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-language-packs,no,NousResearch/hermes-language-packs,MIT,2026-12-21,184,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-math-and-science,no,NousResearch/math-and-science,MIT,2026-12-17,185,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-memory-wiki,no,NousResearch/hermes-memory-wiki,MIT,2026-10-11,198,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-neural-steering,no,NousResearch/neural-steering,MIT,2026-06-01,189,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-nvidia,no,NousResearch/hermes-nvidia,MIT,2026-12-14,193,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-official-plugins,no,NousResearch/hermes-official-plugins,MIT,2026-12-22,182,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-paperclip-adapter,no,NousResearch/hermes-paperclip-adapter,MIT,2026-04-04,181,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-plugin-solstice,no,NousResearch/hermes-plugin-solstice,-,2026-10-29,196,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-plugin-sprites,no,NousResearch/hermes-plugin-sprites,-,2026-11-17,194,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-pokemon-agent,no,NousResearch/pokemon-agent,MIT,2026-06-02,178,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-proof-finder,no,NousResearch/proof-finder,MIT,2026-12-15,186,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-telegram-business,no,NousResearch/hermes-telegram-business,MIT,2026-10-11,197,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F3 Nous Research / Hermes stack,Pmoves-hermes-toolperf-evals,no,NousResearch/hermes-toolperf-evals,-,2026-08-06,187,,hermes-agent;agent-stack;nous-research;pmoves-fork
+F4 JuiceFS storage plane,Pmoves--juicefs-go-fuse,no,juicedata/go-fuse,NOASSERTION,2026-12-03,17,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-docker-volume-juicefs,no,juicedata/docker-volume-juicefs,-,2026-08-17,23,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-go-nfs-client,no,juicedata/go-nfs-client,NOASSERTION,2026-12-14,18,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,PMOVES-JuiCe-Cli,no,juicedata/cli,MIT,2024-03-21,14,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,PMOVES-juicefs,no,juicedata/juicefs,Apache-2.0,2026-12-22,11,tree/main,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-juicefs-charts,no,juicedata/charts,Apache-2.0,2026-12-08,16,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-juicefs-csi-driver,no,juicedata/juicefs-csi-driver,Apache-2.0,2026-12-22,15,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-juicefs-deeplearning-tutorials,no,juicedata/juicefs-deeplearning-tutorials,MIT,2019-03-15,24,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-juicefs-extsort,no,juicedata/extsort,Apache-2.0,2026-11-13,20,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-juicefs-gateway,no,juicedata/juicefs-gateway,-,2018-09-14,12,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-juicefs-kubectl-jfs-plugin,no,juicedata/kubectl-jfs-plugin,Apache-2.0,2026-10-27,21,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-juicefs-minio,no,juicedata/minio,Apache-2.0,2026-12-17,19,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-juicefs-mpb,no,juicedata/mpb,Unlicense,2023-10-24,27,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-juicefs-operator,no,juicedata/juicefs-operator,Apache-2.0,2026-12-08,30,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-juicefs-streamcopy,no,juicedata/streamcopy,MIT,2020-08-06,26,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-juicefs-xorm,no,juicedata/xorm,BSD-3-Clause,2026-12-05,22,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-juicesync,no,juicedata/juicesync,Apache-2.0,2024-03-14,13,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F4 JuiceFS storage plane,Pmoves-kubernetes-csi-docs,no,juicedata/kubernetes-csi-docs,Apache-2.0,2019-08-28,25,,juicefs;distributed-filesystem;storage;juicedata;pmoves-fork
+F5 vLLM inference stack,Pmoves-compressed-tensors,no,vllm-project/compressed-tensors,Apache-2.0,2026-12-20,101,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,Pmoves-flash-attention,no,vllm-project/flash-attention,BSD-3-Clause,2026-12-14,102,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,Pmoves-lm-evaluation-harness,no,vllm-project/lm-evaluation-harness,MIT,2026-07-03,103,suit fit for model model fit for suit,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,PMOVES-perf-dashboard,no,vllm-project/perf-dashboard,-,2026-08-13,98,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,Pmoves-semantic-router,no,vllm-project/semantic-router,Apache-2.0,2026-12-21,105,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,PMOVES-vllm,no,vllm-project/vllm,Apache-2.0,2026-12-21,88,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,Pmoves-vllm-agentic-api,no,vllm-project/agentic-api,Apache-2.0,2026-12-21,99,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,PMOVES-vllm-daily,no,vllm-project/vllm-daily,-,2026-12-14,97,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,Pmoves-vllm-docs,no,vllm-project/vllm-docs,-,2026-05-21,86,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,Pmoves-vllm-gr,no,vllm-project/vllm-gr,Apache-2.0,2026-12-21,94,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,Pmoves-vllm-llm-compressor,no,vllm-project/llm-compressor,Apache-2.0,2026-12-21,92,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,Pmoves-vllm-omni,no,vllm-project/vllm-omni,Apache-2.0,2026-12-21,90,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,PMOVES-vllm-production-stack,no,vllm-project/production-stack,Apache-2.0,2026-11-07,87,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,PMOVES-vllm-project.github.io,no,vllm-project/vllm-project.github.io,-,2026-12-21,95,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,Pmoves-vllm-projects-guidellm,no,vllm-project/guidellm,Apache-2.0,2026-12-21,96,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,Pmoves-vllm-recipes,no,vllm-project/recipes,Apache-2.0,2026-12-21,89,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,Pmoves-vllm-router,no,vllm-project/router,Apache-2.0,2026-12-21,93,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,Pmoves-vllm-skills,no,vllm-project/vllm-skills,Apache-2.0,2026-04-03,85,,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,Pmoves-vllm-speculators,no,vllm-project/speculators,Apache-2.0,2026-12-21,91,tokenism multi,vllm;llm-inference;vllm-project;pmoves-fork
+F5 vLLM inference stack,Pmoves-zero-mismatch-rl,no,vllm-project/zero-mismatch-rl,Apache-2.0,2026-12-18,100,known roads Danger Room,vllm;llm-inference;vllm-project;pmoves-fork
+F6 Local model runtime,Pmoves-models.dev,no,anomalyco/models.dev,MIT,2026-12-21,57,,ollama;local-llm;anomalyco;pmoves-fork
+F6 Local model runtime,PMOVES-ollama,yes,ollama/ollama,MIT,2026-12-22,108,tree/main,ollama;local-llm;pmoves-fork
+F6 Local model runtime,Pmoves-ollama-action,no,ollama/ollama-action,-,2026-12-18,109,,ollama;local-llm;pmoves-fork
+F6 Local model runtime,Pmoves-ollama-claude-code,no,ollama/ollama-claude-code,MIT,2026-12-22,111,,ollama;local-llm;pmoves-fork
+F6 Local model runtime,Pmoves-ollama-vscode,no,ollama/ollama-vscode,MIT,2026-12-09,110,,ollama;local-llm;pmoves-fork
+F7 Mobile / hardened OS edge,PMOVES-apps.grapheneos.org,no,GrapheneOS/apps.grapheneos.org,MIT,2026-09-05,71,,grapheneos;hardened-os;pmoves-fork
+F7 Mobile / hardened OS edge,PMOVES-grapheneos.org,no,GrapheneOS/grapheneos.org,MIT,2026-12-21,72,,grapheneos;hardened-os;pmoves-fork
+F7 Mobile / hardened OS edge,Pmoves-hardened_malloc,no,GrapheneOS/hardened_malloc,MIT,2026-09-04,73,,grapheneos;hardened-os;pmoves-fork
+F7 Mobile / hardened OS edge,PMOVES-nightmail,no,anomalyco/nightmail,MIT,2026-12-21,70,,agent-toolchain;anomalyco;pmoves-fork;email;mail-client
+F7 Mobile / hardened OS edge,PMOVES-opencode-android.,no,anomalyco/opencode-android,MIT,2026-12-10,67,,agent-toolchain;anomalyco;pmoves-fork;android;opencode
+F7 Mobile / hardened OS edge,PMOVES-opencode-mobile,no,anomalyco/opencode-mobile,MIT,2026-12-21,69,,agent-toolchain;anomalyco;pmoves-fork;android;ios;opencode
+F7 Mobile / hardened OS edge,PMOVES-Vanadium,no,GrapheneOS/Vanadium,NOASSERTION,2026-09-09,74,,grapheneos;hardened-os;pmoves-fork
+F8 anomalyco app + toolchain portfolio,Pmoves-anomaly-rune-ui,no,anomalyco/anomaly-rune-ui,-,2026-12-21,65,,anomalyco;pmoves-fork;rune;ui-components
+F8 anomalyco app + toolchain portfolio,Pmoves-baku,no,anomalyco/baku,NOASSERTION,2026-12-21,42,,3d-rendering;anomalyco;blender;mcp;pmoves-fork
+F8 anomalyco app + toolchain portfolio,Pmoves-baku-upstream-mirror,no,anomalyco/baku-upstream-mirror,-,2026-12-15,43,,anomalyco;dependency-mirror;pmoves-fork;reproducibility
+F8 anomalyco app + toolchain portfolio,PMOVES-blood,no,anomalyco/blood,MIT,2026-12-13,49,,anomalyco;pmoves-fork;programming-language;systems-programming
+F8 anomalyco app + toolchain portfolio,Pmoves-browse,no,anomalyco/browse,MIT,2026-12-21,59,,anomalyco;browser-automation;mcp;pmoves-fork
+F8 anomalyco app + toolchain portfolio,Pmoves-browser-control,no,anomalyco/browser-control,MIT,2026-11-23,36,service,anomalyco;browser-automation;chromium-extension;pmoves-fork
+F8 anomalyco app + toolchain portfolio,PMOVES-crypt,no,anomalyco/crypt,-,2026-12-21,51,,anomalyco;email;mail-client;pmoves-fork
+F8 anomalyco app + toolchain portfolio,Pmoves-darkline,no,anomalyco/darkline,Apache-2.0,2026-12-21,66,,anomalyco;document-editor;pdf;pmoves-fork
+F8 anomalyco app + toolchain portfolio,PMOVES-grim,no,anomalyco/grim,-,2026-12-14,35,service darkxsides room open notebook,anomalyco;collaborative-editing;markdown-notebook;mcp;pmoves-fork
+F8 anomalyco app + toolchain portfolio,Pmoves-hex,no,anomalyco/hex,MIT,2026-12-21,62,,anomalyco;pmoves-fork;speech-to-text;voice-dictation
+F8 anomalyco app + toolchain portfolio,Pmoves-isocast,no,anomalyco/isocast,Apache-2.0,2026-12-21,75,,anomalyco;mcp;obs-alternative;pmoves-fork;screen-recording
+F8 anomalyco app + toolchain portfolio,PMOVES-openauth,no,anomalyco/openauth,MIT,2026-11-14,38,supabase,anomalyco;auth-provider;authentication;pmoves-fork
+F8 anomalyco app + toolchain portfolio,PMOVES-opencode-ai-sdk-provider,no,anomalyco/opencode-ai-sdk-provider,MIT,2026-12-09,40,pmoves sdk look for others to add from other clis and packages,ai-sdk;anomalyco;inference-provider;opencode;pmoves-fork
+F8 anomalyco app + toolchain portfolio,PMOVES-opencode-console-cli,no,anomalyco/opencode-console-cli,MIT,2026-12-18,55,,anomalyco;cli;cross-harness;opencode;pmoves-fork
+F8 anomalyco app + toolchain portfolio,Pmoves-opencode-drive,no,anomalyco/opencode-drive,MIT,2026-12-18,52,,anomalyco;e2e-testing;opencode;pmoves-fork;testing
+F8 anomalyco app + toolchain portfolio,Pmoves-opencode-rune,no,anomalyco/opencode-rune,MIT,2026-12-16,63,,anomalyco;desktop-client;opencode;pmoves-fork
+F8 anomalyco app + toolchain portfolio,PMOVES-openmono,no,anomalyco/openmono,OFL-1.1,2026-12-12,54,,anomalyco;font;monospace;pmoves-fork
+F8 anomalyco app + toolchain portfolio,Pmoves-opentui,no,anomalyco/opentui,MIT,2026-12-18,58,,anomalyco;pmoves-fork;terminal-ui;tui-library
+F8 anomalyco app + toolchain portfolio,Pmoves-opentui-index,no,anomalyco/opentui-index,-,2026-12-21,56,,anomalyco;opentui;package-index;pmoves-fork
+F8 anomalyco app + toolchain portfolio,PMOVES-psychoscript,no,anomalyco/psychoscript,MIT,2026-12-21,50,,anomalyco;javascript-runtime;pmoves-fork;sandbox;tool-calling
+F8 anomalyco app + toolchain portfolio,PMOVES-radiant,no,anomalyco/radiant,-,2026-12-07,39,base for wealth and tokenism,anomalyco;finance;financial-data;mcp;pmoves-fork
+F8 anomalyco app + toolchain portfolio,Pmoves-rune,no,anomalyco/rune,MIT,2026-12-21,64,,anomalyco;native-ui;pmoves-fork;ui-framework
+F8 anomalyco app + toolchain portfolio,PMOVES-social-cards,no,anomalyco/social-cards,MIT,2026-11-14,37,agent cards snapz,anomalyco;image-generation;pmoves-fork;social-cards
+F8 anomalyco app + toolchain portfolio,Pmoves-tear,no,anomalyco/tear,MIT,2026-12-21,53,,anomalyco;model-based-testing;pmoves-fork;simulation
+F8 anomalyco app + toolchain portfolio,PMOVES-textjs,no,anomalyco/textjs,MIT,2026-12-14,60,,anomalyco;browser-console;pmoves-fork;react
+F8 anomalyco app + toolchain portfolio,Pmoves-transcribe.cpp,no,anomalyco/transcribe.cpp,MIT,2026-12-10,61,,anomalyco;ggml;pmoves-fork;speech-to-text;transcription
+F9 Platform / integration services,cloudflare-prometheus-exporter,no,EXTERNAL:NousResearch/cloudflare-prometheus-exporter-,-,-,192,,not-on-account(external)
+F9 Platform / integration services,Pmoves--ms-agent-governance-toolkit,no,microsoft/agent-governance-toolkit,MIT,2026-12-21,46,,platform-service;microsoft;pmoves-fork
+F9 Platform / integration services,PMOVES-ai-SDK,no,vercel/ai,NOASSERTION,2026-12-21,44,,platform-service;vercel;pmoves-fork
+F9 Platform / integration services,PMOVES-Creator,yes,Comfy-Org/ComfyUI,GPL-3.0,2026-08-07,106,,platform-service;comfyui;pmoves-fork
+F9 Platform / integration services,PMOVES-CyPHeR,no,campfirein/byterover-cli,NOASSERTION,2026-12-17,167,,platform-service;byterover;pmoves-fork
+F9 Platform / integration services,PMOVES-DoX,yes,PMOVES-ORIGINAL,NOASSERTION,2026-12-22,3,,platform-service;pmoves-native
+F9 Platform / integration services,PMOVES-garage,no,deuxfleurs-org/garage,AGPL-3.0,2026-12-22,10,tree/main-v2,platform-service;garage-s3;pmoves-fork
+F9 Platform / integration services,Pmoves-Genesis,no,Genesis-Embodied-AI/genesis-world,Apache-2.0,2026-12-21,81,tree/main,platform-service;genesis-world;pmoves-fork
+F9 Platform / integration services,PMOVES-hf-mcp-server,no,huggingface/hf-mcp-server,MIT,2026-12-23,7,,platform-service;huggingface;pmoves-fork
+F9 Platform / integration services,PMOVES-NemoClaw,no,NVIDIA/NemoClaw,Apache-2.0,2026-08-06,33,,platform-service;nvidia;pmoves-fork
+F9 Platform / integration services,PMOVES-OpenRoom,yes,MiniMax-AI/OpenRoom,MIT,2026-12-20,80,,platform-service;minimax;pmoves-fork
+F9 Platform / integration services,PMOVES-openshell,no,ai-openshell/openshell,Apache-2.0,2026-12-21,31,,platform-service;openshell;pmoves-fork
+F9 Platform / integration services,Pmoves-pipecat-context-hub,no,pipecat-ai/pipecat-context-hub,BSD-2-Clause,2026-12-21,77,tree/main,platform-service;pipecat;pmoves-fork
+F9 Platform / integration services,PMOVES.AI,no,PMOVES-ORIGINAL,NOASSERTION,2026-12-24,2,blob/a08b5cfc48dd22b6a36ee770a72f74b070aba708/pmoves/docs/PMOVESCHIT/01_WHAT_IS_CHIT.md#L4,platform-service;pmoves-native
