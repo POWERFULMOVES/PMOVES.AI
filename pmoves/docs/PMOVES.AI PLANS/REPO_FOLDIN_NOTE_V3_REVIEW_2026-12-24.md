@@ -267,5 +267,18 @@ git ls-tree origin/main <submodule-path>
 
 Scratch data (`recs.json`, `compare.json`, generated tables) is in `/tmp/opencode/foldin/` on PMOVES-SPARK and is ephemeral.
 
+## 13. Addendum — further corrections from upstream READMEs (2026-12-24)
+
+Found while building the composition map (`REPO_FOLDIN_COMPOSITION_MAP_2026-12-24.md`, this branch). Each README line was re-read verbatim.
+
+| # | The plan says | Upstream README | Plan § |
+|---|---|---|---|
+| 17 | `Pmoves-browser-control`: "submodule (pair with browse)" | "This project has moved to Browse … browser-control is no longer maintained." Fold `browse` only | §2, Wave 2 |
+| 18 | `PMOVES-opencode-android`: mobile tier, "restored to the list" | "OpenCode for Android has moved to anomalyco/opencode-mobile". One fold, `opencode-mobile` | §2, §12.3 |
+| 19 | `Pmoves-ollama-action`: "CI tooling for GPU smoke/model-readiness lanes" | "Review pull requests for bugs and regressions with Ollama" — a PR-review action through Ollama Cloud, not a CI runtime | §12.1 |
+| 20 | `PMOVES-blood`: "submodule — systems language; long-horizon research" | `anomalyco/crypt` is "written in Blood"; blood is its build toolchain | §4 |
+
+Rows 15, 17 and 18 share a cause: the upstream moved on after the fork was made. The README header is the cheapest check for it.
+
 ---
 *Review of operator `note.md` (2026-12-24) against PR #3656 at `3999a3691`. Measured from PMOVES-SPARK by an opencode session; no registered identity claimed, no claim filed, no trail signed.*
