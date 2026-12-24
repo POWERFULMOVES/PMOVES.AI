@@ -3,7 +3,7 @@
 ## How the `note.md` groups work together: PBNJ service stacks × AGInT level 11
 
 - **Source:** operator `note.md` (2026-12-24, 162 unique repos) and the direction given the same day: review *how these can work together*, expand the hints in the doc, treat the note as a PBNJ reference point for mapping each group of repos to services, and take each AGInT in the ecosystem to level 11.
-- **Companions:** the plan (PR #3656, spark-crush) and the `note.md` v3 review (this branch). The plan says which repos to fold. This map says what they form and how the pieces connect.
+- **Companions:** the plan (PR #3656, spark-crush, re-checked at head `e7bb068a0`) and the `note.md` v3 review (this branch). The plan says which repos to fold. This map says what they form and how the pieces connect.
 - **Lane:** shared with spark-crush. It owns the per-repo research and the plan file; this document owns the composition layer. Nothing was folded or deployed.
 - **Evidence:** PMOVES state is measured from the tree at `origin/main` `970394257` and from the GitHub API. Upstream capabilities come from README extracts gathered in three research passes; every claim that changes a verdict or a port was re-read verbatim. Interpretations of the operator's hints are marked as readings.
 
@@ -292,7 +292,7 @@ Per harness, the cheapest closures, with the note repos that supply them:
 | kilocode | no claw config; no ledger row | `PMOVES-kilo-marketplace` (plan §8.3); Kilo's CLI is a fork of OpenCode, so S5 applies twice |
 | kimi | harness not declared; no signature presentation | `PMOVES-kimi-code`, `Pmoves-kimi-agent-sdk` (plan §8.4) |
 | codex | no ledger row; no suit key; harness not declared; no Cipher organ | S1 `agentic-api`; `Pmoves-CoDeX-tunnel-client` (plan §8.4) |
-| hermes | no project files at root; no claw config; no skills surface in the tree | `hermes-official-plugins` (`mcp-serve`), `hermes-labs-plugins` (ByteRover memory), `collective-wisdom`, `self-evolution`, `hermes-nvidia` |
+| hermes | no project files at root; no claw config; skills parity 0 of 39 | `hermes-nvidia` (plan §12.4: submodule + overlay), `hermes-official-plugins` (`mcp-serve`). `collective-wisdom` and `plugin-solstice` wait on the Hermes core sync |
 | minimax-code | fork not linked; harness not declared; no suit key; no overlay-map row | `mcode acp` → the ACP registry map; the Plugin V1 marketplace |
 | zcode | everything: signature presentation, overlay-map row, parity-table entry | `PMOVES-ZCode`; see the cautions below |
 | antigravity | wrapper, identity, ledger, signature presentation, overlay-map row | `PMOVES-AnTiGRaViTTi-CliZeli`; `agy` already runs on SPARK but is not in `cli_tools.yaml` |
@@ -312,7 +312,7 @@ Each is a slot the composition needs and the note does not fill, phrased as a qu
 7. **An evidence store.** Where the artifacts from `freeze`, `vhs` and `isocast` live is undecided (S9 is the natural answer).
 8. **Mail transport.** `nightmail` needs Amazon SES; `crypt` is a client.
 9. **A GrapheneOS device tier.** Without one, `Vanadium` and `grapheneos.org` have no consumer.
-10. **Hermes.** The plan is still waiting on the DARKXSIDE a0 research.
+10. **Hermes core sync.** The plan's §12.4 has landed. It finds the fork's core at `0.21.4` against upstream `v1.1.0`, and five plugin folds waiting on that sync.
 
 ## 7. Slices, and the split with spark-crush
 
@@ -329,7 +329,7 @@ Each slice is one PR and adds either one PBNJ entry or one organ.
 
 Skills parity is not a new slice. The overlay map's "Skills seam" section already sets the resolution ("Project, do not fork", through the PMOVES-skills CLI) and `skills-parity` is its report. It is the largest single backlog this map found: 234 placements.
 
-**Split.** spark-crush keeps the per-repo research sweep (Hermes pending), the plan file and PR #3656. This lane keeps the composition map, the matrix and the corrections. Slices A and B need both.
+**Split.** spark-crush keeps the per-repo research sweep, the plan file and PR #3656. Its Hermes verdicts (§12.4) supersede this map's where they differ: four repos, listed in the v3 review §5. This lane keeps the composition map, the matrix and the corrections. Slices A and B need both.
 
 **A doctrine to respect.** A register row dated 2026-12-17 records the operator's direction that skills and agents are minted through the Archon Danger Room and verified in agent-sandbox isolation before promotion — "hand-folding ends". That row exists only in the SPARK local checkout; it is not on `origin/main`. Slices that add skills (`zero-mismatch-rl`, `tear`, `opencode-drive`, the Hermes plugins) should follow it once it lands.
 

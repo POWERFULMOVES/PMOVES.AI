@@ -1,7 +1,7 @@
 # PMOVES Repo Fold-In — `note.md` v3 Review
 
 - **Source:** operator `note.md` (repo root, untracked, read 2026-12-24) — 165 fork lines, **162 unique repos**
-- **Companion to:** PR #3656 `docs/repo-foldin-plan` (spark-crush) — `REPO_FOLDIN_RESEARCH_AND_PLAN_2026-12-22.md`, called "the plan" below. Reviewed at head `3999a3691`, which Crush pushed at 05:18Z while this review was under way (it was `369b97280` when measurement started).
+- **Companion to:** PR #3656 `docs/repo-foldin-plan` (spark-crush) — `REPO_FOLDIN_RESEARCH_AND_PLAN_2026-12-22.md`, called "the plan" below. Measurement started at `369b97280`. Crush pushed `3999a3691` (05:18Z) and `e7bb068a0` (06:33Z) while the review was under way; it was re-checked against `e7bb068a0` before publication.
 - **Lane:** review only. Nothing was folded, pushed or filed. PR #3656's branch and `wt-foldin` were not touched.
 - **Method:** every number here was measured 2026-12-24 from PMOVES-SPARK through the GitHub GraphQL/REST API and `git` against `origin/main` at `970394257` (§12 reproduces). No figure is carried over from the plan unverified.
 
@@ -9,12 +9,12 @@
 
 ## 1. Summary
 
-1. **The note holds 162 unique repos, and the plan is still moving.** Crush's §12.3 (pushed during this review) now covers the 24 Charm forks it had not yet researched. The Hermes family (23) is still a placeholder ("research in-flight").
+1. **The note holds 162 unique repos, and the plan is still moving.** Crush's §12.3 (pushed during this review) now covers the 24 Charm forks it had not yet researched, and its §12.4 (pushed 06:33Z) delivers the Hermes verdicts. §5 reconciles this review's interim Hermes table with §12.4.
 2. **Nine note repos are already submodules.** Four that the plan proposes to fold are already linked — `CyPHeR` (≡ `Pmoves-cipher`), `ollama`, `hermes-agent`, `pmoves-pipecat` — and §12.3 adds a fifth, `crush-keygen` (≡ `pmoves-keygen`). Three of these were invisible to the plan because GitHub renames answer at the old name.
 3. **Three of §12.3's premises do not hold** (§3, rows 14–16). `crush-vhs` and `crush-gum` are not second forks of the wired `pmoves-vhs` / `pmoves-gum`; they are the same repositories, renamed. Soft Serve is sunset upstream. `crush-keygen` is already linked.
-4. **Verdicts for the new repos.** Crush satellites: 5 fold (all agreeing with §12.3), 3 already in, 2 registry-only where §12.3 says submodule, 2 decisions carried from §12.1, 30 skip. Hermes family, as a measured interim: 7 fold, 8 registry-only, 2 decisions, 5 skip, 1 already in.
+4. **Verdicts for the new repos.** Crush satellites: 5 fold (all agreeing with §12.3), 3 already in, 2 registry-only where §12.3 says submodule, 2 decisions carried from §12.1, 30 skip. Hermes family: reconciled with the plan's §12.4 — 17 of 23 agree, and of the four that differ three are a matter of timing.
 5. **Mechanics gaps to close before Wave 1** (§9): resolve renames before the collision check; sync forks to upstream before cutting Hardened branches (50 forks that are not gitlinks are behind upstream — median 19 commits, worst 1,417); budget recursive CI checkouts (10 workflows do them; the plan says none).
-6. **PR state.** #3610 (crush gitlink promotion) is blocked only on an approving review. #3656 (the plan) is blocked on review, with `python-tests` still running on its new head and 2 unresolved Codex threads.
+6. **PR state.** Both #3610 (crush gitlink promotion) and #3656 (the plan) are blocked only on an approving review. On `e7bb068a0` the plan has 23 checks green and 14 skipped, and both Codex threads are resolved.
 7. **No register CLAIM row exists for `docs/repo-foldin-plan`**, in the local checkout or on `origin/main`.
 
 ## 2. Count reconciliation
@@ -38,21 +38,21 @@ Across all 162: 100 tip-identical to upstream, 60 diverged, 2 first-party (`PMOV
 | 1 | "4 already integrated" | 9 submodules + 2 nested + 1 sync-registered (§2) | §1 |
 | 2 | `PMOVES-CyPHeR` → new "submodule" | Already the `Pmoves-cipher` submodule. `POWERFULMOVES/Pmoves-cipher` redirects to `PMOVES-CyPHeR`; one Hardened tip `a63831e9` | §4, §6 |
 | 3 | ollama family: "3 fold", including `PMOVES-ollama` | Already a submodule (`PMOVES-ollama`, Hardened). Only the service overlay is new | §12.1 |
-| 4 | Hermes: "`hermes-agent` fold (submodule)" | Already a submodule (`PMOVES-hermes-agent`, Hardened, in fork-sync) | §12.1 |
+| 4 | Hermes: "`hermes-agent` fold (submodule)" | Already a submodule (`PMOVES-hermes-agent`, Hardened, in fork-sync). Acknowledged in §12.4 | §12.1 |
 | 5 | Crush/Charm: "19" | 42 satellites; §12.1 researched 19 and §12.3 sweeps the other 24 (rows 14–16) | §12.1 |
-| 6 | "current CI already checks out without submodules" | False — 10 of the 69 workflows using `actions/checkout` set `submodules: recursive` | §5 step 8 |
-| 7 | adding to `fork_registry.json` registers sync | Not by itself: the ratchet also requires the `FORKS=` block **and** the GitHub App `repositories:` scope | §5 step 4 |
+| 6 | "current CI already checks out without submodules" | False — 10 of the 69 workflows using `actions/checkout` set `submodules: recursive`. **Addressed at `e7bb068a0`**; it names one workflow | §5 step 8 |
+| 7 | adding to `fork_registry.json` registers sync | Not by itself: the ratchet also requires the `FORKS=` block **and** the GitHub App `repositories:` scope. **Addressed at `e7bb068a0`**; it names the two lists, not the scope | §5 step 4 |
 | 8 | Hardened branch "existence" is the check | Existence is not currency: `CLaUDe-CoDe` Hardened is 617 behind its own `main`; `garage` Hardened has 0 PMOVES commits and is 186 behind `main-v2` | §5 step 2 |
 | 9 | — (no upstream sync step) | 55 of the 60 diverged forks are behind upstream | §5 |
 | 10 | collision pre-check: "diff new names" | A name diff misses renames; already-integrated repos would be re-folded | §5 step 7 |
 | 11 | `pmoves-pipecat` is a gap to fold | Already a submodule | §8.2 |
 | 12 | NATS / pipecat repos to register | `PMOVES-natscli-CHIT-EeZz`, `Pmoves-nats.net`, `Pmoves-pipecat-mcp-server`, `Pmoves-pipecat-client-web-transports` are already in the `fork-sync.yml` `FORKS=` block | §8.1–8.2 |
-| 13 | Hermes research "in-flight (ctx `WAhin0TF`)" | Not in the doc yet; §5 below is a measured interim | §12 |
+| 13 | Hermes research "in-flight (ctx `WAhin0TF`)" | Delivered as §12.4 at `06cb5852a`; §5 below reconciles | §12 |
 | 14 | `Pmoves-crush-vhs` is "a second fork of the same upstream" as the wired `pmoves-vhs`; "same shape as `crush-gum` vs `pmoves-gum`" | Same repository. `pmoves-vhs` and `pmoves-gum` redirect to `Pmoves-crush-vhs` / `Pmoves-crush-gum` (identical repo IDs). Upstream's fork list holds exactly one POWERFULMOVES fork of `vhs`. There is nothing to dedupe — but the nested URLs are pre-rename (§7) | §12.3 |
 | 15 | Soft Serve "+ `git-lfs-transfer` + `soft-serve-action`" → "fleet git-hosting candidate … submodule+integration" | Upstream README: "we've sunset Soft Serve … No further security updates" | §12.3 |
 | 16 | `Pmoves-crush-keygen` + `melt` → "submodule" | `crush-keygen` is already the `pmoves-keygen` submodule (renamed). `melt` is new | §12.3 |
 
-Items 6 and 7 are the two unresolved Codex P2 threads on #3656. Both hold.
+Items 6 and 7 were the two Codex P2 threads on #3656. Both held, the plan addressed both at `e7bb068a0`, and both threads are now resolved.
 
 The 10 recursive-checkout workflows: `provider-verifier`, `build-images`, `submodule-smoke`, `submodule-freshness`, `integrations-ghcr`, `self-hosted-builds-hardened`, `yt-dlp-bump`, `self-hosted-builds`, `image-staleness-ratchet`, `dsh-build-check`.
 
@@ -117,9 +117,17 @@ What the table adds to §12.3:
 - **Two calls where the metadata suggests less than a submodule:** `huh` and `tree-sitter-vhs` are tip-identical, single-branch libraries.
 - `glow` is 13 commits behind upstream. `skate` has been local-only since v1.0.0 (Charm Cloud sunset).
 
-## 5. Hermes family — 23 repos (measured interim)
+## 5. Hermes family — 23 repos (reconciled with §12.4)
 
-The plan still lists this family as in flight on DARKXSIDE a0. The table is upstream metadata plus each README's own header; reconcile it when that research lands.
+This table was built from upstream metadata and each README's own header, before the DARKXSIDE a0 research landed. That research is now the plan's §12.4 (`06cb5852a`) and it prevails: it read the plugin manifests and their version floors, which this table did not.
+
+**Reconciliation.** The two agree on 17 of the 23 (counting `REGISTRY` here as `skip` there). §12.4 settles the two this table left as decisions: `autonovel` and `atropos` are skipped, and upstream `atropos` is confirmed archived. Four differ:
+
+- `collective-wisdom` and `plugin-solstice` — folded here, skipped in §12.4 until the Hermes core fork is synced, because their version floors exceed the fleet's core. Measured: the fork's Hardened `pyproject` says `0.21.4`; upstream released `v1.1.0` on 2026-12-23. The difference is timing.
+- `self-evolution` — folded here for its pairing with the Hermes-Evolution policy; §12.4 skips it as stale. §12.4 prevails.
+- `paperclip-adapter` — registry-only here; a submodule in §12.4.
+
+§12.4 also adds a repo the note lacks (`Pmoves-hermes-mod`).
 
 | Note line · repo | Upstream | ahead / behind | size | last push | Verdict |
 |---|---|---|---|---|---|
@@ -233,13 +241,13 @@ Numbering continues from the plan's §7 (A–I).
 | Q | `fantasy`, `tone` — keep as go.mod / registry candidates? | registry-only |
 | R | Who files the CLAIM row for `docs/repo-foldin-plan`? | spark-crush, through the register tooling |
 
-## 11. Lane state on PMOVES-SPARK (measured 2026-12-24, 05:32Z)
+## 11. Lane state on PMOVES-SPARK (measured 2026-12-24, 07:10Z)
 
 - **Crush is live on the node and mid-lane.** `crush --continue` (PID 632331), working directory the main checkout, up about 29.5 hours. `agy --hub` (antigravity) is also running there. `note.md` is an untracked file in that checkout, so it is live input to that session.
-- **The plan moved during this review.** `wt-foldin` was at `369b97280` when measurement started. Crush pushed `3999a3691` at 05:18:24Z (§12.3, 43 lines). `wt-foldin` is clean at that head.
-- **#3656**: `OPEN`, `MERGEABLE`, merge state `BLOCKED`. On `3999a3691`: 21 checks green, 2 skipped, `python-tests` still running. 431 lines in one file. 2 unresolved Codex P2 threads, neither outdated. The ruleset needs one approving review from a write-access account.
+- **The plan moved during this review.** `wt-foldin` was at `369b97280` when measurement started. Crush pushed `3999a3691` at 05:18Z (§12.3), then `06cb5852a` and `e7bb068a0` at 06:32–06:33Z (§12.4 and the two review fixes).
+- **#3656**: `OPEN`, `MERGEABLE`, merge state `BLOCKED`. On `e7bb068a0`: 23 checks green, 14 skipped, none pending or failing. 461 lines in one file. Both Codex threads resolved. The ruleset needs one approving review from a write-access account.
 - **#3610**: `OPEN`, `BLOCKED` / `REVIEW_REQUIRED`, no failing checks; touches the `PMOVES-crush` gitlink, the fleet-fork-sync skill and the register.
-- **No CLAIM row for `docs/repo-foldin-plan`** on `origin/main` or in the local checkout.
+- **No CLAIM row for `docs/repo-foldin-plan`** on `origin/main` or in the local checkout. The companion lane is claimed as `PMOVES-SPARK-OPENCODE` on `docs/repo-foldin-note-v3-review` (this branch).
 - **An overlapping lane exists only as an uncommitted row** in the local checkout: `PMOVES-SPARK-CLAUDE` claimed `feat/opencode-stack-forks-fold` on 2026-12-21 (TTL 48h, expired 2026-12-23T17:57Z) for eight of the same forks — `opentui`, `models.dev`, `rune`, `isocast`, `anomaly-rune-ui`, `darkline`, `baku`, `pmoves-sst-opencode`. No local branch or worktree carries that name. It overlaps the plan's Waves 1–2 and should be reconciled before Wave 1.
 
 ## 12. Caveats, and how to reproduce
