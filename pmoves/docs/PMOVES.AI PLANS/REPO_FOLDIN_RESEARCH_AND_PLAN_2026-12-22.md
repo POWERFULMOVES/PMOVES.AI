@@ -416,13 +416,43 @@ keygen/melt, skate, huh, vhs pair) become submodules.
 probing — log shows tool-use planning). **OpenCode additions:** `PMOVES-opencode-android`
 restored to the list (Wave 5b mobile tier); glow+grim+opencode pairing above.
 
+### 12.4 Hermes family verdicts — DARKXSIDE a0 research (delivered, ctx WAhin0TF)
+
+Deep research result (read plugin.yamls, Hardened-vs-main diff, version floors,
+upstream divergence — scratch work at `/a0/usr/workdir/_research/` inside the a0):
+
+**Fold: 2 submodule+overlay, 4 submodule, 17 skip.**
+
+| Tier | Forks |
+|---|---|
+| submodule+overlay | `Pmoves-hermes-agent` (**= the existing `PMOVES-hermes-agent` submodule — case-name duplicate, do NOT add twice**; sync owed, below); `Pmoves-hermes-nvidia` (OpenShell sandbox plugin — closest match to the room manifest's `openshell-gateway`; needs core >= 0.23.6) |
+| submodule | `Pmoves-hermes-official-plugins` (28 official plugins — feeds the gateway/skill-curator apps; 16 behind upstream), `Pmoves-hermes-labs-plugins` (13 experimental, low priority), `Pmoves-hermes-paperclip-adapter` (runs Hermes as a Paperclip "employee"; provider list Z.AI/Kimi/MiniMax matches our credential map — bridge candidate), `Pmoves-hermes-toolperf-evals` (A/B eval harness — regression gate for core promotions) |
+| skip (17) | Bot-Mode (archived; built into Hermes Desktop), foundry (M365 PoC, no footprint), pokemon-agent (demo), autonovel (content lane), atropos (archived, 150MB+), Automodel (training lane), neural-steering, math-and-science (reference), self-evolution (616 behind, stale 2026-06), e2e-evidence (README only), plugin-solstice, collective-wisdom, language-packs, proof-finder, memory-wiki, telegram-business, plugin-sprites (last five: version floors exceed the fork's core — revisit after the core sync) |
+
+**Critical findings:**
+
+1. **The core fork is 55,535 commits behind upstream** (0.21.4 vs 1.0.6). Its PMOVES
+   delta is small (main = upstream through 2026-09-20 + 48-commit overlay incl.
+   `pmoves-bootstrap`; Hardened differs from main by 6 files). An unmerged
+   `sync/upstream-absorb-20261119` branch (10 commits past Hardened, 2026-11-21)
+   already carries a newer squash-absorb. **Hermes core sync is a prerequisite for
+   5 of the plugin folds** (solstice 0.22.0, collective-wisdom 0.21.5,
+   language-packs 0.23.6, nvidia 0.23.6, proof-finder 1.0.0).
+2. **The integration manifest's runbook installs upstream Hermes, not the fork** —
+   the version floors may not apply on the nodes; which build the nodes run is
+   unverified.
+3. **Bonus repo not in the note:** `Pmoves-hermes-mod` — third-party web UI for
+   Hermes CLI skins, no PMOVES commits; serves the "Pinokio HERMES Mod" skin item
+   in HERMES_AGENT_INTEGRATION.md. Untiered; candidate submodule.
+4. Parent gitlink is 3 commits behind the Hardened tip — small gitlink bump owed.
+
 ### 12.2 Dispatch record (provenance)
 
 | Agent | Slice | Status |
 |---|---|---|
 | kimi (Kimi Code 2.10.1, `-p` headless) | JuiceFS/ollama/ZCode/governance — 27 repos | delivered, `/tmp/kimi_foldin_research.md` |
 | antigravity (`agy --dangerously-skip-permissions`, read-only prompt) | Crush/Charm ecosystem — 19 repos | delivered, `/tmp/agy_foldin_research.md` |
-| DARKXSIDE a0 (`a0-connector.v1/message_send`, session auth via AUTH_LOGIN) | Hermes family — 23 repos | in-flight, ctx `WAhin0TF` (localhost:46059) |
+| DARKXSIDE a0 (`a0-connector.v1/message_send`, session auth via AUTH_LOGIN) | Hermes family — 23 repos + 1 bonus (hermes-mod) | **delivered** (§12.4): 2+overlay, 4 submodule, 17 skip; core-sync debt found |
 | SPARK a0 (elder-melchor) | — | **down**: litellm connection error (empty llm-tier keys; known stock-take gap 1-adjacent) |
 
 
