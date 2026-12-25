@@ -32,6 +32,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -128,8 +129,21 @@ def cmd_generate(args: argparse.Namespace) -> int:
         )
         return 1
 
+    node = (getattr(args, "node", None) or "").strip() or None
+    if node:
+        existing = (card.get("ml") or {}).get("keys") or []
+        if any(
+            isinstance(k, dict) and str(k.get("node") or "").strip() == node
+            for k in existing
+        ):
+            print(
+                f"error: card for '{args.agent}' already declares a key for node '{node}'",
+                file=sys.stderr,
+            )
+            return 1
+
     DEFAULT_KEY_DIR.mkdir(parents=True, exist_ok=True)
-    key_path = DEFAULT_KEY_DIR / f"{args.agent}-signing"
+    key_path = DEFAULT_KEY_DIR / (f"{args.agent}-{node}-signing" if node else f"{args.agent}-signing")
     if key_path.exists():
         print(f"error: key already exists at {key_path} (refusing to overwrite)", file=sys.stderr)
         return 1
@@ -147,9 +161,17 @@ def cmd_generate(args: argparse.Namespace) -> int:
     print(f"fingerprint:  {artifacts.fingerprint}")
     print(f"private key:  {artifacts.private_key_path}")
     print(f"public key:   {artifacts.public_key_path}")
-    print(f"ml patch:")
-    print(f"  ssh_fingerprint: \"{artifacts.fingerprint}\"")
-    print(f"  ssh_allowed_signers_line: \"{allowed_signers}\"")
+    if node:
+        print("ml patch (per-node key entry):")
+        print("  keys:")
+        print(f"    - node: \"{node}\"")
+        print(f"      ssh_fingerprint: \"{artifacts.fingerprint}\"")
+        print(f"      ssh_allowed_signers_line: \"{allowed_signers}\"")
+        print("      active: true")
+    else:
+        print(f"ml patch:")
+        print(f"  ssh_fingerprint: \"{artifacts.fingerprint}\"")
+        print(f"  ssh_allowed_signers_line: \"{allowed_signers}\"")
 
     if args.dry_run:
         print("\n(dry-run: cards file untouched; private key kept for inspection)")
@@ -158,8 +180,18 @@ def cmd_generate(args: argparse.Namespace) -> int:
     if mode == "ruamel":
         ml = card.setdefault("ml", {})
         ml["primary_method"] = "ssh"
-        ml["ssh_fingerprint"] = artifacts.fingerprint
-        ml["ssh_allowed_signers_line"] = allowed_signers
+        if node:
+            keys = ml.setdefault("keys", [])
+            keys.append({
+                "node": node,
+                "ssh_fingerprint": artifacts.fingerprint,
+                "ssh_allowed_signers_line": allowed_signers,
+                "active": True,
+                "issued_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            })
+        else:
+            ml["ssh_fingerprint"] = artifacts.fingerprint
+            ml["ssh_allowed_signers_line"] = allowed_signers
         from ruamel.yaml import YAML
 
         yaml = YAML()
@@ -208,7 +240,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
     for card in data.get("cards", []):
         agent = card.get("h", {}).get("agent_id", "?")
         ml = card.get("ml", {}) or {}
-        has_ssh = bool(ml.get("ssh_fingerprint") and ml.get("ssh_allowed_signers_line"))
+        node_keys = [
+            k for k in (ml.get("keys") or [])
+            if isinstance(k, dict) and k.get("ssh_fingerprint") and k.get("ssh_allowed_signers_line")
+        ]
+        has_ssh = bool(ml.get("ssh_fingerprint") and ml.get("ssh_allowed_signers_line")) or bool(node_keys)
         (complete if has_ssh else pending).append(agent)
     print(f"complete ({len(complete)}): {', '.join(sorted(complete)) or '-'}")
     print(f"pending-ml ({len(pending)}): {', '.join(sorted(pending)) or '-'}")
@@ -223,6 +259,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p_gen = sub.add_parser("generate", help="generate + patch a signing card's ml half")
     p_gen.add_argument("--agent", required=True, help="agent_id from signing_identity_cards.yaml")
+    p_gen.add_argument(
+        "--node",
+        help="issue a per-node key into ml.keys[] instead of the legacy single-key pair",
+    )
     p_gen.add_argument("--dry-run", action="store_true")
     p_gen.set_defaults(func=cmd_generate)
 
