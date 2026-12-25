@@ -18,6 +18,10 @@ This directory catalogs learnings from PR reviews to capture patterns and implem
   - CodeQL fix patterns, XSS via img.src
   - transcribe-and-fetch security remediation patterns
 
+- [Merge Wave 2026-10-11 - Bot-Findings Harvest](./merge-wave-2026-10-11-bot-findings.md)
+  - Round-trip tests must cross the producer/consumer boundary
+  - Fail-closed guards vs the least-resourced deployment path
+  - Empty string is not unset; TrustedUserCAKeys key format
 ### Architecture Patterns
 - [Tier Branches Learnings](./tier-branches-learnings.md)
   - Multi-tier branch strategy

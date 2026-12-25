@@ -16,3 +16,10 @@ These repository-level instructions tell GitHub Copilot how to assist on pull re
 ## When Author Asks for a Summary
 - Provide a short (3–5 bullet) recap highlighting risky areas, test coverage, and any follow-up work.
 - Point the author back to the PR template checkboxes if key validations are missing.
+
+<!-- mermaid-ai-skills:start -->
+## Mermaid Diagrams
+
+When the user asks to create, edit, or visualize a diagram, follow the
+instructions in `.github/instructions/mermaid.instructions.md`.
+<!-- mermaid-ai-skills:end -->
