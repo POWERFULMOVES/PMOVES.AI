@@ -991,6 +991,17 @@ Operator opt-in snippet:
 ]
 ```
 
+**The hook above only sees Claude Code tool events (the 2026-12-24 register loss).** A session that runs git through a plain shell, or any other harness, never passes through `claim-collision-pre.py`, so `git checkout -- <register>` reaches the file unchecked. That is how commit 7bec57ff9 (the lane behind PR 3658) was followed by a revert in the main checkout that dropped 18 uncommitted rows filed by every other lane; git exited 0, printed nothing, and `git status` was clean. Measured in a scratch clone with no hook wired: seven revert shapes (`checkout`, `restore`, `stash`, `checkout -- .`, `reset --hard`) all behave the same. A git-level hook cannot close it: `post-checkout` fires after the tree is rewritten, `reset --hard` fires no hook at all, and `core.hooksPath` is per-checkout config that does not travel with a clone.
+
+**The harness-neutral backstop is the row mark**, kept by the register tools every harness already calls through `make -C pmoves register-*`:
+
+- `pmoves/data/register-sync/rows.mark` (gitignored) holds the working register's ledger rows that HEAD does not carry. `register_append.py` rewrites it after every sanctioned write (`claim`, `release`, `note`, `amend`, `sync`, `--reapply`).
+- A marked row that is in neither the working register nor HEAD is reported as `LOST` on stderr by `register-append` (before anything is written) and by `register-status`. It is a report and never a refusal: the new row is still appended.
+- `register-status` exits 1 when rows are lost (its finding code; 3 stays 3) and carries a `lost_rows` count in `--json` output.
+- Rows `register-sync` removes on purpose are not reported: it names them when it refreshes the mark, so the window between `HOLD=1 APPLY=1` and `REAPPLY` is not read as a loss.
+
+**Never restore or revert the register in the main checkout** to tidy a lane's rows. Commit rows from a worktree on the lane branch, and leave the main checkout's working register alone. Tests: `pmoves/tests/tools/test_register_row_mark.py`.
+
 ### NATS MCP server (`pmoves-nats-mcp/`)
 Tools: `nats_publish(subject, payload, headers?)`, `nats_subscribe(subject, timeout_seconds?, max_messages?)`. Setup: `cd pmoves-nats-mcp && uv sync && uv run python -m nats_mcp.server`. Wire into `.claude/mcp.json` per the project README — operator opt-in after smoke-test.
 

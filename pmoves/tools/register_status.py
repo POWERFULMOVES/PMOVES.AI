@@ -492,8 +492,12 @@ def report_branch(verdict, branch, owner_given, lanes, now, out) -> int:
 
 
 def _json_payload(lanes, register, now, branch, verdict, code, batons=(),
-                  peer_closes=()):
+                  peer_closes=(), lost_rows: int = 0):
     payload = {
+        # Rows this checkout recorded and no longer holds (the row mark).
+        # Named here so a JSON consumer does not have to scrape stderr for
+        # the one fact that turned this read's exit code from 0 into 1.
+        "lost_rows": lost_rows,
         "register": str(register),
         "read_at": _iso(now),
         "open_claims": [x.as_dict() for x in lanes],
@@ -651,9 +655,24 @@ def main(argv=None) -> int:
         code = report_batons(batons, prose, code)
         report_peer_closes(peer_closes, prose, everyone=False)
 
+    # ROWS THIS CHECKOUT RECORDED AND NO LONGER HOLDS (the 2026-12-24 loss, the
+    # lane behind PR 3658). The mark is written by `register_append.py` after
+    # every sanctioned write and read by its own `warn_if_rows_lost` -- ONE
+    # definition, so this read and the write road cannot disagree about which
+    # rows are missing. Reported on stderr in both modes and scored 1: a lane
+    # verdict read from a register that silently lost rows is a verdict on the
+    # wrong file. 3 stays 3 -- could-not-measure outranks any finding. Skipped
+    # for `--register`, which names a file outside this checkout's mark.
+    lost_rows = 0
+    if not args.register:
+        lost_rows = append_mod.warn_if_rows_lost(register, "register-status")
+        if lost_rows and code == EXIT_CLEAN:
+            code = EXIT_FINDINGS
+
     if args.json:
         json.dump(_json_payload(lanes, register, now, args.branch, verdict,
-                                code, batons, peer_closes), sys.stdout, indent=2)
+                                code, batons, peer_closes, lost_rows=lost_rows),
+                  sys.stdout, indent=2)
         sys.stdout.write("\n")
     return code
 
