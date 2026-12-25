@@ -284,6 +284,7 @@ include mk/infra.mk
 include mk/worktree.mk
 include mk/build-gate.mk
 include mk/image-staleness.mk
+include mk/service-tests.mk
 include mk/node-registry.mk
 include mk/nvidia-5090.mk
 include mk/nvidia-dgx-spark.mk
