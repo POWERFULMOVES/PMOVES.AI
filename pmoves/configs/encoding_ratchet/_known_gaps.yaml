@@ -516,10 +516,6 @@ known_gaps:
     count: 6
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
-  tests/unit/test_port_audit.py:
-    count: 17
-    reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
-      cp1252 class)
   tests/unit/test_secrets_funnel_populate.py:
     count: 7
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
