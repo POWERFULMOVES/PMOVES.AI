@@ -1,0 +1,199 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "ollama/qwen3-coder:30b",
+  "providers": {
+    "tensorzero": {
+      "name": "TensorZero Gateway",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://localhost:3030/openai/v1"
+      },
+      "models": {
+        "qwen3_coder_30b_local": {
+          "name": "Qwen3-Coder 30B via TensorZero (suit qwen3-coder-30b)",
+          "modelID": "tensorzero::model_name::qwen3_coder_30b_local",
+          "limit": {
+            "context": 262144
+          }
+        },
+        "ollama_spark_nemotron3_super_120b_nvfp4": {
+          "name": "Nemotron-3 Super 120B via TensorZero -- OFFLINE (86.8 GB; not co-resident with the stack)",
+          "modelID": "tensorzero::model_name::ollama_spark_nemotron3_super_120b_nvfp4",
+          "capabilities": {
+            "tools": true
+          },
+          "limit": {
+            "context": 32768,
+            "output": 8192
+          }
+        },
+        "chat_default": {
+          "name": "TensorZero chat_default",
+          "modelID": "tensorzero::model_name::chat_default"
+        },
+        "util_default": {
+          "name": "TensorZero util_default",
+          "modelID": "tensorzero::model_name::util_default"
+        }
+      }
+    }
+  },
+  "mcp": {
+    "servers": {
+      "pmoves-cipher": {
+        "type": "remote",
+        "url": "http://{env:TS_Z890}:8105/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:CIPHER_API_TOKEN}"
+        }
+      },
+      "pmoves-cipher-local": {
+        "type": "remote",
+        "url": "http://localhost:8105/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:CIPHER_API_TOKEN}"
+        }
+      },
+      "agent-zero": {
+        "type": "remote",
+        "url": "http://{env:TS_Z890}:8081/mcp/t-{env:AGENT_ZERO_MCP_TOKEN}/http",
+        "oauth": false
+      },
+      "pmoves-nats-fleet": {
+        "type": "local",
+        "command": [
+          "uv",
+          "--directory",
+          "./pmoves-nats-mcp",
+          "run",
+          "python",
+          "-m",
+          "nats_mcp.server"
+        ],
+        "environment": {
+          "NATS_URL": "{env:NATS_URL}"
+        }
+      },
+      "e2b-danger-room": {
+        "type": "local",
+        "command": [
+          "node",
+          "./pmoves-e2b-mcp-server/packages/js/build/index.js"
+        ],
+        "environment": {
+          "E2B_API_KEY": "{env:E2B_API_KEY}"
+        },
+        "disabled": true
+      },
+      "pmoves-supabase": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "@supabase/mcp-server-postgrest@0.1.1",
+          "--apiUrl",
+          "{env:SUPABASE_REST_URL}",
+          "--apiKey",
+          "{env:SUPABASE_SERVICE_ROLE_KEY}",
+          "--schema",
+          "public"
+        ],
+        "disabled": true
+      },
+      "supabase-db": {
+        "type": "local",
+        "command": [
+          "uvx",
+          "postgres-mcp@0.3.0",
+          "--access-mode=unrestricted"
+        ],
+        "environment": {
+          "DATABASE_URI": "{env:SUPABASE_DB_URI}"
+        },
+        "disabled": true
+      },
+      "huggingface": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "@llmindset/hf-mcp-server@0.3.30"
+        ],
+        "environment": {
+          "HF_TOKEN": "{env:HF_TOKEN}"
+        },
+        "disabled": true
+      },
+      "tailscale": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "tailscale-mcp@2026.4.10-1"
+        ],
+        "environment": {
+          "TAILSCALE_API_KEY": "{env:TAILSCALE_API_KEY}",
+          "TAILSCALE_TAILNET": "{env:TAILSCALE_TAILNET}"
+        },
+        "disabled": true
+      },
+      "hostinger": {
+        "type": "local",
+        "command": [
+          "docker",
+          "exec",
+          "-i",
+          "pmz-hostinger",
+          "hostinger-api-mcp"
+        ],
+        "environment": {
+          "HOSTINGER_API_TOKEN": "{env:HOSTINGER_API_TOKEN}"
+        },
+        "disabled": true
+      },
+      "flute-voice": {
+        "type": "remote",
+        "url": "http://{env:TS_Z890}:8055/sse",
+        "oauth": false,
+        "headers": {
+          "X-API-Key": "{env:FLUTE_API_KEY}"
+        },
+        "disabled": true
+      },
+      "flute-voice-mcp": {
+        "type": "remote",
+        "url": "http://{env:TS_Z890}:8055/mcp",
+        "oauth": false,
+        "headers": {
+          "X-API-Key": "{env:FLUTE_API_KEY}"
+        }
+      },
+      "pmoves-hirag-mcp": {
+        "type": "local",
+        "command": [
+          "uv",
+          "--directory",
+          "./pmoves-hirag-mcp",
+          "run",
+          "python",
+          "-m",
+          "hirag_mcp.server"
+        ]
+      },
+      "pmoves-docker-gateway": {
+        "type": "local",
+        "command": [
+          "docker",
+          "mcp",
+          "gateway",
+          "run",
+          "--profile",
+          "{env:PMOVES_MCP_PROFILE_ID}"
+        ],
+        "disabled": true
+      }
+    }
+  }
+}
