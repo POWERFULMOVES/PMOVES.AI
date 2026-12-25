@@ -594,7 +594,17 @@ def check_mcp(
             row = reach_remote(entry, environ, timeout)
             tail = f" HTTP {row['status']}" if row["status"] is not None else ""
             note = f" ({refs})" if refs else ""
-            if row["reachable"]:
+            if row["reachable"] and row["verdict"] == "unauthorized" and row.get("auth") == "presented":
+                # A bearer WAS sent and the server refused it (401/403): the probe
+                # proves routing, never credentials, and a required server whose
+                # presented bearer was rejected cannot serve the session -- FAIL,
+                # not ok (review finding, PR #3646). A 401 with NO bearer sent
+                # (auth "none"/"unresolved"/"malformed") stays ok-with-note: the
+                # unset/malformed credential is already diagnosed in refs.
+                report.add(f"mcp.{name}", "FAIL" if required else "ok",
+                           f"remote {entry.get('url')} answers{tail}:{row['verdict']} (bearer refused; probe proves routing, not credentials){note}",
+                           required=required)
+            elif row["reachable"]:
                 report.add(f"mcp.{name}", "ok", f"remote {entry.get('url')} answers{tail}:{row['verdict']}{note}", required=required)
             else:
                 why = f" missing {', '.join(row['missing_env'])}" if row["missing_env"] else f" {row['verdict']}"

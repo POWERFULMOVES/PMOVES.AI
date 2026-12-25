@@ -264,6 +264,19 @@ def test_a_401_is_reachable_but_unauthenticated(world) -> None:
     assert line.status == "ok" and "HTTP 401" in line.detail and "unset: CIPHER_API_TOKEN" in line.detail
 
 
+def test_a_401_with_presented_bearer_fails_required(world) -> None:
+    """Review finding (PR #3646): a PRESENTED bearer refused by the server must FAIL a required MCP check.
+
+    The probe proves routing, never credentials: 401 with no bearer sent stays
+    ok-with-note (the unset env is diagnosed in refs), but 401 after a bearer was
+    presented means the credential is wrong -- the server cannot serve the session.
+    """
+    world["net"].routes["http://localhost:8105/mcp"] = (401, b"")
+    report, _ = world["run"]()  # CIPHER_API_TOKEN set by the fixture => bearer presented
+    line = _by_item(report)["mcp.pmoves-cipher-local"]
+    assert line.status == "FAIL" and "bearer refused" in line.detail and "HTTP 401" in line.detail
+
+
 def test_local_entries_are_checked_without_being_started(world) -> None:
     """Launchability is PATH + cwd + ./paths + not disabled; nothing is spawned (the fixture fails on spawn)."""
     report, _ = world["run"]()
