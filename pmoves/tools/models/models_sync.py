@@ -38,8 +38,10 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -449,6 +451,62 @@ A0_DEFAULT_PRESET = "Default"
 # Names this generator emits; anything else in the live file is the operator's.
 _GENERATED_PRESET_RE = re.compile(r"^(Default|TensorZero|Registry|Fallback-\d+)$")
 
+# Agent Zero's on-disk canonical form for presets.yaml. A0 omits these slot
+# fields from every preset EXCEPT Default when they equal the implicit default
+# (they inherit from Default). Mirrors upstream
+# plugins/_model_config/helpers/model_config.py:27-52 IMPLICIT_PRESET_SLOT_DEFAULTS
+# and :264-303 _strip_implicit_preset_defaults/_clean_preset_for_file, identical
+# from agent0ai v2.13 (the version the fork ships) through v2.16.
+# Why it matters: the upstream startup migration
+# (_10_migrate_model_config.py:120-129) rewrites presets.yaml whenever the saved
+# file differs from that canonical form. Emitting the generator's fuller form
+# made EVERY sync provoke a startup rewrite -- which strips the provenance
+# header, makes a0-model-sync-check report drift, and fails with EACCES when the
+# runtime uid cannot write the host-written file.
+# Pin: the git blob of upstream model_config.py this table was ported from.
+# Same blob at agent0ai v2.13 and v2.16, at fork PMOVES.AI-Edition-v2.13, at
+# the PMOVES-Agent-Zero gitlink pin 3290759a, and in the built image.
+# pmoves/tests/test_models_sync_a0_upstream_pin.py fails when the A0 source
+# (submodule or PMOVES_A0_SOURCE) moves to a different blob or the table
+# drifts; tools/models/a0_presets_canonical_probe.py asks a built image's own
+# canonicaliser about real generator output.
+A0_MODEL_CONFIG_UPSTREAM_BLOB = "bf071ce5a6df02f9dea0febaac3d0e58de37518f"
+_A0_IMPLICIT_SLOT_DEFAULTS: dict[str, dict] = {
+    "vision": {"vision": True, "max_embeds": 10, "timeout": 300, "max_tokens": 2000,
+               "override_main": False, "rl_requests": 0, "rl_input": 0,
+               "rl_output": 0, "kwargs": {}},
+    "utility": {"ctx_length": 128000, "ctx_input": 0.7, "rl_requests": 0,
+                "rl_input": 0, "rl_output": 0, "kwargs": {}},
+    "embedding": {"rl_requests": 0, "rl_input": 0, "kwargs": {}},
+}
+
+
+def _a0_canonical_preset(preset: dict) -> dict:
+    """Drop implicit-default slot fields from a non-Default preset, as A0 does."""
+    if str(preset.get("name", "")).strip().casefold() == A0_DEFAULT_PRESET.casefold():
+        return preset
+    out = dict(preset)
+    for slot, defaults in _A0_IMPLICIT_SLOT_DEFAULTS.items():
+        block = out.get(slot)
+        if not isinstance(block, dict):
+            continue
+        cleaned = dict(block)
+        for key, default in defaults.items():
+            if key not in cleaned:
+                continue
+            value = cleaned[key]
+            if isinstance(default, float):
+                try:
+                    same = float(value) == default
+                except (TypeError, ValueError):
+                    same = False
+            else:
+                same = value == default
+            if same:
+                cleaned.pop(key)
+        out[slot] = cleaned
+    return out
+
 # Registry provider_name -> A0 model provider id (model_providers.yaml ids).
 PROVIDER_ID_ALIASES = {
     "tensorzero": "tensorzero",
@@ -840,6 +898,64 @@ def _archive_live_presets(out_path: Path, review_dir: Path, prefix: str) -> Path
     return bak
 
 
+def _replacement_mode(parent: Path, current_mode: int | None) -> int:
+    """Permission bits for the replaced live presets file.
+
+    Same rule as pmoves/services/agent_zero/usr_writable.py (the A0 side):
+    never grant more than the directory already grants. 0o666 only in a
+    world-writable directory without the sticky bit, where anyone can already
+    replace the file; otherwise keep the existing bits plus owner rw, and a
+    brand-new file gets the umask exactly as ``write_text`` would.
+    """
+    dir_mode = parent.stat().st_mode
+    if dir_mode & stat.S_IWOTH and not dir_mode & stat.S_ISVTX:
+        return 0o666
+    if current_mode is None:
+        mask = os.umask(0)
+        os.umask(mask)
+        return 0o666 & ~mask
+    return (stat.S_IMODE(current_mode) & 0o777) | 0o600
+
+
+def _replace_live_presets(out_path: Path, payload: str) -> None:
+    """Write the live presets by atomic replace, never in place.
+
+    The file lives in A0's bind-mounted usr tree and has two writers with
+    different uids: this tool (the host user) and A0's upstream _model_config
+    startup migration (runtime uid 65532). An in-place ``open("w")`` needs
+    write permission on the FILE, which only its last writer reliably has, so
+    after A0 rewrote the file a host sync failed with EACCES (and the reverse
+    crashed A0, 2026-12-22). ``os.replace`` needs it on the DIRECTORY only,
+    and a reader never sees a half-written file.
+
+    Behaviour changes versus the old in-place ``write_text``:
+      * a live file that is a symlink is replaced as a link (the link becomes
+        a regular file; its target is no longer written through);
+      * a writable live file in a directory this user cannot write now raises
+        (mkstemp fails) instead of being overwritten in place.
+    The replaced file takes this user's primary group, so kept group bits
+    apply to that group, not the previous owner's (see
+    pmoves/docs/MODEL_PRESET_LIFECYCLE.md).
+    """
+    parent = out_path.parent
+    try:
+        current_mode: int | None = out_path.stat().st_mode
+    except FileNotFoundError:
+        current_mode = None
+    mode = _replacement_mode(parent, current_mode)
+    fd, tmp = tempfile.mkstemp(dir=parent, prefix=f".{out_path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, out_path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
 def _check_undecided(manifest: dict, reason: str, message: str) -> None:
     """--check cannot reach a verdict: exit 2 (UNDECIDED), never 1 (drift)."""
     manifest["check"] = "undecided"
@@ -932,7 +1048,7 @@ def _write_a0_presets(
         }
         if embed_row is not None:
             preset["embedding"] = _a0_embedding_block(embed_row, tensorzero_base)
-        doc.append(preset)
+        doc.append(_a0_canonical_preset(preset))
     kept = _carried_over_presets(out_path)
     if kept is None:
         if not check:
@@ -1022,7 +1138,7 @@ def _write_a0_presets(
             bak = _archive_live_presets(out_path, review_dir, prefix)
             print(f"backup: {bak}")
             manifest["backup"] = str(bak)
-        out_path.write_text(payload, encoding="utf-8")
+        _replace_live_presets(out_path, payload)
         print(f"wrote {out_path}")
         manifest["applied"] = True
     print(f"template: {A0_PRESETS_TEMPLATE}")
