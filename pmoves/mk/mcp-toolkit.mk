@@ -9,7 +9,7 @@
 
 .PHONY: mcp-toolkit-bootstrap mcp-toolkit-secrets-sync mcp-toolkit-status mcp-toolkit-connect mcp-toolkit-help mcp-root-roster
 .PHONY: mcp-toolkit-gateway-start mcp-toolkit-gateway-stop mcp-toolkit-gateway-tail mcp-toolkit-verify
-.PHONY: mcp-core-bootstrap mcp-config-bootstrap mcp-bootstrap mcp-bootstrap-check hermes-crush-bootstrap opencode-bootstrap openclaw-scope-bootstrap openclaw-scope-check
+.PHONY: mcp-core-bootstrap mcp-config-bootstrap mcp-bootstrap mcp-bootstrap-check hermes-crush-bootstrap opencode-bootstrap opencode-bootstrap-check openclaw-scope-bootstrap openclaw-scope-check
 
 mcp-toolkit-help: ## Show Docker MCP Toolkit + PMOVES MCP bootstrap targets
 	@echo "Docker MCP Toolkit + PMOVES MCP targets:"
@@ -36,7 +36,8 @@ mcp-toolkit-help: ## Show Docker MCP Toolkit + PMOVES MCP bootstrap targets
 	@echo "  mcp-bootstrap-check       Validate imported profile + generated configs + reachability"
 	@echo "  hermes-crush-bootstrap    Update Hermes Agent and Crush CLI MCP configs"
 	@echo "  hermes-bootstrap          Full Hermes fleet bootstrap: profile + MCP + CHIT + Docker"
-	@echo "  opencode-bootstrap        Update all pmoves/configs/claws/opencode-*.json MCP configs"
+	@echo "  opencode-bootstrap        Update all pmoves/configs/claws/opencode-*.json MCP configs (V1 reference files)"
+	@echo "  opencode-bootstrap-check  Read-only: can THIS OpenCode V2 session use .opencode/opencode.jsonc (names only)"
 	@echo "  openclaw-scope-bootstrap  Update all pmoves/configs/claws/scopes/*.json MCP configs"
 	@echo "  openclaw-scope-check      Validate scope MCP configs against tier expectations"
 	@echo "  mcp-toolkit-help          This message"
@@ -99,15 +100,37 @@ mcp-toolkit-verify: ## End-to-end MCP Toolkit fixture (5 phases — see tools/ve
 
 mcp-core-bootstrap: mcp-config-bootstrap ## Alias: register native PMOVES MCP servers (writes Kimi + KiloCode configs)
 
-mcp-config-bootstrap: ## Write Claude + Kimi + KiloCode + OpenCode + OpenClaw scope MCP configs from canonical inventory
+mcp-config-bootstrap: ## Write Claude + Kimi + KiloCode + OpenCode V2 + OpenClaw scope MCP configs from canonical inventory
 	@PYTHONPATH="$(CURDIR)/.." $(PYTHON) -m pmoves.tools.mcp_config_generator --client claude
 	@PYTHONPATH="$(CURDIR)/.." $(PYTHON) -m pmoves.tools.mcp_config_generator --client kimi
 	@PYTHONPATH="$(CURDIR)/.." $(PYTHON) -m pmoves.tools.mcp_config_generator --client kilocode
+	@# OpenCode V2: `mcp.servers` merged into .opencode/opencode.jsonc (keeps the
+	@# provider / model / skills sections beside it). The claws reference files
+	@# below stay V1 on purpose (bootstrap_opencode.py).
+	@PYTHONPATH="$(CURDIR)/.." $(PYTHON) -m pmoves.tools.mcp_config_generator --client opencode
 	@$(MAKE) --no-print-directory opencode-bootstrap
 	@$(MAKE) --no-print-directory openclaw-scope-bootstrap
 
-opencode-bootstrap: ## Update all pmoves/configs/claws/opencode-*.json MCP configs
+opencode-bootstrap: ## Update all pmoves/configs/claws/opencode-*.json MCP configs (V1 mcpServers reference files; V2 reads .opencode/opencode.jsonc instead)
 	@PYTHONPATH="$(CURDIR)/.." $(PYTHON) -m pmoves.tools.bootstrap_opencode
+
+# Read-only (lane: OpenCode V2 session bootstrap, 2026-12-21). ANSWERS ONE
+# QUESTION no existing target answers -- "can THIS OpenCode V2 session, as its
+# PMOVES identity, use what .opencode/opencode.jsonc declares?" -- by COMPOSING
+# the existing owners rather than adding a parallel set:
+#   session_check.classify      (roster refs, names only)
+#   cipher_preflight.probe      (status line only, GET, refuses redirects)
+#   node_identity.identity_record (the one resolver)
+#   install_tools               (version parsing, cli_tools.yaml)
+#   skills_parity               (the pinned OpenCode skills dir)
+#   crush_configurator          (the TensorZero / Ollama host forms)
+# It prints booleans and NAMES, never a value; runs no docker, make or fetch;
+# opens one env file by KEY NAME only (the per-agent cipher token store).
+# Exit 0 only when every required item is green; 1 findings; 3 could-not-measure.
+# `session-check` stays the Claude-roster check and `flight-check`/`preflight`
+# stay the node gates -- neither is read-only in the sense this needs.
+opencode-bootstrap-check: ## Read-only: can THIS OpenCode V2 session use what .opencode/opencode.jsonc declares (names only; exit 0 only when every required item is green)
+	@$(PRECHECK_PY) tools/opencode_bootstrap_check.py $(ARGS)
 
 openclaw-scope-bootstrap: ## Update all pmoves/configs/claws/scopes/*.json MCP configs
 	@PYTHONPATH="$(CURDIR)/.." $(PYTHON) -m pmoves.tools.bootstrap_openclaw_scopes
