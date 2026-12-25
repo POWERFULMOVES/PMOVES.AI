@@ -90,6 +90,10 @@ tracked:
     freshness_days: 90
     severity: INFO
     description: "KRISS-KROSS ratification witness — stable, slow-changing"
+  - path: pmoves/docs/reviews/A0_DARKXSIDE_INSTANCE_REVIEW_2026-12-13.md
+    freshness_days: 30
+    severity: P2
+    description: "Point-in-time A0 DARKXSIDE instance review and convergence map (D44, 2026-12-13): PR material rescue, verdicts, measured preset drift, website gap, convergence layers"
 
   # ── Navigable index (front-and-center entry point) ─────────────────────
   - path: LIVING_DOCS_INDEX.md
