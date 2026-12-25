@@ -49,6 +49,30 @@ if [ -f "$REPO_ROOT/pmoves/scripts/pm-cipher-token-bind.sh" ]; then
   pm_cipher_token_bind "$REPO_ROOT" "${PM_IDENT_CIPHER_ID:-}" || true
   echo "[crush-pmoves] ${PM_CARRY_BIND_LINE}" >&2
 fi
+
+# VOICE ORGAN — "crush needs voice" (operator 2026-12-24). The prosodic voice
+# pipeline keys off BEATS_VOICE (persona-bind / beats_to_voice.py); without a
+# bind here the session was voiceless even when the whole Flute/TTS/cast chain
+# was healthy. Fail-open and loud, same rule as identity: a silent session is
+# degraded, never broken. Set PMOVES_VOICE_SUIT=<dr-bean|mr-clean|powerpuff-*>
+# (or export BEATS_VOICE yourself — an explicit export always wins) and the
+# launcher resolves the FULL binding from the flute-gateway /v1/voice/binding
+# contract, the same source of truth the OpenRoom helper agents resolve.
+VOICE_FILE="$REPO_ROOT/.claude/skills/persona-bind/bind.sh"
+if [ -z "${BEATS_VOICE:-}" ] && [ -n "${PMOVES_VOICE_SUIT:-}" ]; then
+  if [ -f "$VOICE_FILE" ]; then
+    eval "$(PMOVES_AGENT_ID="${PMOVES_NODE_IDENTITY:-crush}" GATEWAY_URL="${GATEWAY_URL:-http://localhost:8055}" bash "$VOICE_FILE" "$PMOVES_VOICE_SUIT" 2>/dev/null)" || true
+    if [ -n "${BEATS_VOICE:-}" ]; then
+      echo "[crush-pmoves] voice=bound suit=${BEATS_VOICE} via flute-gateway /v1/voice/binding" >&2
+    else
+      echo "[crush-pmoves] voice=unbound — persona-bind failed for suit ${PMOVES_VOICE_SUIT} (fail-open, session launches silent)" >&2
+    fi
+  else
+    export BEATS_VOICE="$PMOVES_VOICE_SUIT"
+    echo "[crush-pmoves] voice=fail-open BEATS_VOICE=${BEATS_VOICE} (persona-bind bind.sh not found; pipeline derives params)" >&2
+  fi
+fi
+
 mkdir -p "$(dirname "$IDENTITY_FILE")"
 
 # EVERY BRANCH WRITES. crush reads its context from this file, so a path that
@@ -117,6 +141,17 @@ echo "[crush-pmoves] ${PM_CARRY_LINE}" >&2
     echo "**NO DECLARED CIPHER agentId.** Cipher requires one on every call, so declare"
     echo "it per call and say that you are doing so."
     echo "Reason: ${PM_IDENT_CIPHER_WHY:-not measured}"
+  fi
+  # The voice organ, stated where the model reads it: launch with
+  # PMOVES_VOICE_SUIT=<suit> (or BEATS_VOICE pre-exported) to speak through the
+  # prosodic pipeline (flute-gateway -> TTS -> cast). An unbound session is
+  # silent, not broken.
+  echo ""
+  if [ -n "${BEATS_VOICE:-}" ]; then
+    echo "**VOICE BOUND.** BEATS_VOICE=${BEATS_VOICE} — the prosodic voice pipeline"
+    echo "(persona-bind -> flute-gateway /v1/voice/binding -> TTS -> cast) is keyed to this suit."
+  else
+    echo "**VOICE ORGAN AVAILABLE, UNBOUND.** Launch with PMOVES_VOICE_SUIT=<dr-bean|mr-clean|powerpuff-bubbles|powerpuff-blossom|powerpuff-buttercup> to bind a speaking voice."
   fi
 } >> "$IDENTITY_FILE"
 

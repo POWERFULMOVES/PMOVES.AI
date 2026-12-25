@@ -1,16 +1,39 @@
+schema_version: "1.0.0"
 slug: crush
-display_name: "Crush (PMOVES)"
-category: agent
+title: "Crush (PMOVES)"
 description: >
   Charm Crush CLI with full PMOVES bootstrap — TensorZero provider,
   MCP servers, CHIT trail signing, context paths, LSP diagnostics.
   The companion at the terminal where Human, AI, and System converge.
+  Voice organ: sessions can speak through the prosodic voice pipeline
+  (BEATS_VOICE persona bind at launch; TTS + cast downstream).
 owner: pmoves
-launcher_script: plugin/code/crush/pinokio.js
-launcher_type: plugin
-gpu_required: false
-gpu_reservation_mb: 0
-autostart: false
+version_seen: "1.1.0"
+runtime:
+  launcher_script: plugin/code/crush/pinokio.js
+  autostart: false
+  gpu_required: false
+  min_vram_mb: 0
+  gpu_arch: []
+  gpu_reservation_mb: 0
+  gpu_reservation_mode: concurrent
+  # WHY THE VOICE DEPENDENCY: "crush needs voice" (operator 2026-12-24). The
+  # dependency is launch-order only — crush itself runs degraded (silent)
+  # without it, it never fails. The full voice chain is the FlOO$
+  # voice-synthesis pairing (text -> prosody -> TTS -> cast); qwen3-tts is the
+  # PBNJ-side TTS organ, ultimate-tts-studio the container side. The persona
+  # bind (BEATS_VOICE) is resolved at launch by crush-pmoves from the
+  # flute-gateway /v1/voice/binding contract — same source of truth the
+  # OpenRoom helper agents resolve.
+  dependencies: [qwen3-tts]
+  requires_hf_login: false
+endpoints:
+  primary:
+    port: 0  # terminal agent — no HTTP surface; resolved via pinokio_bridge /v1/apps/{slug}/status
+    protocol: http
+    health: "/healthz"
+  alt: []
+pinokio_skill_ref: null
 network_exposure:
   # WHY THE CANONICAL NAMES: this entry was authored against the
   # `layer_1..layer_4` vocabulary of the CRUSH_IN_PINOKIO_PLAN_2026-08-04
@@ -26,15 +49,17 @@ network_exposure:
   # rules for crush -- exactly as before the migration. L4 is not
   # reachable, so no tunnel and no DNS record are planned.
   l1_venv:
-    reachable: true
-    description: "venv — no external deps beyond npx/node"
+    reachable: true  # venv — no external deps beyond npx/node
   l2_container_same_host:
-    reachable: false
-    description: "not a containerized service"
+    reachable: false  # not a containerized service
   l3_mesh:
-    reachable: true
-    description: "reaches TensorZero :3030, NATS :4222, Cipher :8105 via Docker network"
+    reachable: true  # reaches TensorZero :3030, NATS :4222, Cipher :8105, flute-gateway :8055 (voice binding) via Docker network
   l4_public:
-    reachable: false
-    description: "not publicly exposed (terminal agent)"
-tags: [agent, terminal, companion, pmoves-native]
+    reachable: false  # not publicly exposed (terminal agent)
+metadata:
+  category: agent
+  launcher_type: plugin
+  voice_organ: "persona-bind BEATS_VOICE at launch; qwen3-tts PBNJ-side, ultimate-tts-studio container-side; flute-gateway /v1/voice/binding is the contract"
+notes:
+  - "migrated to pinokio-app.v1 schema 2026-12-24 (was the old slug/display_name shape — schema-invalid, measured by the curated-set validation); content preserved, voice organ added"
+  - "voice input side (dictation/STT) lives in the fold-in plan: hex + transcribe.cpp are the missing input half of voice-synthesis (plan §12.1)"
