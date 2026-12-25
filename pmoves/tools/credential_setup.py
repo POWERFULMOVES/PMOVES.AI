@@ -42,7 +42,7 @@ TIER_FILES = {
 BRANDED_DEFAULTS = {
     # Service URLs
     "NATS_URL": "nats://nats:4222",
-    "TENSORZERO_URL": "http://tensorzero-gateway:3030",
+    "TENSORZERO_URL": "http://tensorzero-gateway:3000",
     "SUPABASE_URL": "http://supabase_kong_PMOVES.AI:8000",
     "QDRANT_URL": "http://qdrant:6333",
     "NEO4J_URL": "http://neo4j:7474",

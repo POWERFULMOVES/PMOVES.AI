@@ -19,7 +19,7 @@ GPU-bound embedding worker for the Hi-RAG ingestion pipeline. Consumes text arti
 
 ## Environment
 
-- `TENSORZERO_BASE_URL` → `http://tensorzero:3030`
+- `TENSORZERO_BASE_URL` → `http://tensorzero-gateway:3000` (worker.py default; container port)
 - `EMBEDDING_MODEL` → `qwen3_embedding_4b_local` (default; dim 2560)
 - `QDRANT_URL`, `MEILI_URL`, `NEO4J_URI` — backend connections
 - `NATS_URL` — `nats://nats:pmoves@nats:4222`

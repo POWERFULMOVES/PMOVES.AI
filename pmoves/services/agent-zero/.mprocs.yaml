@@ -170,7 +170,7 @@ procs:
       echo "=== Agent Zero Health Check ==="
       if [ "${PMOVES_DOCKED_MODE}" = "true" ]; then
         echo "Checking docked dependencies..."
-        curl -sf ${TENSORZERO_BASE_URL:-http://tensorzero-gateway:3030}/healthz && echo "TensorZero: OK" || echo "TensorZero: FAIL"
+        curl -sf ${TENSORZERO_BASE_URL:-http://tensorzero-gateway:3000}/healthz && echo "TensorZero: OK" || echo "TensorZero: FAIL"
         curl -sf ${HIRAG_URL:-http://hirag:8086}/healthz && echo "HiRAG: OK" || echo "HiRAG: FAIL (optional)"
         curl -sf ${NATS_URL:-nats://nats:pmoves@nats:4222} -o /dev/null && echo "NATS: OK" || echo "NATS: FAIL"
       else

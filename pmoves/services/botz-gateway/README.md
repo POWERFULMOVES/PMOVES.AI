@@ -71,7 +71,7 @@ Work items specify a `required_skill_level` and can only be claimed by BoTZ inst
 | `NATS_URL` | `nats://nats:pmoves@nats:4222` | NATS server URL |
 | `SUPABASE_URL` | `http://supabase-kong:8000` | Supabase API URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | - | Supabase service role key |
-| `TENSORZERO_URL` | `http://tensorzero:3030` | TensorZero gateway URL |
+| `TENSORZERO_URL` | `http://tensorzero-gateway:3000` | TensorZero gateway URL |
 | `BOTZ_HEARTBEAT_INTERVAL` | `30` | Heartbeat interval in seconds |
 | `BOTZ_STALE_THRESHOLD` | `5` | Minutes before marking instance stale |
 

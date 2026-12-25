@@ -35,7 +35,7 @@ ORCHESTRATOR_USE_DOCLING=true
 ORCHESTRATOR_USE_VL=false
 
 # TensorZero (used by orchestrator)
-TENSORZERO_BASE_URL=http://tensorzero-gateway:3030
+TENSORZERO_BASE_URL=http://tensorzero-gateway:3000
 TENSORZERO_MODEL=langextract
 
 # MCP endpoints (used by orchestrator)
