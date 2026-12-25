@@ -62,6 +62,16 @@ to /a0/usr (models_sync.py A0_INSTANCE_USR_ENV):
 | darkxside-vm    | A0VM_USR_DIR       | docker-compose.agent-zero-darkxside-vm.yml |
 | darkxside-inst  | A0INST_USR_DIR     | docker-compose.agent-zero-instances.yml    |
 | spark           | SPARK_USR_DIR      | docker-compose.spark-sidecar.yml           |
+| a0-darkxside    | A0_DARKXSIDE_USR_DIR | docker-compose.a0-instances.yml          |
+| a0-spark        | A0_SPARK_USR_DIR   | docker-compose.a0-instances.yml            |
+
+The two `a0-*` rows are the NAMED INSTANCES (operator / node), see
+[operations/A0_INSTANCES.md](operations/A0_INSTANCES.md). `a0-spark` is
+local-first: its Default lane is the compose `pmoves-ollama` service, seeded
+from `pmoves/config/agent-zero/model-presets-a0-spark.yaml`. A sync
+(`make a0-model-sync INSTANCE=a0-spark`) archives the live file and REWRITES
+`Default` with the registry's best lane, so run it only when that is the
+intent.
 
 A node relocating usr to any drive gets presets written exactly where the
 container reads them. Relative values resolve against pmoves/ (compose

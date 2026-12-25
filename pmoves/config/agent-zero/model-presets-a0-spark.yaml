@@ -1,0 +1,131 @@
+# PMOVES model presets — a0-spark (Agent Zero named instance, node SPARK)
+#
+# Checked-in per-instance variant (MODEL_PRESET_LIFECYCLE.md, Rules): the
+# generator (models_sync) does not read it. `make up-a0-spark` seeds it to
+#   ${A0_SPARK_USR_DIR:-data/a0-instances/spark/usr}/plugins/_model_config/presets.yaml
+# ONLY when that file does not exist; a live file is never overwritten.
+#
+# LOCAL-FIRST BY CONSTRUCTION -- the lane is a compose service, not the host.
+#   api_base http://pmoves-ollama:11434 is the `pmoves-ollama` compose service
+#   (docker-compose.media.yml), which sits on pmoves_api. a0-spark joins
+#   pmoves_api (docker-compose.a0-instances.yml), so the name resolves and the
+#   connection is east-west: no egress, no host route, no bridge plan.
+#
+#   It is deliberately NOT `http://172.17.0.1:11434` (docker0 = the HOST Ollama
+#   as seen from the default bridge, the address model-presets-spark.yaml
+#   carries). A container attached only to `internal: true` networks has no
+#   default route, so that address fails with "Cannot connect to host
+#   172.17.0.1:11434 (Network unreachable)" -- measured on the stock
+#   pmoves-agent-zero-1 on SPARK, 2026-12-21. Nor host.docker.internal: no
+#   host Ollama is involved.
+#
+# BOUND TO WHAT THE LANE ALREADY HOLDS (operator decision 2026-12-22: first
+# bring-up runs on already-pulled weights, nothing is pulled for it).
+# "Already pulled" is measured ON THE LANE, i.e. GET /api/tags of the compose
+# Ollama (container pmoves-pmoves-ollama-1, host-published 127.0.0.1:11435),
+# not of the host systemd Ollama on :11434. This node has both, and they hold
+# DIFFERENT tags (measured 2026-12-22):
+#
+#   compose Ollama (the lane)   qwen3-coder-next:latest      79.7B  Q4_K_M  51.7 GB
+#                               qwen3:30b-a3b-q4_K_M         30.5B  Q4_K_M  18.6 GB
+#   host Ollama (:11434)       qwen3-coder:30b, qwen3:8b, gemma4:26b, ... (19 tags)
+#
+#   chat      qwen3-coder-next:latest   the coding-agent model of this lane
+#   utility   qwen3:30b-a3b-q4_K_M      the small fast general model of this lane
+#   embedding (none on the lane)        sentence-transformers/all-MiniLM-L6-v2,
+#                                       in-container (first use downloads it)
+#
+# Model facts (POWERFULMOVES/Pmoves-models.dev, branch dev, models.json):
+#   qwen/qwen3-coder-next      ctx 262,144; tools + tool_choice supported;
+#                              sparse MoE, 80B total / 3B active
+#   qwen/qwen3-30b-a3b-instruct-2507
+#                              ctx 262,144; tools supported; MoE 30.5B / 3.3B active
+# The fleet's declared local coding model is qwen3-coder (launcher profiles
+# pmoves-hermes-5090/z890: "default": "qwen3-coder:30b"; identity_vocabulary
+# `spark-crush`: "config default ollama/qwen3-coder:30b (large) /
+# ollama/qwen3:8b (small)"). Same role split here, on the tags this lane holds.
+#
+# NOT bound, and why:
+#   qwen3-coder:30b, qwen3:8b   pulled on the HOST Ollama only. The host
+#                              daemon is reached at a host address, which is
+#                              the lane this file exists to leave (above).
+#   gemma4:31b (suit gemma4-dense) and qwen3.6:27b-q4_K_M (suit qwen3.6)
+#                              the LARGER SUITS, kept as later options: pull
+#                              both (make -C pmoves model-pull MODEL=<tag>),
+#                              then select a preset that names them. They are
+#                              not pulled on the lane today, so a Default that
+#                              named them would answer 404.
+#
+# CONTEXT: ctx_length below is A0's own budget. The Ollama-side num_ctx is
+# whatever the daemon defaults to (OLLAMA_CONTEXT_LENGTH is not set on
+# pmoves-ollama) until the suit enforcer lands (#3379) -- A0_INSTANCES.md,
+# "Known gap".
+#
+# Preset shape: provider ollama (litellm), BARE model names, api_base is the
+# BARE host (litellm appends /api/...; a /v1 suffix 404s). Cloud lanes stay
+# SELECTABLE BY NAME (hybrid by node); Default is the local lane. A preset
+# named `Default` must exist (A0 v2 contract; without one A0's migration
+# installs upstream's paid OpenRouter default).
+- name: Default
+  chat:
+    provider: ollama
+    name: qwen3-coder-next:latest
+    api_base: http://pmoves-ollama:11434
+    ctx_length: 32768
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: ollama
+    name: qwen3:30b-a3b-q4_K_M
+    api_base: http://pmoves-ollama:11434
+    ctx_length: 32768
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    # LOCAL_EMBEDDING in the fork's _model_config plugin: weights load inside
+    # the container (first use downloads them from HuggingFace -- that is what
+    # pmoves_external is for on this instance). api_base stays empty.
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
+- name: 'Cloud: GLM-5.3 (TensorZero)'
+  chat:
+    provider: tensorzero
+    name: tensorzero::model_name::chat_zai_glm53
+    api_base: http://tensorzero-gateway:3000/openai/v1
+    ctx_length: 128000
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: tensorzero
+    name: tensorzero::model_name::chat_zai_glm53
+    api_base: http://tensorzero-gateway:3000/openai/v1
+    ctx_length: 128000
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}

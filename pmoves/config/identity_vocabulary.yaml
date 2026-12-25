@@ -484,6 +484,25 @@ identities:
       RELEASE rows, per the declared-before-use doctrine at the head of this
       file.
 
+  - canonical: spark-a0
+    aliases: ["SPARK-A0"]
+    node: spark
+    note: >-
+      The dockerised Agent Zero named instance `a0-spark` on SPARK
+      (`pmoves/docker-compose.a0-instances.yml`, PR #3645), its own agent --
+      minted 2026-12-22 by operator decision, by the z890-a0 precedent right
+      above, and NOT an alias of darkxside or of spark-claude. Declared
+      BEFORE first use: no register row carries it yet. The spelling it signs
+      with is `SPARK-A0 (pmoves-docked-a0)`; the parenthetical is the harness,
+      declared under `harnesses:`. It follows the four-part convention
+      DARKXSIDE is declared under -- identity here (node-bound, like z890-a0),
+      register form `SPARK-A0` (no `register_form` field, as on z890-a0: no
+      launcher wakes it and the PMOVES- stamp is adopted by its own wearer) --
+      with the signature and the signing card NOT minted: the card policy is
+      "cards seeded only when an agent_id starts emitting trail entries", and
+      when one is minted its agent_id should be `spark-a0`. In the custody of
+      POWERFULMOVES, like every AGInT.
+
   # --- declared, but NOT resolvable to one identity -------------------------
   # Recorded so the gate can tell "unknown spelling" from "known to be
   # ambiguous". These need an operator decision, not a resolver.
@@ -831,7 +850,10 @@ harnesses:
     note: >-
       The dockerised Agent Zero runtime on Z890: `Z890-A0 (pmoves-docked-a0)`
       x3 is the z890-a0 identity worn THROUGH this harness. Declared
-      2026-11-21 after the gate flagged the rows #3353 back-filled.
+      2026-11-21 after the gate flagged the rows #3353 back-filled. Worn on
+      SPARK too, from 2026-12-22: `SPARK-A0 (pmoves-docked-a0)` is the
+      spark-a0 identity (instance `a0-spark`, PR #3645), declared before
+      first use.
   - canonical: hermes
     aliases: ["Hermes", "hermes-moa"]
     note: >-

@@ -29,6 +29,26 @@
 # then reviewed and COMMITTED. Do not regenerate wholesale: the ratchet
 # exists so this file and the compose files cannot drift apart.
 services:
+  a0-darkxside:
+    slots:
+      A0_DARKXSIDE_PORT:
+        bind_var: A0_DARKXSIDE_BIND
+        compose_files:
+        - docker-compose.a0-instances.yml
+        container_port: 8080
+        host_port: 8380
+        port_var: A0_DARKXSIDE_PORT
+        protocol: null
+      A0_DARKXSIDE_UI_PORT:
+        bind_var: A0_DARKXSIDE_BIND
+        compose_files:
+        - docker-compose.a0-instances.yml
+        container_port: 80
+        host_port: 8381
+        port_var: A0_DARKXSIDE_UI_PORT
+        protocol: null
+    sources:
+    - compose
   a0-elder-melchor:
     slots:
       A0_ELDER_PORT:
@@ -38,6 +58,26 @@ services:
         container_port: 8080
         host_port: 8180
         port_var: A0_ELDER_PORT
+        protocol: null
+    sources:
+    - compose
+  a0-spark:
+    slots:
+      A0_SPARK_PORT:
+        bind_var: A0_SPARK_BIND
+        compose_files:
+        - docker-compose.a0-instances.yml
+        container_port: 8080
+        host_port: 8480
+        port_var: A0_SPARK_PORT
+        protocol: null
+      A0_SPARK_UI_PORT:
+        bind_var: A0_SPARK_BIND
+        compose_files:
+        - docker-compose.a0-instances.yml
+        container_port: 80
+        host_port: 8481
+        port_var: A0_SPARK_UI_PORT
         protocol: null
     sources:
     - compose
