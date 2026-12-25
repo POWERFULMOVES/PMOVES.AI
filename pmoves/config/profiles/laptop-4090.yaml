@@ -33,6 +33,56 @@ services:
   rustdesk: true
   tac_theme: transformers-1986
 
+# What this node SHOULD be running, by compose project -> service. Read by
+# `make -C pmoves node-health-check PROFILE=laptop-4090`; an entry that is
+# absent, exited or unhealthy is a failing check. Seeded 2026-12-01 from the
+# compose labels of what was running, plus the four that should have been and
+# were not (agent-zero, hi-rag-gateway-v2, tensorzero-gateway, presign).
+# Deliberately left out: one-shots (juicefs-format, transcribe-backend), the
+# exited juicefs-gateway, and supabase-pooler / supabase-studio (created, never
+# started). Adding or removing a line here is the decision; the check follows.
+expected_services:
+  pmoves:
+    - agent-zero
+    - archon
+    - archon-postgres
+    - botz-gateway
+    - cipher-api
+    - container-agent
+    - flute-gateway
+    - hi-rag-gateway-v2
+    - mesh-agent
+    - n8n
+    - n8n-db
+    - n8n-runners
+    - nats
+    - openroom
+    - p7
+    - p7-room-orchestrator
+    - presign
+    - publisher-discord
+    - qdrant
+    - supabase-analytics
+    - supabase-db
+    - supabase-edge-functions
+    - supabase-gotrue
+    - supabase-imgproxy
+    - supabase-kong
+    - supabase-meta
+    - supabase-postgrest
+    - supabase-realtime
+    - supabase-storage
+    - supabase-vector
+    - tensorzero-gateway
+    - tensorzero-ui
+    - tokenism-simulator
+    - tokenism-ui
+    - yt-cookie-refresher
+    - yt-cookie-writer
+  monitoring: [blackbox, grafana, loki, prometheus, promtail]
+  pmoves-notebook: [open-notebook, open-notebook-surrealdb]
+  creator-operator: [omnivoice-server]
+
 model_bundles:
   - coding-workstation-4090
   - ollama-medium
