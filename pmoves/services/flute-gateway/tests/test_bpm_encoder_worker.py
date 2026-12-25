@@ -5,7 +5,7 @@ import os
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from bpm_encoder_worker import _extract_text, _detect_boundaries, _encode_prosodic_profile, _build_cgp_packet, _redact_url
+from bpm_encoder_worker import _extract_text, _detect_boundaries, _encode_prosodic_profile, _build_cgp_packet
 
 
 def test_extract_text_from_response():
@@ -78,29 +78,6 @@ def test_build_cgp_packet_no_attestation(monkeypatch):
     profile = {"chunks": [], "avg_bpm": 150.0, "total_chunks": 0}
     packet = _build_cgp_packet(profile, {})
     assert "attestation" not in packet
-
-def test_redact_url_with_password():
-    url = "nats://nats:secret@nats:4222"
-    redacted = _redact_url(url)
-    assert "secret" not in redacted
-
-def test_redact_url_no_password():
-    url = "nats://nats:4222"
-    assert _redact_url(url) == url
-
-def test_redact_url_token_only():
-    # Token auth (nats://TOKEN@host) puts the secret in `username` with no
-    # password — it must still be redacted.
-    url = "nats://s3cr3t-token@nats:4222"
-    redacted = _redact_url(url)
-    assert "s3cr3t-token" not in redacted
-    assert "nats:4222" in redacted
-
-def test_redact_url_user_and_password():
-    url = "nats://user:p4ss@nats:4222"
-    redacted = _redact_url(url)
-    assert "p4ss" not in redacted
-    assert "user" not in redacted
 
 def test_cgp_packet_validates_against_schema():
     # The emitted packet must satisfy contracts/schemas/geometry/cgp.v2.schema.json.

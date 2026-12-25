@@ -106,11 +106,13 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Awaitable, Callable, Optional, Protocol, TypeVar
+from urllib.parse import urlsplit, urlunsplit
 
 # The result type of a circuit-breaker-protected call.
 #
@@ -188,6 +190,86 @@ except Exception:
 LOG_FMT = "%(asctime)s | %(name)s | %(levelname)s | %(message)s"
 logging.basicConfig(level=logging.INFO, format=LOG_FMT)
 logger: logging.Logger | Any = _logger
+
+
+# NATS URL redaction -- a FAITHFUL COPY of
+# pmoves/services/common/nats_client.py::redact_url and its _strip_userinfo
+# helper. This service's image does not ship services/common, so importing the
+# shared function would fail at runtime. Do not edit this copy on its own:
+# pmoves/tests/test_common/test_redactor_parity.py fails if it drifts from the
+# shared function.
+_REDACTED = "<redacted>"
+_ASSUMED_SCHEME = "nats://"
+
+
+def _strip_userinfo(url: str) -> str:
+    parts = urlsplit(url)
+    if not parts.netloc or "@" not in parts.netloc:
+        return url
+    host = parts.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    netloc = host
+    if parts.port is not None:
+        netloc = f"{netloc}:{parts.port}"
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
+def _redact_url(url: str) -> str:
+    """Return *url* with userinfo removed, safe to log or return from an endpoint.
+
+    Empty/None pass through unchanged. A scheme-less value such as
+    ``user:pass@nats:4222`` is redacted as if it were ``nats://...`` (nats-py
+    prepends that scheme and connects with the embedded credentials) and is
+    returned without the added scheme. Anything that still carries an ``@``
+    after redaction -- a password containing an unescaped ``/``, ``?`` or ``#``,
+    a comma-separated server list, an unparseable port -- is returned as
+    ``<redacted>`` rather than risk echoing a credential.
+    """
+    if not url:
+        return url
+    try:
+        if "://" in url:
+            result = _strip_userinfo(url)
+        elif "@" not in url:
+            return url
+        else:
+            result = _strip_userinfo(f"{_ASSUMED_SCHEME}{url}")
+            if not result.startswith(_ASSUMED_SCHEME):
+                return _REDACTED
+            result = result[len(_ASSUMED_SCHEME):]
+        if "@" in url and "@" in result:
+            return _REDACTED
+        return result
+    except Exception:
+        return _REDACTED
+
+
+# Connect-failure exception text, scrubbed. nats-py hands ws:// and wss:// URLs
+# to aiohttp, whose errors (ClientResponseError, InvalidURL) quote the URL WITH
+# its userinfo, so logging ``exc`` next to a redacted URL still leaks. Same body
+# in every service that has it; pmoves/tests/test_common/test_redactor_parity.py
+# pins the copies together and checks each connect-failure log site uses it.
+_URL_USERINFO_RX = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://)[^\s'\"<>]*@")
+
+
+def _scrub_exc(exc: BaseException, url: "str | None" = None) -> str:
+    """``Type: message`` for *exc* with credentials removed; fails closed to ``Type``."""
+    name = type(exc).__name__
+    try:
+        msg = str(exc)
+        if url:
+            msg = msg.replace(url, _redact_url(url) or "")
+        msg = _URL_USERINFO_RX.sub(r"\1", msg)
+        if "@" in msg:  # userinfo the pattern could not anchor (e.g. scheme-less)
+            return name
+        if url and "@" in url:
+            userinfo = url.split("://", 1)[-1].rsplit("@", 1)[0]
+            if any(s and s in msg for s in (userinfo, userinfo.partition(":")[2])):
+                return name
+        return f"{name}: {msg}" if msg else name
+    except Exception:
+        return name
 
 
 def _sl(
@@ -530,7 +612,7 @@ class CHITInvalidator:
         await self._subscribe_model_registry()
         await self._subscribe_embedding_changes()
 
-        _sl("info", "chit_invalidator.started", nats_url=self._nats_url,
+        _sl("info", "chit_invalidator.started", nats_url=_redact_url(self._nats_url),
             subscriptions=len(self._subs),
         )
 
@@ -568,7 +650,7 @@ class CHITInvalidator:
             _sl("warning", "nats.disconnected", status=cb_nc.last_error)
 
         async def _on_reconnect(cb_nc: Any) -> None:
-            _sl("info", "nats.reconnected", server=cb_nc.connected_url.netloc)
+            _sl("info", "nats.reconnected", server=_redact_url(cb_nc.connected_url.netloc))
 
         options: dict[str, Any] = {
             "servers": self._nats_url,
@@ -576,7 +658,7 @@ class CHITInvalidator:
             "reconnect_time_wait": settings.NATS_RECONNECT_DELAY,
             "disconnected_cb": _on_disconnect,
             "reconnected_cb": _on_reconnect,
-            "error_cb": lambda exc: _sl("error", "nats.error", exc=str(exc)
+            "error_cb": lambda exc: _sl("error", "nats.error", exc=_scrub_exc(exc, self._nats_url)
             ),
         }
 
@@ -585,7 +667,7 @@ class CHITInvalidator:
             try:
                 await self._nc.connect(**options)
                 self._js = self._nc.jetstream()
-                _sl("info", "nats.connected", server=self._nc.connected_url.netloc,
+                _sl("info", "nats.connected", server=_redact_url(self._nc.connected_url.netloc),
                     attempt=attempt,
                 )
                 return
@@ -593,12 +675,12 @@ class CHITInvalidator:
                 last_exc = exc
                 _sl("warning", "nats.connect.retry", attempt=attempt,
                     max_attempts=settings.NATS_RECONNECT_ATTEMPTS,
-                    exc=str(exc),
+                    exc=_scrub_exc(exc, self._nats_url),
                 )
                 await asyncio.sleep(settings.NATS_RECONNECT_DELAY)
 
         _sl("error", "nats.connect.failed", attempts=settings.NATS_RECONNECT_ATTEMPTS,
-            exc=str(last_exc),
+            exc=_scrub_exc(last_exc, self._nats_url),
         )
         raise last_exc  # type: ignore[misc]
 

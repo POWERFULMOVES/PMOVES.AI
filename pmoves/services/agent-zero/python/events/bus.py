@@ -27,12 +27,13 @@ Usage:
 import asyncio
 import json
 import logging
+import re
 import uuid
 import weakref
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional, Set
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlsplit, urlunsplit
 
 from nats.aio.client import Client as NATSClient
 from nats.aio.msg import Msg
@@ -40,12 +41,84 @@ from nats.aio.msg import Msg
 logger = logging.getLogger("pmoves.agent_zero.events.bus")
 
 
-def _redact_url(url: str) -> str:
-    p = urlparse(url)
-    if not p.username:
+# NATS URL redaction -- a FAITHFUL COPY of
+# pmoves/services/common/nats_client.py::redact_url and its _strip_userinfo
+# helper. This service's image does not ship services/common, so importing the
+# shared function would fail at runtime. Do not edit this copy on its own:
+# pmoves/tests/test_common/test_redactor_parity.py fails if it drifts from the
+# shared function.
+_REDACTED = "<redacted>"
+_ASSUMED_SCHEME = "nats://"
+
+
+def _strip_userinfo(url: str) -> str:
+    parts = urlsplit(url)
+    if not parts.netloc or "@" not in parts.netloc:
         return url
-    netloc = p.hostname + (f":{p.port}" if p.port else "")
-    return urlunparse(p._replace(netloc=netloc))
+    host = parts.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    netloc = host
+    if parts.port is not None:
+        netloc = f"{netloc}:{parts.port}"
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
+def _redact_url(url: str) -> str:
+    """Return *url* with userinfo removed, safe to log or return from an endpoint.
+
+    Empty/None pass through unchanged. A scheme-less value such as
+    ``user:pass@nats:4222`` is redacted as if it were ``nats://...`` (nats-py
+    prepends that scheme and connects with the embedded credentials) and is
+    returned without the added scheme. Anything that still carries an ``@``
+    after redaction -- a password containing an unescaped ``/``, ``?`` or ``#``,
+    a comma-separated server list, an unparseable port -- is returned as
+    ``<redacted>`` rather than risk echoing a credential.
+    """
+    if not url:
+        return url
+    try:
+        if "://" in url:
+            result = _strip_userinfo(url)
+        elif "@" not in url:
+            return url
+        else:
+            result = _strip_userinfo(f"{_ASSUMED_SCHEME}{url}")
+            if not result.startswith(_ASSUMED_SCHEME):
+                return _REDACTED
+            result = result[len(_ASSUMED_SCHEME):]
+        if "@" in url and "@" in result:
+            return _REDACTED
+        return result
+    except Exception:
+        return _REDACTED
+
+
+# Connect-failure exception text, scrubbed. nats-py hands ws:// and wss:// URLs
+# to aiohttp, whose errors (ClientResponseError, InvalidURL) quote the URL WITH
+# its userinfo, so logging ``exc`` next to a redacted URL still leaks. Same body
+# in every service that has it; pmoves/tests/test_common/test_redactor_parity.py
+# pins the copies together and checks each connect-failure log site uses it.
+_URL_USERINFO_RX = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://)[^\s'\"<>]*@")
+
+
+def _scrub_exc(exc: BaseException, url: "str | None" = None) -> str:
+    """``Type: message`` for *exc* with credentials removed; fails closed to ``Type``."""
+    name = type(exc).__name__
+    try:
+        msg = str(exc)
+        if url:
+            msg = msg.replace(url, _redact_url(url) or "")
+        msg = _URL_USERINFO_RX.sub(r"\1", msg)
+        if "@" in msg:  # userinfo the pattern could not anchor (e.g. scheme-less)
+            return name
+        if url and "@" in url:
+            userinfo = url.split("://", 1)[-1].rsplit("@", 1)[0]
+            if any(s and s in msg for s in (userinfo, userinfo.partition(":")[2])):
+                return name
+        return f"{name}: {msg}" if msg else name
+    except Exception:
+        return name
 
 
 @dataclass
@@ -183,14 +256,15 @@ class EventBus:
                         self.js = self.nc.jetstream()
                         logger.info("JetStream context initialized")
                     except Exception as e:
-                        logger.warning(f"JetStream not available: {e}")
+                        logger.warning("JetStream not available: %s", _scrub_exc(e, self.nats_url))
                         self.js = None
 
                 logger.info(f"Event bus connected to {_redact_url(self.nats_url)}")
 
             except Exception as e:
-                logger.error(f"Failed to connect to NATS: {e}")
-                raise ConnectionError(f"NATS connection failed: {e}")
+                logger.error("Failed to connect to NATS: %s", _scrub_exc(e, self.nats_url))
+                # from None: the chained original would print its unscrubbed text.
+                raise ConnectionError(f"NATS connection failed: {_scrub_exc(e, self.nats_url)}") from None
 
     async def _on_disconnect(self):
         """Handle disconnection from NATS."""
@@ -204,7 +278,7 @@ class EventBus:
 
     async def _on_error(self, error):
         """Handle NATS errors."""
-        logger.error(f"NATS error: {error}")
+        logger.error("NATS error: %s", _scrub_exc(error, self.nats_url))
 
     async def _on_close(self):
         """Handle connection close."""
