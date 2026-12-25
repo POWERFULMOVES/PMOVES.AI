@@ -243,6 +243,11 @@ identities:
       Passport identity declared 2026-12-18: home node 5090 under harness key
       `minimax-code`; signs `MAVIS` here and `MAVIS (<node>)` when worn on
       another node (resolved by node_identity.resolve_register_name).
+      Measured 2026-12-19 over AGNOTE4482PHI.t1.md: every Mavis register
+      entry so far signs `Mavis` (most with a `(mvs_...)` or `(orchestrator,
+      mvs_...)` parenthetical); none signs `MAVIS`. So `MAVIS` is a newly
+      declared passport form, not a measured one. It stays as declared until
+      the operator confirms or changes it.
 
   - canonical: bunny-mcode
     # The registry key is a spelling of the identity, per the `claude_b850`
