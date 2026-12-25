@@ -8,14 +8,25 @@
 #   - `gh pr merge --auto` respects branch protection: the PR only merges after
 #     all required status checks (merge-gate, python-tests, hardening, etc.) pass.
 #     Repo setting "Allow auto-merge" is already enabled.
-#   - Uses `pull_request_target` because Dependabot's `pull_request` GITHUB_TOKEN
-#     is READ-ONLY (so `gh pr merge --auto` would silently no-op). pull_request_target
-#     runs in the BASE-repo context with a writable token. This is safe here ONLY
-#     because the job never checks out or executes the PR's code — it just reads
-#     metadata and enables auto-merge. Do NOT add an actions/checkout of the PR head.
+#   - PARKED (manual trigger only, job skips): on POWERFULMOVES/PMOVES.AI the
+#     guarded closeout (`make -C pmoves pr-closeout-merge`) outranks every generic
+#     merge route, GitHub auto-merge included (AGENTS.md, Commit & PR Guidelines;
+#     pmoves/docs/operations/MERGE_MECHANICS.md). Dependabot PRs merge through
+#     that closeout like any other PR.
+#   - Why not `pull_request_target`: since 2026-12-02 GitHub blocks it by default
+#     in public repositories, and every run of this workflow ended in
+#     startup_failure from 2026-12-03 00:25Z with no job started.
+#   - Why not `pull_request`: it would start this job again, and the step below
+#     would turn on the generic `gh pr merge --auto` route the repo forbids.
+#   - On `workflow_dispatch` there is no pull_request in the event, so the job's
+#     `if:` is false and nothing merges. To bring auto-merge back, first route it
+#     through the guarded closeout, then restore a pull_request trigger.
+#   - The job never checks out or executes PR code. Do NOT add an
+#     actions/checkout of the PR head.
 name: Dependabot auto-merge
 
-on: pull_request_target
+on:
+  workflow_dispatch:
 
 permissions:
   contents: write
