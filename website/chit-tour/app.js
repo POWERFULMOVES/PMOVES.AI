@@ -156,6 +156,13 @@ function setupNav() {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }));
 
+  // In-page buttons and links outside the nav (e.g. the Pillar 2 card's
+  // "open the laboratory" button) scroll to their data-target the same way.
+  $$('[data-target]').filter(el => !el.closest('#nav')).forEach(el => el.addEventListener('click', (e) => {
+    e.preventDefault();
+    document.getElementById(el.dataset.target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+
   const targets = navLinks.map(a => document.getElementById(a.dataset.target)).filter(Boolean);
   const io = new IntersectionObserver((entries) => {
     entries.forEach(en => {
