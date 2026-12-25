@@ -1174,15 +1174,24 @@ def _read_app_credentials(redactor: Redactor) -> tuple[str, str]:
     a filesystem error echoing the file contents). Registering it here makes
     that an INVARIANT rather than a lucky accident of the code paths.
     """
-    app_id = (
-        os.environ.get("GH_APP_CLIENT_ID", "").strip()
-        or os.environ.get("GH_APP_ID", "").strip()
-    )
-    raw_private_key = os.environ.get("GH_APP_SEC", "").strip()
+    # THE JWT ISSUER IS THE NUMERIC APP ID (measured 2026-12-25). This used to
+    # prefer GH_APP_CLIENT_ID, and GitHub refused the App JWT it produced:
+    # `HTTP 401 "'Issuer' claim ('iss') must be an Integer"`. The client id
+    # is what the Actions minter takes; it is not what this API takes.
+    app_id = os.environ.get("GH_APP_ID", "").strip()
     if not app_id:
         raise ConfigError(
-            "no App id: set GH_APP_CLIENT_ID (preferred) or GH_APP_ID"
+            "no App id: set GH_APP_ID to the App's NUMERIC id. "
+            "GH_APP_CLIENT_ID alone cannot mint here: GitHub refuses a JWT "
+            "whose issuer is not an integer"
         )
+    if not app_id.isdigit():
+        raise ConfigError(
+            "GH_APP_ID must be the App's NUMERIC id (digits only); it does not "
+            "look like one. GH_APP_CLIENT_ID is the OAuth client id and cannot "
+            "be the JWT issuer"
+        )
+    raw_private_key = os.environ.get("GH_APP_SEC", "").strip()
     if not raw_private_key:
         raise ConfigError("no App private key: set GH_APP_SEC")
     private_key = _decode_pem(raw_private_key)
