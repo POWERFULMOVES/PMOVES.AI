@@ -523,6 +523,48 @@
       "upstream": "cloudflare/cf",
       "reason": "CF-a-CLiZE (operator lane 2026-11-28): Cloudflare's agent-first cf CLI as the per-node service-branding deploy vehicle. Fork-first while the direct-upload phase and node-branding commands are built here (shared with EM-FLASH/Elder Melchor); revisit sync once the fork diverges or the work upstreams.",
       "branch": "main"
+    },
+    "PMOVES-minimax-code": {
+      "upstream": "MiniMax-AI/minimax-code",
+      "sync": false,
+      "branch": "main",
+      "reason": "registered 2026-12-20 from the MiniMax fork survey: the fork existed in the org with no registry entry, no workflow entry, no App-token scope and no submodule, so its drift was invisible to every gate that could answer it. measured 2026-12-20: fork head 64ad1b5 is a PMOVES merge of upstream main (82 commits) whose own message states the only divergent commit 2d966fe is a pure upstream sync carrying no PMOVES-specific content, and upstream head 83d6ef8 (2026-12-18) is contained in the fork. Nothing in this repo consumes it: the minimax_code ACP row launches upstream npm (npx @minimax-ai/code@0.2.7), not the fork. sync:false because a no-delta mirror with no consumer should not widen the App-token scope (Workflows:write) to auto-merge an upstream nobody reads; the decision owed here is fold-or-drop, not sync."
+    },
+    "PMOVES-MiniMaXX-AGInT": {
+      "upstream": "MiniMax-AI/Mini-Agent",
+      "sync": false,
+      "branch": "main",
+      "reason": "registered 2026-12-20 from the MiniMax fork survey. measured 2026-12-20: fork head d76a4f6 (2026-02-14) is the SAME commit as upstream head, so the fork is at parity with zero delta, and upstream itself has not moved since 2026-02-14. Nothing in this repo references the fork. sync:false: an auto-sync against a dormant upstream is a no-op that only widens App-token scope; revisit if MiniMax resumes Mini-Agent work or a PMOVES lane starts consuming it."
+    },
+    "PMOVES-a0liTTi": {
+      "upstream": "agent0ai/a0lite",
+      "sync": false,
+      "branch": "main",
+      "reason": "registered 2026-12-20 from the MiniMax fork survey. measured 2026-12-20: fork head 222b333 (Release 0.16.0, 2026-12-18) is an upstream commit, so the fork carries no PMOVES delta, and upstream has since moved to 9e1744d (Release 0.18.0, 2026-12-20) - two releases in two days, which is faster than any manual bump can follow. sync:false for now, NOT by preference: this is the fork that most obviously wants auto-sync, but promoting it needs a FORKS row plus an App-scope entry in .github/workflows/fork-sync.yml, and the App token this lane writes with is refused on workflow files (measured 2026-12-20: 403 'without workflows permission'). The two lines are recorded in the PR body so the operator can apply them and flip this to sync:true in one reviewable act."
+    },
+    "PMOVES-MiniMax-M2.7": {
+      "upstream": "MiniMax-AI/MiniMax-M2.7",
+      "sync": false,
+      "branch": "main",
+      "reason": "registered 2026-12-20 from the MiniMax fork survey. measured 2026-12-20: fork head 1e267c3 (2026-04-14) is an upstream commit, so the fork carries no PMOVES delta, while upstream head is 2ac6909 (2026-10-26) - the fork is roughly six months behind. Nothing consumes the fork: every M2.7 reference in this repo is a model-suit or API-doc spelling (minimax-m2.7), not this repository. sync:false: no consumer, and promoting it would widen App-token scope for a model-card fork whose purpose has never been decided."
+    },
+    "Pmoves-Minimax-skills": {
+      "upstream": "MiniMax-AI/skills",
+      "sync": false,
+      "branch": "main",
+      "reason": "registered 2026-12-20 from the MiniMax fork survey. This fork IS consumed: skills/PMOVES-skills tracks it as a submodule under sources/ on PMOVES.AI-Edition-Hardened, and skills/README.md states that main on that fork stays byte-identical to upstream so fork-sync is always a fast-forward. measured 2026-12-20: fork head 60aaae5 (2026-04-18) is an upstream commit (no delta) while upstream head is 02853d8 (2026-11-10) - the fork is roughly seven months behind, which breaks that documented fast-forward contract precisely because an unregistered fork appears in no sync list at all. sync:false for now, NOT by preference: promoting it needs a FORKS row plus an App-scope entry in .github/workflows/fork-sync.yml, and the App token this lane writes with is refused on workflow files (measured 2026-12-20: PUT .github/workflows/fork-sync.yml returns 403 'without workflows permission'). The two lines are recorded in the PR body so the operator can apply them and flip this to sync:true in one reviewable act; until then the drift is visible here instead of silent."
+    },
+    "Pmoves-awesome-minimax-h3-integration": {
+      "upstream": "MiniMax-AI/awesome-minimax-h3-integration",
+      "sync": false,
+      "branch": "main",
+      "reason": "registered 2026-12-20 from the MiniMax fork survey. measured 2026-12-20: fork head 7e7d6a5 (2026-09-17) is an upstream commit (no delta) while upstream head is 2f6d6ef (2026-11-12). Nothing in this repo references it today, although H3 is the MiniMax video surface the mmx CLI and the creator-pipeline lanes name, so this index is a candidate input rather than a dependency. sync:false until a lane actually consumes it; promoting now would widen App-token scope for a fork nothing reads."
+    },
+    "Pmoves-MiniMax-Code-Plugins": {
+      "upstream": "MiniMax-AI/MiniMax-Code-Plugins",
+      "sync": false,
+      "branch": "main",
+      "reason": "registered 2026-12-20 from the MiniMax fork survey. measured 2026-12-20: fork head 6481e4a (2026-09-21) is an upstream commit (no delta) while upstream head is f83f1c5 (2026-12-12). Referenced by design only: pmoves/docs/architecture/MAVIS_COLLECTION_DESIGN.md names plugins/Pmoves-MiniMax-Code-Plugins.yaml, and pmoves/configs/mavis_collection/ has no plugins/ directory yet, so the reference is a plan and not a consumption. sync:false until the Mavis Collection actually ships the plugins surface."
     }
   },
   "_excluded": {
