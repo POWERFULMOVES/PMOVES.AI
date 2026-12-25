@@ -755,8 +755,12 @@ def test_the_app_jwt_mode_uses_the_house_jwt_minter(tmp_path, capsys, monkeypatc
         encryption_algorithm=serialization.NoEncryption(),
     ).decode("utf-8")
 
-    client_id = "Iv23liTESTclientid"
-    monkeypatch.setenv("GH_APP_CLIENT_ID", client_id)
+    # The JWT issuer is the NUMERIC App id (GitHub refuses a client id in
+    # `iss`; measured 2026-12-25). A client id may still be present in the
+    # environment: it must be ignored for the JWT.
+    app_id = "1234567"
+    monkeypatch.setenv("GH_APP_ID", app_id)
+    monkeypatch.setenv("GH_APP_CLIENT_ID", "Iv23liTESTclientid")
     monkeypatch.setenv("GH_APP_SEC", pem)
     monkeypatch.delenv("GH_APP_INSTALLATION_ID", raising=False)
 
@@ -789,7 +793,11 @@ def test_the_app_jwt_mode_uses_the_house_jwt_minter(tmp_path, capsys, monkeypatc
     assert bearer.startswith("Bearer ")
     jwt_text = bearer[len("Bearer ") :]
     claims = jwt.decode(jwt_text, options={"verify_signature": False})
-    assert claims["iss"] == client_id
+    # A string of digits: GitHub requires an integer issuer and PyJWT
+    # requires a string, so that is the one shape both take.
+    assert claims["iss"] == app_id
+    assert isinstance(claims["iss"], str) and claims["iss"].isdigit()
+    assert "Iv23li" not in claims["iss"]
 
     # And it never reached the report or the terminal.
     assert jwt_text not in out.out + out.err
@@ -829,7 +837,8 @@ def test_the_app_jwt_mode_reads_the_array_shaped_installations_and_exchanges_the
        for one first; ``GET /app/installations/{id}/repositories`` is not an
        endpoint that exists.
     """
-    monkeypatch.setenv("GH_APP_CLIENT_ID", "Iv23liFAKEclientid")
+    monkeypatch.setenv("GH_APP_ID", "1234567")  # the JWT issuer: the NUMERIC id
+    monkeypatch.setenv("GH_APP_CLIENT_ID", "Iv23liFAKEclientid")  # present, and ignored for the JWT
     monkeypatch.setenv("GH_APP_SEC", FAKE_PRIVATE_KEY)
     monkeypatch.delenv("GH_APP_INSTALLATION_ID", raising=False)
     _stub_the_minter(monkeypatch)
@@ -913,7 +922,8 @@ def test_the_app_private_key_is_redacted_when_the_jwt_mint_fails(
     raises with the key embedded in the message, and the key must not
     appear in anything the tool emits.
     """
-    monkeypatch.setenv("GH_APP_CLIENT_ID", "Iv23liFAKEclientid")
+    monkeypatch.setenv("GH_APP_ID", "1234567")  # the JWT issuer: the NUMERIC id
+    monkeypatch.setenv("GH_APP_CLIENT_ID", "Iv23liFAKEclientid")  # present, and ignored for the JWT
     monkeypatch.setenv("GH_APP_SEC", FAKE_PRIVATE_KEY)
     monkeypatch.delenv("GH_APP_INSTALLATION_ID", raising=False)
 
@@ -944,6 +954,40 @@ def test_the_app_private_key_is_redacted_when_the_jwt_mint_fails(
         assert marker[start : start + 8] not in written
 
 
+def test_only_a_client_id_is_refused_by_name_and_leaks_nothing(
+    tmp_path, capsys, monkeypatch
+):
+    """The broken state on record (2026-12-25): a node that funneled only the
+    client id. GitHub refused the App JWT with `HTTP 401 'Issuer' claim ('iss')
+    must be an Integer`, so the tool must not even try to mint: it names the
+    variable, and the private key never reaches the terminal or the report.
+    """
+    monkeypatch.setenv("GH_APP_CLIENT_ID", "Iv23liFAKEclientid")
+    monkeypatch.delenv("GH_APP_ID", raising=False)
+    monkeypatch.setenv("GH_APP_SEC", FAKE_PRIVATE_KEY)
+    monkeypatch.delenv("GH_APP_INSTALLATION_ID", raising=False)
+
+    registry = _write_registry(tmp_path / "registry.json", forks=["A"])
+    report_path = tmp_path / "report.json"
+
+    code = audit.main(
+        ["--app-jwt", "--json", "--registry", str(registry), "--out", str(report_path)],
+        fetch=FakeGitHub(),
+    )
+    out = capsys.readouterr()
+    combined = out.out + out.err
+
+    assert code == audit.EXIT_CONFIG, combined
+    assert "GH_APP_ID" in combined and "NUMERIC" in combined, combined
+    assert "GH_APP_CLIENT_ID alone cannot mint" in combined, combined
+    assert FAKE_PRIVATE_KEY not in combined
+    # A refused run still writes its report, and the report says it produced no
+    # verdict (a reader must not take silence for "nothing is missing").
+    written = report_path.read_text(encoding="utf-8")
+    assert FAKE_PRIVATE_KEY not in written
+    assert "Iv23liFAKEclientid" not in written
+
+
 def test_an_installation_with_a_string_account_fails_closed_without_crashing(
     tmp_path, capsys, monkeypatch
 ):
@@ -955,7 +999,8 @@ def test_an_installation_with_a_string_account_fails_closed_without_crashing(
     metadata is read) and selecting by org (where a string account simply
     does not match, so the run fails closed there too).
     """
-    monkeypatch.setenv("GH_APP_CLIENT_ID", "Iv23liFAKEclientid")
+    monkeypatch.setenv("GH_APP_ID", "1234567")  # the JWT issuer: the NUMERIC id
+    monkeypatch.setenv("GH_APP_CLIENT_ID", "Iv23liFAKEclientid")  # present, and ignored for the JWT
     monkeypatch.setenv("GH_APP_SEC", FAKE_PRIVATE_KEY)
     monkeypatch.delenv("GH_APP_INSTALLATION_ID", raising=False)
     _stub_the_minter(monkeypatch)
