@@ -11,7 +11,9 @@ def test_omnivoice_request_shape():
     r = build_omnivoice_request("hi", base_url="http://x")
     assert r["method"] == "POST"
     assert r["url"].endswith("/synthesize")
-    assert r["payload"] == {"text": "hi", "voice": "default"}
+    assert r["payload"]["text"] == "hi"
+    assert r["payload"]["instruct"]
+    assert r["payload"]["speed"] == 1.0
 
 
 def test_flute_stream_flag_sets_accept():

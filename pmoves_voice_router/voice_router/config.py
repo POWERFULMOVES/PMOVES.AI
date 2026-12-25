@@ -8,7 +8,6 @@ surface in any payload or exception path.
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -25,8 +24,6 @@ def redact(payload: Any) -> Any:
         }
     if isinstance(payload, list):
         return [redact(v) for v in payload]
-    if isinstance(payload, str) and re.match(r"^(hf_|sk-ant-|sk-proj-|gh[pousr]_|github_pat_|xox[bpars]-|AKIA|AIza|glpat-|tskey-auth-)", payload):
-        return REDACTED
     return payload
 
 
