@@ -45,5 +45,11 @@ to that tenant's Notebook credential — lives in the **mounting harness** (dsh
 `ctx.credentials`, or an A0 per-context header), not here. Keep it that way so the
 same wrapper serves every tenant.
 
+A request's own `Authorization` header wins over the env token. When more than one
+tenant can reach the server, set `NOTEBOOK_MCP_REQUIRE_TENANT_TOKEN=true`: a request
+with no header of its own is then refused before any call to Open Notebook, instead
+of falling back to the shared `OPEN_NOTEBOOK_API_TOKEN`. Default is off, so a
+single-tenant deployment behaves as before.
+
 > Open Notebook `surreal_data` dual-writer hazard: this server and the standalone
 > Open Notebook UI both write one SurrealDB. Prefer a single writer per data path.
