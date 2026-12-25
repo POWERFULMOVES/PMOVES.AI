@@ -23,7 +23,7 @@ from pmoves.tools.bash_resolver import resolve_bash
 
 CANARY_TOKEN = "cipher_0123456789abcdef0123456789abcdef"
 CANARY_A0 = "t-canary-a0-token"
-CANARY_NATS = "nats://canary-user:canary-pass@example.invalid:4222"
+CANARY_NATS = "nats://canary-user:s3cr3t@example.invalid:4222"
 
 AGENT = "spark-opencode"
 STORE_KEY = "CIPHER_TOKEN_SPARK_OPENCODE"
@@ -412,7 +412,7 @@ def test_output_is_names_only(world, capsys: pytest.MonkeyPatch) -> None:
     text = json.dumps([line.as_dict() for line in report.lines]) + json.dumps(report.facts, default=str)
     obc._print(report)
     text += capsys.readouterr().out
-    for value in (CANARY_TOKEN, CANARY_A0, CANARY_NATS, "canary-user", "canary-pass"):
+    for value in (CANARY_TOKEN, CANARY_A0, CANARY_NATS, "canary-user", "s3cr3t"):
         assert value not in text, value
     assert "AGENT_ZERO_MCP_TOKEN" in text and "NATS_URL" in text
     # the expanded agent-zero URL carries the token in its path: the literal is shown, not that

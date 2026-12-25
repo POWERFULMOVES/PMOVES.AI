@@ -92,7 +92,7 @@
         "command": [
           "npx",
           "-y",
-          "@supabase/mcp-server-postgrest@0.1.1",
+          "@supabase/mcp-server-postgrest@0.2.1",
           "--apiUrl",
           "{env:SUPABASE_REST_URL}",
           "--apiKey",
@@ -119,7 +119,7 @@
         "command": [
           "npx",
           "-y",
-          "@llmindset/hf-mcp-server@0.3.30"
+          "@llmindset/hf-mcp-server@0.5.8"
         ],
         "environment": {
           "HF_TOKEN": "{env:HF_TOKEN}"
