@@ -436,8 +436,15 @@ upstream divergence — scratch work at `/a0/usr/workdir/_research/` inside the 
    `pmoves-bootstrap`; Hardened differs from main by 6 files). An unmerged
    `sync/upstream-absorb-20261119` branch (10 commits past Hardened, 2026-11-21)
    already carries a newer squash-absorb. **Hermes core sync is a prerequisite for
-   5 of the plugin folds** (solstice 0.22.0, collective-wisdom 0.21.5,
-   language-packs 0.23.6, nvidia 0.23.6, proof-finder 1.0.0).
+   far more plugin folds than first counted — CORRECTED by the a0's manifest-level
+   re-review (ctx RwGrgKl8, 2026-12-24): 19 of 23 official-plugins and 6 of 12
+   labs-plugins are version-gated against core 0.21.4, and all 5 standalone
+   plugin repos with declared floors are blocked. Only 2 official plugins
+   (`memory-wiki`, `claude-subscription-directsdk`) run on the current core.**
+   Additionally: most of the 17 "skip" verdicts were skips-as-submodules, not
+   skips-as-features — five of them are not separate repos at all (memory-wiki and
+   telegram-business are catalog-listed from the two plugin bundles; Bot-Mode
+   ships inside Hermes Desktop).
 2. **The integration manifest's runbook installs upstream Hermes, not the fork** —
    the version floors may not apply on the nodes; which build the nodes run is
    unverified.
