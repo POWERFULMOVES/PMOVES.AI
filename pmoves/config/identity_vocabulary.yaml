@@ -871,6 +871,14 @@ harnesses:
       are separate facts, for the same reason `crush` and `kilocode` are
       separate here. Declared ahead of its first parenthetical, per the head
       of this file.
+  - canonical: a0lite
+    aliases: ["a0lite", "A0 Lite", "Agent Zero Lite"]
+    note: >-
+      Agent Zero Lite (agent0ai/a0lite), a native harness and NOT an alias of
+      `pmoves-docked-a0`: that harness is the full Agent Zero runtime in a
+      container, this is the separate minimal agent installed by its own
+      install.sh. Registry row `a0lite`; launcher `a0lite-pmoves`. Declared
+      ahead of its first parenthetical, per the head of this file.
 
 # An identity worn on hardware that is not its home node. The clearest example
 # of the doctrine anywhere in the ledger: `CLAUDE-OPUS (Z890-mirror-on-5090)`

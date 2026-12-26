@@ -51,6 +51,11 @@ pmoves_wrappers:
     windows_shim: pmoves/scripts/windows/hermes-pmoves.bat
     drives: hermes (Hermes Agent)
     purpose: "One-shot Hermes bootstrap+launch (profile + MCP + CHIT)"
+  a0lite-pmoves:
+    script: pmoves/scripts/a0lite-pmoves.sh
+    windows_shim: pmoves/scripts/windows/a0lite-pmoves.bat
+    drives: a0lite (Agent Zero Lite)
+    purpose: "Agent Zero Lite launched as its PMOVES node identity on the node's own Ollama (launch --config only; no cloud key)"
   opencode-pmoves:
     # OpenCode is its own program, not Kilo's runtime: registry row `opencode`
     # beside `kilocode_glm`, its own binary, its own skills dir.
