@@ -732,3 +732,32 @@ cards:
     accent: "#A78BFA"
     voice: dimensional
     role: agent
+- card_id: 00000000-0000-4000-8000-000000000059
+  agent_id: knuckles-crush
+  active: true
+  role: agent
+  ml:
+    primary_method: github-app
+    github_app_installation_id: null
+    ci_runner_label: null
+  h:
+    agent_id: knuckles-crush
+    display_name: Crush Knuckles
+    glyph: "\u25C7"
+    color: '#0EA5E9'
+    voice: companion
+    role: agent
+  metadata:
+    created: '2026-12-21'
+    interim: true
+    notes: "Crush harness identity on the B850 Knuckles node. This is the SIGNING-CARD\n\
+      (cipher) spelling for the AGInTZ identity CRUSH-GLM52 (registry crush_glm52,\n\
+      default_identity.crush on knuckles), minted per the per-agent token lane\n\
+      (CIPHER_AUTH_RUNBOOK \xA71-2, node-vocabulary cipher_agent_id) to end the\n\
+      bootstrap-carry gap measured 2026-12-21: every crush cipher write on this\n\
+      node filed under 'bootstrap' because the bearer lacked the cipher_ prefix.\n\
+      Marked interim pending operator ssh-keygen; flip to non-interim + populate\n\
+      ssh fingerprints when the card binds to a runtime key. Operational/visual\n\
+      registry half (agent_registry.yaml + agent_signatures.yaml entries) is a\n\
+      follow-up lane; the cipher chain only needs this card + the vocabulary\n\
+      declaration."
