@@ -125,8 +125,15 @@ class GitHub:
         if token:
             self.session.headers["Authorization"] = f"Bearer {token}"
 
-    def _get(self, path: str, params: Optional[Dict[str, object]] = None) -> object:
+    def _get(self, path: str, params: Optional[Dict[str, object]] = None,
+             _retry: int = 0) -> object:
         resp = self.session.get(f"{GITHUB_API}{path}", params=params, timeout=30)
+        if resp.status_code == 429 and _retry < 2:
+            # Secondary rate limit: honor Retry-After (seconds), capped at 30.
+            # Bounded like every other retry loop here: 3 attempts total.
+            wait = min(float(resp.headers.get("Retry-After") or 2 ** _retry), 30.0)
+            time.sleep(wait)
+            return self._get(path, params=params, _retry=_retry + 1)
         if resp.status_code >= 300:
             raise RuntimeError(f"GitHub GET {path} failed: {resp.status_code} {resp.text[:200]}")
         return resp.json()
@@ -436,14 +443,20 @@ def default_notebook_name(manifest: Path = DEFAULT_ROOM_MANIFEST) -> Optional[st
 
 
 def find_notebook_id(api_base: str, token: str, name: str, session=requests) -> Optional[str]:
-    resp = session.get(
-        f"{api_base.rstrip('/')}/api/notebooks",
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-        timeout=30,
-    )
+    wanted = name.strip().lower()
+    resp = None  # type: Optional[requests.Response]
+    for attempt in range(3):
+        resp = session.get(
+            f"{api_base.rstrip('/')}/api/notebooks",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+            timeout=30,
+        )
+        if resp.status_code in {429, 502, 503, 504} and attempt < 2:
+            time.sleep(1.5 * (2 ** attempt))
+            continue
+        break
     if resp.status_code >= 300:
         raise RuntimeError(f"Notebook list failed: {resp.status_code} {resp.text[:200]}")
-    wanted = name.strip().lower()
     for notebook in resp.json():
         if str(notebook.get("name", "")).strip().lower() == wanted:
             return str(notebook.get("id"))
@@ -464,7 +477,16 @@ def post_note(api_base: str, token: str, notebook_id: str, title: str, content: 
         embed=embed,
         async_processing=True,
     )
-    return client.create_source(source)
+    for attempt in range(3):
+        try:
+            return client.create_source(source)
+        except Exception as exc:  # noqa: BLE001 - retried only when transient
+            response = getattr(exc, "response", None)
+            status = getattr(response, "status_code", None)
+            if status in {429, 502, 503, 504} and attempt < 2:
+                time.sleep(1.5 * (2 ** attempt))
+                continue
+            raise
 
 
 # --------------------------------------------------------------------------- CLI

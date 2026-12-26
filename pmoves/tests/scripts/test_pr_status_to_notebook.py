@@ -162,3 +162,111 @@ def test_refuses_to_post_without_token(monkeypatch, capsys):
 def test_default_notebook_is_the_room_workspace():
     manifest = json.loads(mod.DEFAULT_ROOM_MANIFEST.read_text(encoding="utf-8"))
     assert mod.default_notebook_name() == manifest["notebook"]["workspace_ref"]
+
+
+class _FakeResponse:
+    """Minimal requests.Response stand-in for the retry tests."""
+
+    def __init__(self, status_code, payload=None, headers=None, text=""):
+        self.status_code = status_code
+        self._payload = payload if payload is not None else {}
+        self.headers = headers or {}
+        self.text = text
+
+    def json(self):
+        return self._payload
+
+
+class _ScriptedSession:
+    """Returns canned responses in order; records every call."""
+
+    def __init__(self, responses):
+        self._responses = list(responses)
+        self.calls = []
+        self.headers: dict = {}
+
+    def get(self, url, headers=None, params=None, timeout=None):
+        self.calls.append(url)
+        return self._responses.pop(0)
+
+
+def test_github_get_retries_429_with_retry_after(monkeypatch):
+    waits = []
+    monkeypatch.setattr(mod.time, "sleep", lambda s: waits.append(s))
+    session = _ScriptedSession([
+        _FakeResponse(429, headers={"Retry-After": "0"}),
+        _FakeResponse(200, payload={"number": 7, "title": "PR 7", "state": "open",
+                                    "mergeable_state": "clean", "mergeable": True,
+                                    "draft": False, "head": {"sha": "s"}},
+                      ),
+    ])
+    gh = mod.GitHub("o/r", token=None, session=session)
+    detail = gh.pull(7)
+    assert detail["number"] == 7
+    assert len(session.calls) == 2
+    assert waits == [0.0]  # Retry-After honored verbatim (0 stays 0)
+
+
+def test_github_get_gives_up_after_three_429s(monkeypatch):
+    waits = []
+    monkeypatch.setattr(mod.time, "sleep", lambda s: waits.append(s))
+    session = _ScriptedSession([_FakeResponse(429) for _ in range(4)])
+    gh = mod.GitHub("o/r", token=None, session=session)
+    with pytest.raises(RuntimeError, match="429"):
+        gh.pull(9)
+    assert len(session.calls) == 3  # bounded: initial + 2 retries
+    assert waits == [1.0, 2.0]  # exponential fallback when no header
+
+
+def test_find_notebook_retries_503_then_succeeds(monkeypatch):
+    waits = []
+    monkeypatch.setattr(mod.time, "sleep", lambda s: waits.append(s))
+    session = _ScriptedSession([
+        _FakeResponse(503, text="boom"),
+        _FakeResponse(200, payload=[{"id": "nb-1", "name": "darkxside"}]),
+    ])
+    assert mod.find_notebook_id("http://nb", "t", "DARKXSIDE", session=session) == "nb-1"
+    assert len(session.calls) == 2
+
+
+def test_post_note_retries_transient_then_raises_permanent(monkeypatch, tmp_path):
+    calls = []
+
+    class _FakeClient:
+        def __init__(self, api_base, token):
+            pass
+
+        def create_source(self, source):
+            calls.append(1)
+            if len(calls) < 2:
+                err = RuntimeError("transient")
+                err.response = type("R", (), {"status_code": 503})()
+                raise err
+            return "src-1"
+
+    fake_mod = type(sys)("notebook_ingest_utils")
+    fake_mod.NotebookClient = _FakeClient
+    fake_mod.NotebookSource = lambda **kw: kw
+    monkeypatch.setitem(sys.modules, "notebook_ingest_utils", fake_mod)
+    monkeypatch.setattr(mod.time, "sleep", lambda s: waits.append(s))
+    waits = []
+    assert mod.post_note("http://nb", "t", "nb-1", "title", "content", embed=False) == "src-1"
+    assert calls == [1, 1]
+
+    # A 400 (permanent) is never retried.
+    calls.clear()
+
+    class _Permanent:
+        def __init__(self, api_base, token):
+            pass
+
+        def create_source(self, source):
+            calls.append(1)
+            err = RuntimeError("bad request")
+            err.response = type("R", (), {"status_code": 400})()
+            raise err
+
+    fake_mod.NotebookClient = _Permanent
+    with pytest.raises(RuntimeError, match="bad request"):
+        mod.post_note("http://nb", "t", "nb-1", "title", "content", embed=False)
+    assert calls == [1]

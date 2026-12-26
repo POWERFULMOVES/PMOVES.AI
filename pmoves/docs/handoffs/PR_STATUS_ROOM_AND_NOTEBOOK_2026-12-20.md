@@ -38,6 +38,7 @@
 
 1. Set the node-local value `OPENROOM_ROOM_IFRAMES={"darkxsides.room/pub-gate-notebook":"/surfaces/pr-status.html"}`.
 2. Write the page: `make -C pmoves notebook-pr-status ARGS='--dry-run --html-out data/room-surfaces/pr-status.html'`. `--dry-run` posts nothing to the notebook. It only needs GitHub read access.
+   - **Ownership matters here**: the page must be readable by the OpenRoom container's runtime user (`65532` in the standard image). Your umask normally gives `644`, which is enough — verify with `ls -l data/room-surfaces/pr-status.html` and `chmod 644` if a restrictive umask (e.g. `077`) produced `600`. If the group is wrong for your mount, `chown :65532` also works. The compose mount source for `/etc/pmoves/room-surfaces` is defined in the OpenRoom compose — follow that line, not this doc, if your node's layout differs.
 3. Rebuild: `make -C pmoves rebuild-svc SVC=openroom`. The iframe map is a build arg.
 4. Check: `curl -sI http://localhost:5173/surfaces/pr-status.html` returns 200 `text/html`. Then open the room, where the right panel shows the PR status.
 
