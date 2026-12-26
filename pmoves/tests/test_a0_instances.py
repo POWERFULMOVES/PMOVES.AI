@@ -125,6 +125,26 @@ def _load_tool(name: str):
     return module
 
 
+def _load_bash_resolver():
+    """`pmoves.tools.bash_resolver`, loaded by path like ``_load_tool`` (this
+    file never imports ``pmoves.tools`` as a package). ``resolve_bash()`` never
+    returns the WSL stub on Windows, where a bare ``"bash"`` as argv[0]
+    resolves to System32\bash.exe."""
+    spec = importlib.util.spec_from_file_location(
+        "a0_instances_bash_resolver", PMOVES / "tools" / "bash_resolver.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# Called at USE time, never at import: a bare "bash" as argv[0] is the WSL
+# stub on Windows (System32\bash.exe is searched before PATH), and a host
+# without Git for Windows must SKIP these tests, not fail to collect this
+# module (resolve_bash() would raise BashNotFoundError at import).
+_resolve_bash = _load_bash_resolver().resolve_bash
+
+
 def _load_models_sync():
     spec = importlib.util.spec_from_file_location(
         "models_sync_a0_instances", PMOVES / "tools" / "models" / "models_sync.py")
@@ -740,7 +760,7 @@ def test_up_script_checks_the_lane_before_anything_and_starts_last():
     if shutil.which("bash") is None:
         pytest.skip("bash not available")
     text = UP_SCRIPT.read_text(encoding="utf-8")
-    assert subprocess.run(["bash", "-n", str(UP_SCRIPT)], capture_output=True, text=True).returncode == 0
+    assert subprocess.run([_resolve_bash(), "-n", str(UP_SCRIPT)], capture_output=True, text=True).returncode == 0
     body = _script_body()
 
     def at(pattern: str) -> list[int]:
@@ -978,7 +998,7 @@ def test_tool_output_evals_in_strict_bash_including_an_empty_list(capsys, monkey
         monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(doc)))
         assert tool.main(["fields", "a0-spark"]) == 0
         script = probe.replace("__FIELDS__", capsys.readouterr().out)
-        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+        return subprocess.run([_resolve_bash(), "-c", script], capture_output=True, text=True, timeout=60)
 
     ok = run(RENDER)
     assert ok.returncode == 0, ok.stderr
@@ -998,6 +1018,10 @@ def test_tool_output_evals_in_strict_bash_including_an_empty_list(capsys, monkey
 # --- tools/a0_instances.py: which lane will be used (finding 5) --------------
 
 OPERATOR_UID, RUNTIME_UID = 1000, 65532
+# A test that creates a REAL tree must pass os.geteuid() as the operator, not
+# OPERATOR_UID: tmp_path is owned by whoever runs pytest (uid 1000 on SPARK,
+# 1001 on the GitHub runner) and grant_plan() goes FATAL when the top bind
+# dir's owner is neither the operator nor the runtime user.
 DEFAULT_CHAT_URL = "http://pmoves-ollama:11434/v1/qwen3-coder-next:latest"
 DEFAULT_UTILITY_URL = "http://pmoves-ollama:11434/v1/qwen3:30b-a3b-q4_K_M"
 STACK_COMPOSE = (
@@ -1289,7 +1313,7 @@ def test_grant_failure_shows_setfacls_own_stderr(tmp_path):
     """The informational finding: `2>/dev/null` on setfacl hid the real reason."""
     tool = _load_tool("a0_instances_grant_stderr")
     usr, _owners = _populated(tmp_path)
-    plan = tool.grant_plan([str(usr)], OPERATOR_UID, RUNTIME_UID)
+    plan = tool.grant_plan([str(usr)], os.geteuid(), RUNTIME_UID)
     with pytest.raises(tool.ToolError, match="Operation not permitted") as caught:
         tool.apply_grant(plan, RUNTIME_UID, setfacl=_fake_setfacl([], fail="setfacl: x: Operation not permitted"))
     assert caught.value.code == 1
@@ -1300,7 +1324,7 @@ def test_cmd_grant_applies_only_with_the_flag_and_needs_setfacl(tmp_path, monkey
     usr, _owners = _populated(tmp_path)
     render = _render(usr)
     calls: list[tuple[list[str], list[str]]] = []
-    common = dict(geteuid=lambda: OPERATOR_UID, setfacl=_fake_setfacl(calls))
+    common = dict(geteuid=os.geteuid, setfacl=_fake_setfacl(calls))
 
     assert tool.cmd_grant(render, "a0-spark", False, RUNTIME_UID, **common) == 0
     assert calls == [] and "plan only: nothing changed" in capsys.readouterr().out
@@ -1382,7 +1406,7 @@ def test_lane_request_shapes_are_one_token_and_provider_aware():
 def test_the_probe_discards_the_completion_and_reads_the_key_inside_the_container():
     tool = _load_tool("a0_instances_probe_script")
     script = tool.LANE_PROBE_SCRIPT
-    assert subprocess.run(["bash", "-n"], input=script, capture_output=True, text=True).returncode == 0
+    assert subprocess.run([_resolve_bash(), "-n"], input=script, capture_output=True, text=True).returncode == 0
     assert '-o /dev/null -w "%{http_code}"' in script
     assert "${!keyvar" in script, "the provider key is expanded in the container, never passed in"
 
@@ -1680,7 +1704,8 @@ def stage(tmp_path):
 
         def stage_render(self, **env_url: str) -> None:
             self.render.write_text(json.dumps(_render(self.usr, chat_url=env_url.get("chat", DEFAULT_CHAT_URL),
-                                                      utility_url=env_url.get("utility", DEFAULT_UTILITY_URL))))
+                                                      utility_url=env_url.get("utility", DEFAULT_UTILITY_URL))),
+                                   encoding="utf-8")
 
         def run(self, dry_run: str | None = None, **extra: str) -> subprocess.CompletedProcess:
             env = {**os.environ,
@@ -1694,9 +1719,9 @@ def stage(tmp_path):
                    "A0_TEST_OLLAMA_CID": "deadbeef0000",
                    # Never let a test wait in real time for a connector.
                    "A0_UP_WAIT": "1", "A0_PROVE_POLL": "0.05", **extra}
-            self.log.write_text("")
-            self.acl_log.write_text("")
-            return subprocess.run(["bash", str(UP_SCRIPT)], env=env, capture_output=True, text=True,
+            self.log.write_text("", encoding="utf-8")
+            self.acl_log.write_text("", encoding="utf-8")
+            return subprocess.run([_resolve_bash(), str(UP_SCRIPT)], env=env, capture_output=True, text=True,
                                   timeout=180)
 
         def calls(self) -> str:

@@ -114,7 +114,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
 USR_MOUNT_TARGET = "/a0/usr"
@@ -677,7 +677,11 @@ def cmd_grant(
     service: str,
     apply: bool,
     runtime_uid: int,
-    geteuid: Callable[[], int] = os.geteuid,
+    # Resolved at CALL time, not def time. ``= os.geteuid`` is a module-scope
+    # reference to a POSIX-only function: importing this module on Windows
+    # raised AttributeError before main() could run, and the windows-posix
+    # ratchet flags it fleet-wide.
+    geteuid: Optional[Callable[[], int]] = None,
     lstat: Callable[[str], Any] = os.lstat,
     walk: Callable[..., Any] = os.walk,
     makedirs: Callable[[str], None] = os.makedirs,
@@ -685,6 +689,14 @@ def cmd_grant(
 ) -> int:
     """``grant``: print the plan; apply it only with ``--apply``."""
     fields = instance_fields(render, service)
+    if geteuid is None:
+        geteuid = getattr(os, "geteuid", None)
+        if geteuid is None:
+            raise ToolError(
+                "grant needs os.geteuid (POSIX): run it on the Linux host, "
+                "not on Windows",
+                EXIT_DEAD,
+            )
     operator_uid = geteuid()
     plan = grant_plan(fields["a0_mounts"], operator_uid, runtime_uid, lstat=lstat, walk=walk)
     print(f"permissions plan: runtime uid {runtime_uid}, operator uid {operator_uid}")
