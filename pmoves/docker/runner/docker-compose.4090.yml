@@ -18,6 +18,14 @@
 # DNS resolution before starting. Enable Use system DNS in Docker Desktop
 # Settings -> Resources -> Network if the preflight DNS check fails.
 # The workflow is best-effort (failures do not block CI), so partial connectivity is safe.
+#
+# Runner names are STABLE: runner-N registers as pmoves-4090-runner-N, the same string
+# as its container_name, so a restart that re-registers lands on the SAME GitHub-side
+# entry instead of adding one. This file used to set RANDOM_RUNNER_SUFFIX to "true",
+# which minted a NEW runner name on every re-registration and left the previous one
+# offline for good. Kept in step with docker-compose.runner.yml (the cross-node
+# compose); the random suffix is an opt-in there and here:
+#   RUNNER_RANDOM_SUFFIX=true RUNNER_NAME_1= RUNNER_NAME_2=
 
 # Note on YAML merge keys: when a service redeclares `environment:` after
 # `<<: *runner-base`, the local mapping REPLACES the merged one. To preserve
@@ -38,7 +46,7 @@ x-runner-env: &runner-env
   RUNNER_SCOPE: repo
   LABELS: self-hosted,ai-lab,Linux,X64
   RUNNER_NAME_PREFIX: pmoves-4090
-  RANDOM_RUNNER_SUFFIX: "true"
+  RANDOM_RUNNER_SUFFIX: "${RUNNER_RANDOM_SUFFIX:-false}"
   RUNNER_WORKDIR: /tmp/pmoves-runner
   EPHEMERAL: "false"
   DISABLE_AUTO_UPDATE: "false"
@@ -53,6 +61,10 @@ services:
     environment:
       <<: *runner-env
       ACCESS_TOKEN: ${RUNNER_ACCESS_TOKEN}
+      # Stable GitHub-side name = this service's container_name. `${VAR-...}` uses ONE dash
+      # on purpose: an explicitly EMPTY override must stay empty (that is the
+      # random-suffix opt-in); `:-` would hand the slot name back.
+      RUNNER_NAME: "${RUNNER_NAME_1-pmoves-4090-runner-1}"
 
   runner-2:
     <<: *runner-base
@@ -63,3 +75,7 @@ services:
     environment:
       <<: *runner-env
       ACCESS_TOKEN: ${RUNNER_ACCESS_TOKEN}
+      # Stable GitHub-side name = this service's container_name. `${VAR-...}` uses ONE dash
+      # on purpose: an explicitly EMPTY override must stay empty (that is the
+      # random-suffix opt-in); `:-` would hand the slot name back.
+      RUNNER_NAME: "${RUNNER_NAME_2-pmoves-4090-runner-2}"

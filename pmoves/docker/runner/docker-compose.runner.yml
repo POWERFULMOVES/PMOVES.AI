@@ -16,10 +16,24 @@
 #   RUNNER_NODE          node sub-label + name prefix (default: host)  e.g. z890 / 4090
 #   RUNNER_ACCESS_TOKEN  GitHub PAT with repo scope (GITHUB_PAT / `gh auth token`)
 #   RUNNER_EXTRA_LABELS  optional extra labels (e.g. gpu,cuda)
+#   RUNNER_RANDOM_SUFFIX "true" opts back into a NEW random runner name per
+#                        (re)registration, the behavior until 2026-12-26. Only
+#                        takes effect together with an empty RUNNER_NAME_<slot>.
+#   RUNNER_NAME_<slot>   overrides a slot's runner name (slots: 1 and 2).
 #
 # The ${RUNNER_NODE} sub-label is what sync-secrets-local.yml targets, so the
 # node's local.env hydrates on THIS host. Names are node-scoped so multiple nodes
 # register distinct runners on the same repo.
+#
+# Runner names are STABLE: runner-N registers as pmoves-<node>-runner-N, the same
+# string as its container_name. The image passes RUNNER_NAME to config.sh
+# --replace, so a restart that re-registers lands on the SAME GitHub-side entry
+# instead of adding one. Until 2026-12 this file set RANDOM_RUNNER_SUFFIX to
+# "true": every re-registration minted a new name and left the previous one
+# offline for good (18 stale `pmoves-b850-<random>` rows were counted on
+# 2026-12-26). A non-empty RUNNER_NAME beats the suffix flag in the image, so
+# the opt-in is two settings:
+#   RUNNER_RANDOM_SUFFIX=true RUNNER_NAME_1= RUNNER_NAME_2= make -C pmoves gha-runner-up RUNNER_NODE=<node>
 # Token scope: repo. Do NOT use GH_PAT_PUBLISH. See WORKFLOW_RUNNER_MAP.md.
 
 x-runner-base: &runner-base
@@ -34,7 +48,7 @@ x-runner-env: &runner-env
   RUNNER_SCOPE: repo
   LABELS: "self-hosted,ai-lab,Linux,X64,${RUNNER_NODE:-host}${RUNNER_EXTRA_LABELS:+,${RUNNER_EXTRA_LABELS}}"
   RUNNER_NAME_PREFIX: "pmoves-${RUNNER_NODE:-host}"
-  RANDOM_RUNNER_SUFFIX: "true"
+  RANDOM_RUNNER_SUFFIX: "${RUNNER_RANDOM_SUFFIX:-false}"
   RUNNER_WORKDIR: /tmp/pmoves-runner
   EPHEMERAL: "false"
   DISABLE_AUTO_UPDATE: "false"
@@ -58,6 +72,10 @@ services:
       # The make target supplies whichever it could resolve; image prefers RUNNER_TOKEN.
       ACCESS_TOKEN: ${RUNNER_ACCESS_TOKEN:-}
       RUNNER_TOKEN: ${RUNNER_REG_TOKEN:-}
+      # Stable GitHub-side name = this service's container_name. `${VAR-...}` uses ONE dash
+      # on purpose: an explicitly EMPTY override must stay empty (that is the
+      # random-suffix opt-in); `:-` would hand the slot name back.
+      RUNNER_NAME: "${RUNNER_NAME_1-pmoves-${RUNNER_NODE:-host}-runner-1}"
 
   runner-2:
     <<: *runner-base
@@ -73,3 +91,7 @@ services:
       # The make target supplies whichever it could resolve; image prefers RUNNER_TOKEN.
       ACCESS_TOKEN: ${RUNNER_ACCESS_TOKEN:-}
       RUNNER_TOKEN: ${RUNNER_REG_TOKEN:-}
+      # Stable GitHub-side name = this service's container_name. `${VAR-...}` uses ONE dash
+      # on purpose: an explicitly EMPTY override must stay empty (that is the
+      # random-suffix opt-in); `:-` would hand the slot name back.
+      RUNNER_NAME: "${RUNNER_NAME_2-pmoves-${RUNNER_NODE:-host}-runner-2}"
