@@ -270,3 +270,34 @@ def test_post_note_retries_transient_then_raises_permanent(monkeypatch, tmp_path
     with pytest.raises(RuntimeError, match="bad request"):
         mod.post_note("http://nb", "t", "nb-1", "title", "content", embed=False)
     assert calls == [1]
+
+
+def test_post_note_retries_real_client_503(monkeypatch):
+    """Exercise the real NotebookClient error contract, not a hand-built exception."""
+    sys.path.insert(0, str(SCRIPTS))
+    sys.modules.pop("notebook_ingest_utils", None)
+    import notebook_ingest_utils as niu
+
+    posts = []
+    replies = [_FakeResponse(503, text="busy"), _FakeResponse(200, payload={"id": "src-9"})]
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        posts.append(url)
+        return replies.pop(0)
+
+    monkeypatch.setattr(niu.requests, "post", fake_post)
+    waits = []
+    monkeypatch.setattr(mod.time, "sleep", lambda s: waits.append(s))
+    assert mod.post_note("http://nb/api", "t", "nb-1", "title", "content", embed=False) == "src-9"
+    assert len(posts) == 2
+    assert waits == [1.5]
+
+
+def test_notebook_api_error_is_still_a_runtime_error():
+    sys.path.insert(0, str(SCRIPTS))
+    sys.modules.pop("notebook_ingest_utils", None)
+    import notebook_ingest_utils as niu
+
+    err = niu.NotebookAPIError("x", response=_FakeResponse(503))
+    assert isinstance(err, RuntimeError)
+    assert err.status_code == 503

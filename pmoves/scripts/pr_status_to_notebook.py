@@ -481,8 +481,10 @@ def post_note(api_base: str, token: str, notebook_id: str, title: str, content: 
         try:
             return client.create_source(source)
         except Exception as exc:  # noqa: BLE001 - retried only when transient
-            response = getattr(exc, "response", None)
-            status = getattr(response, "status_code", None)
+            # NotebookAPIError carries status_code; also accept a bare .response.
+            status = getattr(exc, "status_code", None)
+            if status is None:
+                status = getattr(getattr(exc, "response", None), "status_code", None)
             if status in {429, 502, 503, 504} and attempt < 2:
                 time.sleep(1.5 * (2 ** attempt))
                 continue

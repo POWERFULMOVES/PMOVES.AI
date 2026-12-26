@@ -32,6 +32,18 @@ class NotebookSource:
         return f"title:{self.title.lower().strip()}"
 
 
+class NotebookAPIError(RuntimeError):
+    """An Open Notebook HTTP error that keeps the status for callers that retry.
+
+    Subclasses RuntimeError so existing ``except RuntimeError`` callers are unchanged.
+    """
+
+    def __init__(self, message: str, response: object = None) -> None:
+        super().__init__(message)
+        self.response = response
+        self.status_code = getattr(response, "status_code", None)
+
+
 class NotebookClient:
     def __init__(self, api_base: str, token: str) -> None:
         self.api_base = api_base.rstrip("/") + "/api"
@@ -89,6 +101,9 @@ class NotebookClient:
             f"{self.api_base}/sources/json", json=payload, headers=self.headers, timeout=60
         )
         if resp.status_code >= 300:
-            raise RuntimeError(f"Notebook source creation failed: {resp.status_code} {resp.text}")
+            raise NotebookAPIError(
+                f"Notebook source creation failed: {resp.status_code} {resp.text}",
+                response=resp,
+            )
         data = resp.json()
         return data.get("id")
