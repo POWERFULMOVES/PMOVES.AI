@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 import yaml
 from pmoves.tools.bash_resolver import resolve_bash  # never System32's WSL stub
+from pmoves.tests.compose_yaml import load_compose_file
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _MATRIX = _REPO_ROOT / ".github" / "workflows" / "integrations-ghcr.matrix.json"
@@ -71,9 +72,7 @@ def test_pmoves_yt_builds_from_the_fork_not_the_shim() -> None:
 
 def test_pmoves_yt_matches_the_compose_build_recipe() -> None:
     """Published and local-build paths must not drift into different images."""
-    compose = yaml.safe_load(
-        (_REPO_ROOT / "pmoves" / "docker-compose.yml").read_text(encoding="utf-8")
-    )
+    compose = load_compose_file(_REPO_ROOT / "pmoves" / "docker-compose.yml")
     build = compose["services"]["pmoves-yt"]["build"]
     # compose paths are relative to pmoves/; the matrix's are repo-root relative
     assert build["context"] == "../PMOVES.YT"

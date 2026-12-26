@@ -9,9 +9,9 @@ neo4j-tailnet forwarder (docker-compose.neo4j-tailnet.yml, #3201), which forward
 """
 
 import pytest
-import yaml
 
 from _smoke_helpers import PMOVES_DIR
+from pmoves.tests.compose_yaml import load_compose_file
 
 
 COMPOSE = PMOVES_DIR / "docker-compose.yml"
@@ -20,7 +20,7 @@ FORWARDER = PMOVES_DIR / "docker-compose.neo4j-tailnet.yml"
 
 @pytest.mark.smoke
 def test_neo4j_publishes_no_host_port() -> None:
-    svc = yaml.safe_load(COMPOSE.read_text())["services"]["neo4j"]
+    svc = load_compose_file(COMPOSE)["services"]["neo4j"]
     assert "ports" not in svc, "Neo4j is internal-only; use the neo4j-tailnet forwarder"
 
 

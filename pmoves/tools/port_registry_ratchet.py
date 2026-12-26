@@ -53,10 +53,12 @@ skip. A gate that cannot measure its input must not report success.
 SCOPE
 -----
 The house scope: ``pmoves/docker-compose*.yml`` plus ``pmoves/compose/*.yml``
--- the SAME files ``get_all_compose_files()`` collects in
+plus ``EXPLICIT_SCOPE_FILES`` under ``pmoves/docker-compose/`` (currently
+``vllm-models.yml`` and ``hf-mcp-server.yml``) -- the SAME files
+``get_all_compose_files()`` collects in
 ``pmoves/tests/smoke/test_port_conflicts.py``, so this gate and the house
 test measure the same thing. Files outside it (pmoves/monitoring/,
-pmoves/integrations/, pmoves/docker/, ...) are separate deployables; their
+pmoves/integrations/, pmoves/docker/) are separate deployables; their
 count is printed on every run so the boundary of the audit is a measured
 number rather than an assertion.
 
@@ -185,6 +187,20 @@ def resolve_host_slot(slot: str) -> tuple[int | None, str | None, bool]:
     return None, None, False
 
 
+# Compose files that live under `pmoves/docker-compose/` and ARE in scope.
+# The directory name is NOT matched by `docker-compose*.yml`, so these are
+# named explicitly. `hf-mcp-server.yml` is a standalone single-service
+# deployable; it USED to publish a bare literal host port 8096 that
+# duplicated `headscale` (docker-compose.remote.yml) and was excluded for
+# that reason. Its published host port is now ${HF_MCP_SERVER_PORT:-8203}
+# -- the same registry slot as the in-scope declaration in
+# docker-compose.agents.yml / docker-compose.yml -- so the file is in scope.
+EXPLICIT_SCOPE_FILES = (
+    "docker-compose/vllm-models.yml",
+    "docker-compose/hf-mcp-server.yml",
+)
+
+
 def compose_files(root: Path | None = None) -> list[Path]:
     """The house scope -- see the module docstring.
 
@@ -193,9 +209,11 @@ def compose_files(root: Path | None = None) -> list[Path]:
     that can only ever run against one tree cannot be tested at all.
     """
     base = (root or REPO_ROOT) / "pmoves"
+    extra = [base / rel for rel in EXPLICIT_SCOPE_FILES if (base / rel).is_file()]
     return sorted(
         [p for p in base.glob("docker-compose*.yml") if p.is_file()]
         + [p for p in (base / "compose").glob("*.yml") if p.is_file()]
+        + [p for p in extra if p.is_file()]
     )
 
 
@@ -204,7 +222,14 @@ def out_of_scope_count(root: Path | None = None) -> int:
     repo = root or REPO_ROOT
     in_scope = {p.resolve() for p in compose_files(repo)}
     count = 0
-    for p in repo.rglob("docker-compose*.yml"):
+    # `docker-compose*.yml` does NOT match `pmoves/docker-compose/<name>.yml`
+    # (the pattern is the FILE name, not the directory), so the nested
+    # deployables under `pmoves/docker-compose/` have to be collected
+    # separately -- otherwise the out-of-scope figure is blind to exactly
+    # the files `EXPLICIT_SCOPE_FILES` names and its exclusions.
+    candidates = list(repo.rglob("docker-compose*.yml"))
+    candidates += list((repo / "pmoves" / "docker-compose").glob("*.yml"))
+    for p in candidates:
         if ".git" in p.parts or "node_modules" in p.parts:
             continue
         try:

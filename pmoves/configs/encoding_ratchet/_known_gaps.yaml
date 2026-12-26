@@ -301,11 +301,11 @@ known_gaps:
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
   tests/fresh_start/test_env_layout.py:
-    count: 7
+    count: 5
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
   tests/fresh_start/test_fresh_deployment.py:
-    count: 2
+    count: 1
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
   tests/hardening/test_docker_hardening.py:
@@ -357,19 +357,11 @@ known_gaps:
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
   tests/smoke/test_neo4j_dual_ports.py:
-    count: 3
-    reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
-      cp1252 class)
-  tests/smoke/test_service_contracts.py:
     count: 2
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
   tests/smoke/test_supabase_network.py:
     count: 1
-    reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
-      cp1252 class)
-  tests/smoke/test_tensorzero_gateway.py:
-    count: 2
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
   tests/test_2985_tracked_config_no_literal_secrets.py:
@@ -409,7 +401,7 @@ known_gaps:
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
   tests/test_neo4j_compose_contract.py:
-    count: 4
+    count: 2
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
   tests/test_neo4j_container_safety.py:
@@ -429,7 +421,7 @@ known_gaps:
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
   tests/test_neo4j_tailnet_forwarder.py:
-    count: 6
+    count: 4
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
   tests/test_ollama_docker_bridge.py:
@@ -449,7 +441,7 @@ known_gaps:
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
   tests/test_published_ports_need_a_non_internal_network.py:
-    count: 3
+    count: 2
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
   tests/test_runbook_drift_probe.py:

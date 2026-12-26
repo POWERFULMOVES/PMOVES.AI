@@ -13,7 +13,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
+
+from pmoves.tests.compose_yaml import load_compose_file
 
 PMOVES = Path(__file__).resolve().parents[2]
 FILES = ("docker-compose.yml", "docker-compose.agents.yml")
@@ -21,7 +22,7 @@ SERVICES = ("hi-rag-gateway-v2", "hi-rag-gateway-v2-gpu", "mesh-agent")
 
 
 def _env(name: str, service: str) -> list[str]:
-    svc = yaml.safe_load((PMOVES / name).read_text(encoding="utf-8"))["services"][service]
+    svc = load_compose_file(PMOVES / name)["services"][service]
     env = svc.get("environment") or []
     assert isinstance(env, list), f"{name}:{service} environment is expected in list form"
     return env

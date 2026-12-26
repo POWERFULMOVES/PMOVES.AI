@@ -24,7 +24,12 @@ services:
     image: pmoves/hf-mcp-server:latest
     container_name: pmoves-hf-mcp-server
     ports:
-      - "8096:8096"
+      # Host port comes from the canonical registry slot HF_MCP_SERVER_PORT
+      # (pmoves/configs/ports.yaml), matching the in-scope declaration in
+      # docker-compose.agents.yml / docker-compose.yml. 8096 is the CONTAINER
+      # port only; publishing it on the host collided with headscale
+      # (docker-compose.remote.yml, HEADSCALE_PORT).
+      - "${HF_MCP_SERVER_PORT:-8203}:8096"
     # Container Hardening (Python API service pattern)
     user: "65532:65532"
     read_only: true

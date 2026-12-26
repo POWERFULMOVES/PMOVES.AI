@@ -151,7 +151,7 @@ docker compose -f pmoves/docker-compose/hf-mcp-server.yml up -d
 
 Verify it's running:
 ```bash
-curl http://localhost:8096/healthz
+curl http://localhost:8203/healthz
 ```
 
 ### 3. Start vLLM Services (Optional)
@@ -272,7 +272,7 @@ This will:
 
 ```bash
 # Check health
-curl http://localhost:8096/healthz
+curl http://localhost:8203/healthz
 
 # Check logs
 docker logs pmoves-hf-mcp-server
@@ -312,7 +312,7 @@ export HUGGINGFACE_HUB_TOKEN=your_token
 python -c "import tomllib; tomllib.load('pmoves/tensorzero/config/tensorzero.toml')"
 
 # Check model availability
-curl http://localhost:8096/api/models
+curl http://localhost:8203/api/models
 ```
 
 ### BoTZ Components Not Using Local Models
@@ -378,7 +378,7 @@ Convert HF models to GGUF for Ollama:
 
 ```bash
 # Use HF MCP server
-curl -X POST http://localhost:8096/api/model/convert-gguf \
+curl -X POST http://localhost:8203/api/model/convert-gguf \
   -H "Content-Type: application/json" \
   -d '{"model_id": "org/model", "quantize": "q4_k_m"}'
 ```

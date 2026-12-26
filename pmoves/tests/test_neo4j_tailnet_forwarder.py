@@ -25,13 +25,14 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
+
+from pmoves.tests.compose_yaml import load_compose_file
 
 PMOVES = Path(__file__).resolve().parents[1]
 OVERLAY = PMOVES / "docker-compose.neo4j-tailnet.yml"
 SERVE = PMOVES / "config" / "tailscale" / "neo4j-tailnet-serve.json"
 
-SVC = yaml.safe_load(OVERLAY.read_text())["services"]["neo4j-tailnet"]
+SVC = load_compose_file(OVERLAY)["services"]["neo4j-tailnet"]
 ENV = dict(e.split("=", 1) for e in SVC["environment"])
 
 
@@ -101,7 +102,7 @@ def test_up_uses_no_deps_and_a_graph_front_preflight():
 
 
 def test_the_state_volume_cannot_be_wiped_by_volume_reset_neo4j():
-    vols = yaml.safe_load(OVERLAY.read_text())["volumes"]
+    vols = load_compose_file(OVERLAY)["volumes"]
     for name in vols:
         full = f"pmoves_{name}"
         assert not re.search(r"(^pmoves_.*neo4j|neo4j$)", full), full

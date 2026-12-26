@@ -28,6 +28,8 @@ known_road_domains:
 overlays:
   - name: a0-elder-melchor
     canonical_path: pmoves/docker-compose.a0-elder-melchor.yml
+  - name: a0-instances
+    canonical_path: pmoves/docker-compose.a0-instances.yml
   - name: activepieces
     canonical_path: pmoves/docker-compose.activepieces.yml
   - name: agent-zero-darkxside-vm
@@ -126,6 +128,8 @@ overlays:
     canonical_path: pmoves/docker-compose.ui.yml
   - name: ultimate-tts-studio
     canonical_path: pmoves/docker-compose.ultimate-tts-studio.yml
+  - name: vllm
+    canonical_path: pmoves/docker-compose.vllm.yml
   - name: voice
     canonical_path: pmoves/docker-compose.voice.yml
   - name: vps.override
@@ -2222,6 +2226,27 @@ unmapped_compose_keys:
   - overlay: a0-elder-melchor
     compose_key: security_opt
     path: pmoves/docker-compose.a0-elder-melchor.yml
+  - overlay: a0-instances
+    compose_key: a0-cartographer
+    path: pmoves/docker-compose.a0-instances.yml
+  - overlay: a0-instances
+    compose_key: a0-darkxside
+    path: pmoves/docker-compose.a0-instances.yml
+  - overlay: a0-instances
+    compose_key: a0-spark
+    path: pmoves/docker-compose.a0-instances.yml
+  - overlay: a0-instances
+    compose_key: cap_drop
+    path: pmoves/docker-compose.a0-instances.yml
+  - overlay: a0-instances
+    compose_key: env_file
+    path: pmoves/docker-compose.a0-instances.yml
+  - overlay: a0-instances
+    compose_key: group_add
+    path: pmoves/docker-compose.a0-instances.yml
+  - overlay: a0-instances
+    compose_key: security_opt
+    path: pmoves/docker-compose.a0-instances.yml
   - overlay: activepieces
     compose_key: activepieces-app
     path: pmoves/docker-compose.activepieces.yml
@@ -2240,6 +2265,9 @@ unmapped_compose_keys:
   - overlay: agent-zero-darkxside-vm
     compose_key: pmoves-net
     path: pmoves/docker-compose.agent-zero-darkxside-vm.yml
+  - overlay: agent-zero-instances
+    compose_key: agent-zero-cartographer-inst
+    path: pmoves/docker-compose.agent-zero-instances.yml
   - overlay: agent-zero-instances
     compose_key: agent-zero-darkxside-inst
     path: pmoves/docker-compose.agent-zero-instances.yml
@@ -3068,6 +3096,15 @@ unmapped_compose_keys:
   - overlay: ultimate-tts-studio
     compose_key: ultimate-tts-studio
     path: pmoves/docker-compose.ultimate-tts-studio.yml
+  - overlay: vllm
+    compose_key: security_opt
+    path: pmoves/docker-compose.vllm.yml
+  - overlay: vllm
+    compose_key: tmpfs
+    path: pmoves/docker-compose.vllm.yml
+  - overlay: vllm
+    compose_key: vllm
+    path: pmoves/docker-compose.vllm.yml
   - overlay: voice
     compose_key: api_tier
     path: pmoves/docker-compose.voice.yml

@@ -10,7 +10,8 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
+
+from pmoves.tests.compose_yaml import load_compose_file
 
 PMOVES = Path(__file__).resolve().parents[1]
 VENDOR = "neo4j:5.26.30-community@sha256:037cf5756f0135cbfd66b739b6df7c7c4bb100f9ce11602f6f9538e17e02c74d"
@@ -23,7 +24,7 @@ PEND = pytest.mark.xfail(strict=True, reason=PENDING) if PENDING else (lambda f:
 
 
 def _svc(name: str = "docker-compose.yml", service: str = "neo4j") -> dict:
-    return yaml.safe_load((PMOVES / name).read_text())["services"][service]
+    return load_compose_file(PMOVES / name)["services"][service]
 
 
 def _env(svc: dict) -> dict[str, str]:
@@ -92,7 +93,7 @@ def test_logs_have_a_named_volume(f):
 @PEND
 @pytest.mark.parametrize("f", ("docker-compose.yml", "docker-compose.base.yml"))
 def test_logs_volume_is_declared(f):
-    assert "neo4j-logs" in (yaml.safe_load((PMOVES / f).read_text()).get("volumes") or {})
+    assert "neo4j-logs" in (load_compose_file(PMOVES / f).get("volumes") or {})
 
 
 @PEND

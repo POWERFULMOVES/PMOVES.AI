@@ -38,6 +38,9 @@ from urllib.parse import urlparse
 import pytest
 import yaml
 
+from pmoves.tests.compose_yaml import load_compose_file
+from pmoves.tools.bash_resolver import resolve_bash  # never System32's WSL stub
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PMOVES = REPO_ROOT / "pmoves"
 BASE = PMOVES / "docker-compose.base.yml"
@@ -49,13 +52,15 @@ UP_SCRIPT = PMOVES / "scripts" / "a0_instance_up.sh"
 PRESETS_DIR = PMOVES / "config" / "agent-zero"
 DOCS_PAGE = PMOVES / "docs" / "operations" / "A0_INSTANCES.md"
 
-INSTANCES = ("a0-darkxside", "a0-spark")
+INSTANCES = ("a0-darkxside", "a0-spark", "a0-cartographer")
 # stamp -> (compose service, usr-dir var, api port var, ui port var, bind var, api, ui)
 CONTRACT = {
     "a0-darkxside": ("a0-darkxside", "A0_DARKXSIDE_USR_DIR", "A0_DARKXSIDE_PORT",
                      "A0_DARKXSIDE_UI_PORT", "A0_DARKXSIDE_BIND", 8380, 8381),
     "a0-spark": ("a0-spark", "A0_SPARK_USR_DIR", "A0_SPARK_PORT",
                  "A0_SPARK_UI_PORT", "A0_SPARK_BIND", 8480, 8481),
+    "a0-cartographer": ("a0-cartographer", "A0_CARTOGRAPHER_USR_DIR", "A0_CARTOGRAPHER_PORT",
+                        "A0_CARTOGRAPHER_UI_PORT", "A0_CARTOGRAPHER_BIND", 8580, 8581),
 }
 STOCK_API_PORT, STOCK_UI_PORT = 8080, 8081
 OLLAMA_SERVICE = "pmoves-ollama"
@@ -98,7 +103,7 @@ def _binds(service: dict[str, Any]) -> dict[str, str]:
 
 
 def _overlay() -> dict[str, Any]:
-    return _load(OVERLAY)["services"]
+    return load_compose_file(OVERLAY)["services"]
 
 
 def _ports(service: dict[str, Any]) -> list[dict[str, str]]:
@@ -137,7 +142,7 @@ def _load_models_sync():
 # --- shape ------------------------------------------------------------------
 
 
-def test_overlay_declares_exactly_the_two_instances_as_image_only_services():
+def test_overlay_declares_exactly_the_three_instances_as_image_only_services():
     services = _overlay()
     assert sorted(services) == sorted(INSTANCES)
     for name, service in services.items():
@@ -158,7 +163,7 @@ def test_env_chain_is_the_stock_agent_tier(name):
     assert {"NET_BIND_SERVICE", "CHOWN", "SETGID", "SETUID"} == set(service["cap_add"])
     # Soft defaults only: a `${VAR:?}` guard resolves project-wide and blocks
     # every compose invocation on a node without that variable.
-    raw = yaml.safe_load(OVERLAY.read_text(encoding="utf-8"))["services"][name]["environment"]
+    raw = _overlay()[name]["environment"]
     assert not any(":?" in str(item) for item in raw)
 
 
@@ -170,13 +175,15 @@ def test_every_volume_root_is_isolated_from_the_other_instances():
     """
     targets = ("/a0/usr", "/a0/memory", "/a0/knowledge")
     others: dict[str, set[str]] = {
-        "agent-zero": {_binds(_load(AGENTS)["services"]["agent-zero"])[t] for t in targets},
+        "agent-zero": {_binds(load_compose_file(AGENTS)["services"]["agent-zero"])[t] for t in targets},
     }
     for sidecar, compose in (("agent-zero-darkxside", "docker-compose.darkxside-sidecar.yml"),
                              ("agent-zero-spark", "docker-compose.spark-sidecar.yml")):
-        others[sidecar] = {_binds(_load(PMOVES / compose)["services"][sidecar])[t] for t in targets}
+        others[sidecar] = {_binds(load_compose_file(PMOVES / compose)["services"][sidecar])[t] for t in targets}
     roots = {name: {_binds(_overlay()[name])[t] for t in targets} for name in INSTANCES}
-    assert not (roots["a0-darkxside"] & roots["a0-spark"]), "the two new instances share a root"
+    for i, a in enumerate(INSTANCES):
+        for b in INSTANCES[i + 1:]:
+            assert not (roots[a] & roots[b]), f"{a} and {b} share a root"
     for name in INSTANCES:
         for other, paths in others.items():
             assert not (roots[name] & paths), f"{name} shares a data root with {other}"
@@ -213,7 +220,7 @@ def test_the_offset_pairs_do_not_collide_and_the_200_slot_is_taken():
         for slot, spec in (entry.get("slots") or {}).items():
             if spec.get("host_port"):
                 claimed.setdefault(int(spec["host_port"]), []).append(f"{svc}.{slot}")
-    for port in (8380, 8381, 8480, 8481):
+    for port in (8380, 8381, 8480, 8481, 8580, 8581):
         mine = [c for c in claimed[port] if c.split(".")[0] in INSTANCES]
         assert mine and all(c.split(".")[0] in INSTANCES for c in claimed[port]), (port, claimed[port])
     assert any("invidious-companion-proxy" in c for c in claimed[8281])
@@ -579,7 +586,8 @@ def test_identity_labels_are_declared_identities_and_invent_nothing():
         labels = service["labels"]
         label = labels["com.pmoves.identity"]
         assert label in by_canonical, f"{name}: {label!r} is not a declared identity"
-        assert label == {"a0-darkxside": "darkxside", "a0-spark": "spark-a0"}[name]
+        assert label == {"a0-darkxside": "darkxside", "a0-spark": "spark-a0",
+                          "a0-cartographer": "a0-cartographer"}[name]
         assert labels["com.pmoves.harness"] in harnesses
         assert labels["com.pmoves.agent"] in agents
         assert labels["com.pmoves.a0.instance"] == name
@@ -740,7 +748,7 @@ def test_up_script_checks_the_lane_before_anything_and_starts_last():
     if shutil.which("bash") is None:
         pytest.skip("bash not available")
     text = UP_SCRIPT.read_text(encoding="utf-8")
-    assert subprocess.run(["bash", "-n", str(UP_SCRIPT)], capture_output=True, text=True).returncode == 0
+    assert subprocess.run([resolve_bash(), "-n", str(UP_SCRIPT)], capture_output=True, text=True).returncode == 0
     body = _script_body()
 
     def at(pattern: str) -> list[int]:
@@ -978,7 +986,7 @@ def test_tool_output_evals_in_strict_bash_including_an_empty_list(capsys, monkey
         monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(doc)))
         assert tool.main(["fields", "a0-spark"]) == 0
         script = probe.replace("__FIELDS__", capsys.readouterr().out)
-        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+        return subprocess.run([resolve_bash(), "-c", script], capture_output=True, text=True, timeout=60)
 
     ok = run(RENDER)
     assert ok.returncode == 0, ok.stderr
@@ -1108,7 +1116,8 @@ def test_only_service_keys_count_as_compose_services(tree):
     tool = _load_tool("a0_instances_lane_services")
     # (the tree also holds the real instances overlay, hence the two a0-* names)
     assert tool.declared_compose_services(tree) == {"pmoves-ollama", "tensorzero-gateway",
-                                                    "a0-darkxside", "a0-spark"}
+                                                    "a0-darkxside", "a0-spark",
+                                                    "a0-cartographer"}
 
 
 def test_lane_separates_compose_services_from_external_and_host_only_hosts(tree, tmp_path, capsys):
@@ -1288,19 +1297,34 @@ def test_grant_reports_a_root_owned_entry_inside_an_operator_dir_without_failing
 def test_grant_failure_shows_setfacls_own_stderr(tmp_path):
     """The informational finding: `2>/dev/null` on setfacl hid the real reason."""
     tool = _load_tool("a0_instances_grant_stderr")
-    usr, _owners = _populated(tmp_path)
-    plan = tool.grant_plan([str(usr)], OPERATOR_UID, RUNTIME_UID)
+    usr, owners = _populated(tmp_path)
+    plan = tool.grant_plan([str(usr)], OPERATOR_UID, RUNTIME_UID,
+                           lstat=_lstat_with_owners(owners))
+    assert not plan["fatal"], "the plan must reach setfacl, not stop on ownership"
     with pytest.raises(tool.ToolError, match="Operation not permitted") as caught:
         tool.apply_grant(plan, RUNTIME_UID, setfacl=_fake_setfacl([], fail="setfacl: x: Operation not permitted"))
     assert caught.value.code == 1
 
 
+def _stub_setfacl_on_path(tmp_path: Path, monkeypatch) -> None:
+    """Put an executable `setfacl` on PATH, so the missing-binary probe does not
+    depend on whether the host has the `acl` package installed."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    stub = bindir / "setfacl"
+    stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bindir))
+
+
 def test_cmd_grant_applies_only_with_the_flag_and_needs_setfacl(tmp_path, monkeypatch, capsys):
     tool = _load_tool("a0_instances_grant_cmd")
-    usr, _owners = _populated(tmp_path)
+    usr, owners = _populated(tmp_path)
     render = _render(usr)
     calls: list[tuple[list[str], list[str]]] = []
-    common = dict(geteuid=lambda: OPERATOR_UID, setfacl=_fake_setfacl(calls))
+    _stub_setfacl_on_path(tmp_path, monkeypatch)
+    common = dict(geteuid=lambda: OPERATOR_UID, lstat=_lstat_with_owners(owners),
+                  setfacl=_fake_setfacl(calls))
 
     assert tool.cmd_grant(render, "a0-spark", False, RUNTIME_UID, **common) == 0
     assert calls == [] and "plan only: nothing changed" in capsys.readouterr().out
@@ -1382,7 +1406,7 @@ def test_lane_request_shapes_are_one_token_and_provider_aware():
 def test_the_probe_discards_the_completion_and_reads_the_key_inside_the_container():
     tool = _load_tool("a0_instances_probe_script")
     script = tool.LANE_PROBE_SCRIPT
-    assert subprocess.run(["bash", "-n"], input=script, capture_output=True, text=True).returncode == 0
+    assert subprocess.run([resolve_bash(), "-n"], input=script, capture_output=True, text=True).returncode == 0
     assert '-o /dev/null -w "%{http_code}"' in script
     assert "${!keyvar" in script, "the provider key is expanded in the container, never passed in"
 
@@ -1680,7 +1704,8 @@ def stage(tmp_path):
 
         def stage_render(self, **env_url: str) -> None:
             self.render.write_text(json.dumps(_render(self.usr, chat_url=env_url.get("chat", DEFAULT_CHAT_URL),
-                                                      utility_url=env_url.get("utility", DEFAULT_UTILITY_URL))))
+                                                      utility_url=env_url.get("utility", DEFAULT_UTILITY_URL))),
+                                   encoding="utf-8")
 
         def run(self, dry_run: str | None = None, **extra: str) -> subprocess.CompletedProcess:
             env = {**os.environ,
@@ -1694,9 +1719,9 @@ def stage(tmp_path):
                    "A0_TEST_OLLAMA_CID": "deadbeef0000",
                    # Never let a test wait in real time for a connector.
                    "A0_UP_WAIT": "1", "A0_PROVE_POLL": "0.05", **extra}
-            self.log.write_text("")
-            self.acl_log.write_text("")
-            return subprocess.run(["bash", str(UP_SCRIPT)], env=env, capture_output=True, text=True,
+            self.log.write_text("", encoding="utf-8")
+            self.acl_log.write_text("", encoding="utf-8")
+            return subprocess.run([resolve_bash(), str(UP_SCRIPT)], env=env, capture_output=True, text=True,
                                   timeout=180)
 
         def calls(self) -> str:

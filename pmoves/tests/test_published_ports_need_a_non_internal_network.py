@@ -25,8 +25,8 @@ that must stay non-internal -- the ones every published service relies on.
 
 Scope, stated rather than implied: only the default STACK_FILES are scanned;
 other overlays (per-node, vps, elder-melchor, …) are not, and compose's
-`!reset`/`!override` merge tags are not modelled (yaml.safe_load would refuse
-them; none of the scanned files uses them today).
+`!reset`/`!override` merge tags are not modelled (compose's merge semantics
+would replace/append; none of the scanned files uses them today).
 
 KNOWN_VIOLATORS are the services that already break the rule on main. They are
 recorded, not silently passed: each is xfail(strict=True), so FIXING one turns
@@ -38,7 +38,8 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
+
+from pmoves.tests.compose_yaml import load_compose_file
 
 PMOVES = Path(__file__).resolve().parents[1]
 
@@ -106,7 +107,7 @@ def _stack() -> tuple[dict, dict]:
     services: dict[str, dict] = {}
     networks: dict[str, bool] = {}   # keyed by the compose KEY services reference
     for f in _stack_files():
-        doc = yaml.safe_load((PMOVES / f).read_text()) or {}
+        doc = load_compose_file(PMOVES / f) or {}
         for key, spec in (doc.get("networks") or {}).items():
             spec = spec or {}
             real = spec.get("name") or key

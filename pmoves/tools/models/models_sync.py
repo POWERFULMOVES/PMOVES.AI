@@ -448,6 +448,7 @@ A0_INSTANCE_USR_ENV = {
     # stamp and rewrites Default (archive kept) -- see A0_INSTANCES.md.
     "a0-darkxside": "A0_DARKXSIDE_USR_DIR",
     "a0-spark": "A0_SPARK_USR_DIR",
+    "a0-cartographer": "A0_CARTOGRAPHER_USR_DIR",
 }
 
 # A0 v2 contract: the first preset is "Default". Without one, A0's startup

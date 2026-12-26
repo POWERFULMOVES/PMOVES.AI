@@ -1,0 +1,98 @@
+# PMOVES.AI — vLLM OpenAI-compatible server (compose overlay)
+#
+# Standalone overlay that puts a vLLM server on the stack network under the
+# service name `vllm`, which is the hostname the CARTOGRAPHER preset already
+# points at: http://vllm:8000/v1 (container port 8000, container-internal).
+#
+# MEASURED 2026-12-26 — DECLARED, NOT RUNNING:
+#   * no vllm service existed in the main compose stack (only a bare profile
+#     name in docker-compose.vps.override.yml), and
+#   * nothing was listening on 8000 or 8090. Host port 8000 is Supabase Kong
+#     (SUPABASE_KONG_PROXY_PORT, docker-compose.core.yml); 8090 is
+#     RETRIEVAL_EVAL_PORT. Neither may be reused by vLLM.
+#
+# Host port: 8132 — unclaimed in pmoves/configs/ports.yaml and in every
+# compose file in the tree at the time of writing. Registered in the same file
+# under service `vllm` slot `VLLM_HOST_PORT`; the ratchet keys the registry by
+# (compose service name, ${VAR} name), so the pair must stay in lock-step.
+#
+# Flags are taken from the fold-in fork Pmoves-vllm-skills
+# (vllm-project/vllm-skills, Apache-2.0),
+# plugins/vllm-skills/skills/vllm-deploy-docker/SKILL.md:
+#   * --gpus all  -> deploy.resources.reservations.devices (nvidia, gpu)
+#                    (the SKILL notes `--runtime nvidia` is deprecated)
+#   * --ipc=host  -> ipc: host  (PyTorch/vLLM shared memory)
+#   * -v ~/.cache/huggingface:/root/.cache/huggingface  -> HF cache mount
+#   * --env HF_TOKEN  -> HF_TOKEN (secret; never a literal in this file)
+#   * --model <MODEL_ID> --port 8000 -> command below
+#
+# PRECONDITION (see docs/operations/VLLM_LOCAL_SERVE_PRECONDITION.md):
+# a GPU node with nvidia-container-toolkit and the model weights. Until a live
+# `GET /v1/models` answers, the service is NOT running. Start it only via the
+# Known Road: `make -C pmoves up-vllm-server` and prove it with
+# `make -C pmoves smoke-vllm-models`.
+
+services:
+  vllm:
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
+    container_name: pmoves-vllm
+    restart: unless-stopped
+    # GPU lane only: `--profile gpu` (test_gpu_profile_naming_consistent
+    # permits only the standard `gpu` profile name).
+    profiles: ["gpu"]
+    # SKILL: --ipc=host so PyTorch and vLLM can share host shared memory.
+    ipc: host
+    command: >
+      --model ${VLLM_MODEL:-deepseek-v4.1-flash}
+      --served-model-name ${VLLM_SERVED_MODEL_NAME:-deepseek-v4.1-flash}
+      --host 0.0.0.0
+      --port 8000
+      --gpu-memory-utilization ${VLLM_GPU_MEMORY_UTILIZATION:-0.90}
+    ports:
+      # Host 8132 (NOT 8000/8090) -> container 8000. Loopback-bound by
+      # default; the preset reaches it over the stack network as vllm:8000.
+      - ${VLLM_BIND:-127.0.0.1}:${VLLM_HOST_PORT:-8132}:8000
+    environment:
+      - HF_HOME=/root/.cache/huggingface
+      - HF_HUB_ENABLE_HF_TRANSFER=1
+      - PYTHONUNBUFFERED=1
+      # Secret is injected by the env chain, never written here.
+      - HF_TOKEN=${HF_TOKEN:-}
+    volumes:
+      # SKILL: mount the HF cache so weights are not re-downloaded.
+      - ${VLLM_HF_CACHE:-/mnt/models/hf}:/root/.cache/huggingface
+    # Container hardening — the GPU-service pattern already used in
+    # docker-compose/vllm-models.yml, and the five properties
+    # tools/compose_hardening_ratchet.py checks (user, read_only, cap_drop ALL,
+    # no-new-privileges, resource limits).
+    user: "65532:65532"
+    read_only: true
+    tmpfs:
+      - /tmp:size=2G,mode=1777
+      - /dev/shm:size=16G  # vLLM/PyTorch shared memory (see ipc: host)
+      # NOTE: no tmpfs at /root/.cache — it would sit above the HF cache
+      # volume at /root/.cache/huggingface and shadow the weights. The
+      # mounted HF cache IS the writable directory HF_HOME resolves into.
+      # That /root itself is read-only under read_only:true is the point.
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - pmoves_external  # HF weights download / model registry egress
+    healthcheck:
+      # vLLM's OpenAI-compatible route; the same probe the smoke target uses.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/v1/models >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+    deploy:
+      resources:
+        limits:
+          cpus: ${VLLM_CPU_LIMIT:-8.0}
+          memory: ${VLLM_MEMORY_LIMIT:-32G}
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
