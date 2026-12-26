@@ -65,16 +65,56 @@ class GitHubClient:
 
         # Fall back to file (Docker secrets)
         try:
-            with open(self.pat_file, "r") as f:
+            with open(self.pat_file, "r", encoding="utf-8") as f:
                 self._pat = f.read().strip()
-            logger.debug(f"Loaded GitHub PAT from file: {self.pat_file}")
-            return bool(self._pat)
         except FileNotFoundError:
-            logger.error(f"GitHub PAT not found: GITHUB_PAT env var not set and {self.pat_file} not found")
+            self._pat = None
+            logger.error(
+                f"GitHub PAT not found: GITHUB_PAT env var not set and "
+                f"{self.pat_file} does not exist"
+            )
+            return False
+        except IsADirectoryError:
+            # The bind-mount failure seen on PMOVES-SPARK: the compose file
+            # bind-mounts ./secrets/github_pat and, when that host file is
+            # absent, Docker creates an empty DIRECTORY at the target. An
+            # operator-side precondition, so: one line, no traceback.
+            self._pat = None
+            logger.error(
+                f"GitHub PAT not available: {self.pat_file} is a directory, "
+                f"not a file - supply the host file the compose volume mount "
+                f"expects, or set GITHUB_PAT"
+            )
+            return False
+        except OSError as e:
+            # Unreadable for any other reason, permissions most likely: the
+            # container runs as a non-root user, so a 0600 file owned by the
+            # operator is not readable here.
+            self._pat = None
+            logger.error(
+                f"GitHub PAT not available: cannot read {self.pat_file} "
+                f"({e.strerror or e.__class__.__name__}) - supply a file the "
+                f"service user can read, or set GITHUB_PAT"
+            )
+            return False
+        except UnicodeDecodeError:
+            self._pat = None
+            logger.error(
+                f"GitHub PAT not available: {self.pat_file} is not valid UTF-8"
+            )
             return False
         except Exception:
+            # Anything else is unexpected, so this one keeps its traceback.
+            self._pat = None
             logger.exception("Failed to load GitHub PAT from file")
             return False
+        if not self._pat:
+            # An empty string is not a credential: leave is_authenticated False.
+            self._pat = None
+            logger.error(f"GitHub PAT not available: {self.pat_file} is empty")
+            return False
+        logger.debug(f"Loaded GitHub PAT from file: {self.pat_file}")
+        return True
 
     async def _get_client(self) -> httpx.AsyncClient:
         """Get or create HTTP client with auth headers.
@@ -423,7 +463,15 @@ class RunnerMonitor:
         runner_id = runner.get("id")
         name = runner.get("name")
         busy = runner.get("busy", False)
-        status = "busy" if busy else "online"
+        api_status = runner.get("status")
+        if busy:
+            status = "busy"
+        elif api_status == "online":
+            status = "online"
+        else:
+            # "offline", an unrecognised value, or no status field at all.
+            # Anything but a positive "online" must not be reported up.
+            status = "offline"
 
         # Store for tracking
         self._runner_status[str(runner_id)] = {

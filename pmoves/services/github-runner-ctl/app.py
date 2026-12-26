@@ -153,7 +153,10 @@ async def refresh_runner_status():
                 for runner in results.get("runners", []):
                     name = runner["name"]
                     location = runner_configs.get(name, {}).get("location", runner.get("source", "unknown"))
-                    RUNNER_UP.labels(runner=name, location=location).set(1)
+                    # The API's status decides "up"; an offline runner is not up.
+                    RUNNER_UP.labels(runner=name, location=location).set(
+                        0 if runner["status"] == "offline" else 1
+                    )
                     RUNNER_BUSY.labels(runner=name, location=location).set(1 if runner["status"] == "busy" else 0)
 
                     # Publish NATS event for busy runners
@@ -176,7 +179,7 @@ async def refresh_runner_status():
                     is_healthy = await check_runner_health(name, config["health_url"])
                     if not is_healthy and nats_publisher:
                         await nats_publisher.publish_alert(
-                            event_type="unreachable",
+                            alert_type="unreachable",
                             runner=name,
                             message=f"Runner {name} health check failed",
                             severity="warning",
