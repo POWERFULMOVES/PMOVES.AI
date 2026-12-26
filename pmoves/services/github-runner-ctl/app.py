@@ -68,6 +68,10 @@ runner_monitor: Optional[RunnerMonitor] = None
 nats_publisher: Optional[NATSPublisher] = None
 runner_configs: Dict[str, Dict[str, Any]] = {}
 _refresh_task: Optional[asyncio.Task] = None
+_nats_task: Optional[asyncio.Task] = None
+
+#: Seconds between connection checks once the publisher is connected.
+NATS_WATCH_INTERVAL = 10.0
 
 
 def load_runner_configs(config_path: str) -> Dict[str, Dict[str, Any]]:
@@ -153,7 +157,10 @@ async def refresh_runner_status():
                 for runner in results.get("runners", []):
                     name = runner["name"]
                     location = runner_configs.get(name, {}).get("location", runner.get("source", "unknown"))
-                    RUNNER_UP.labels(runner=name, location=location).set(1)
+                    # The API's status decides "up"; an offline runner is not up.
+                    RUNNER_UP.labels(runner=name, location=location).set(
+                        0 if runner["status"] == "offline" else 1
+                    )
                     RUNNER_BUSY.labels(runner=name, location=location).set(1 if runner["status"] == "busy" else 0)
 
                     # Publish NATS event for busy runners
@@ -164,11 +171,31 @@ async def refresh_runner_status():
                             repository=runner.get("source", "unknown"),
                         )
 
-                logger.info(
-                    f"Runner status refreshed: {results['online']} online, "
-                    f"{results['busy']} busy, {results['offline']} offline "
-                    f"({time.time() - start:.2f}s)"
-                )
+                if github_client is not None and not github_client.is_authenticated:
+                    # No PAT was loadable this cycle, so these zeros are not a
+                    # measurement. Say so, rather than print a count that reads
+                    # like "GitHub reports no runners".
+                    logger.warning(
+                        "Runner status NOT refreshed: no GitHub PAT was loaded, so "
+                        f"{results['online']} online, {results['busy']} busy, "
+                        f"{results['offline']} offline is not a measurement"
+                    )
+                elif results.get("errors"):
+                    # At least one configured source could not be listed (API or
+                    # auth failure), so this tally is partial, not a measurement.
+                    logger.warning(
+                        "Runner status NOT refreshed: "
+                        f"{len(results['errors'])} source(s) failed "
+                        f"({', '.join(results['errors'])}); "
+                        f"{results['online']} online, {results['busy']} busy, "
+                        f"{results['offline']} offline is a partial count"
+                    )
+                else:
+                    logger.info(
+                        f"Runner status refreshed: {results['online']} online, "
+                        f"{results['busy']} busy, {results['offline']} offline "
+                        f"({time.time() - start:.2f}s)"
+                    )
 
             # Check health of configured runners with health URLs
             for name, config in runner_configs.items():
@@ -176,7 +203,7 @@ async def refresh_runner_status():
                     is_healthy = await check_runner_health(name, config["health_url"])
                     if not is_healthy and nats_publisher:
                         await nats_publisher.publish_alert(
-                            event_type="unreachable",
+                            alert_type="unreachable",
                             runner=name,
                             message=f"Runner {name} health check failed",
                             severity="warning",
@@ -188,6 +215,48 @@ async def refresh_runner_status():
         await asyncio.sleep(REFRESH_INTERVAL)
 
 
+async def keep_nats_connected(publisher) -> None:
+    """Connect to NATS and keep reconnecting for as long as the app runs.
+
+    The publisher used to get ONE attempt at startup and, whatever happened,
+    nothing tried again, while the log said "will retry in background".
+    Measured on PMOVES-SPARK 2026-12-26: NATS restarted at 17:43Z and the
+    service answered ``nats_connected: false`` and dropped every alert until
+    it was restarted by hand.
+
+    Once connected this loop only watches. nats-py retries a dropped socket
+    by itself (``allow_reconnect`` is on by default) and usually has it back
+    within seconds. When the next check still finds no connection, this loop
+    opens a fresh client, and the publisher closes the one it replaces.
+    """
+    backoff = 1.0
+    max_backoff = 30.0
+    was_connected = False
+    while True:
+        try:
+            if not publisher.is_connected:
+                if await publisher.connect(retry=False):
+                    backoff = 1.0
+                    was_connected = True
+                else:
+                    raise ConnectionError("NATS not reachable")
+            else:
+                backoff = 1.0
+                was_connected = True
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            if was_connected:
+                logger.warning(f"NATS connection lost, reconnecting: {e.__class__.__name__}")
+            else:
+                logger.info(f"NATS not connected yet, retrying in {backoff:.0f}s")
+            was_connected = False
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, max_backoff)
+            continue
+        await asyncio.sleep(NATS_WATCH_INTERVAL)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan - startup and shutdown.
@@ -195,6 +264,7 @@ async def lifespan(app: FastAPI):
     Following PMOVES SDK pattern: use asynccontextmanager for lifespan.
     """
     global github_client, runner_monitor, nats_publisher, runner_configs, _refresh_task
+    global _nats_task
 
     logger.info("Starting GitHub Runner Controller...")
 
@@ -202,6 +272,7 @@ async def lifespan(app: FastAPI):
     runner_configs = load_runner_configs(RUNNERS_CONFIG)
 
     # Initialize NATS publisher (non-blocking during startup)
+    nats_publisher = None  # never a publisher left over from an earlier run
     try:
         nats_publisher = NATSPublisher(NATS_URL)
         # Try to connect with a short timeout during startup
@@ -216,8 +287,21 @@ async def lifespan(app: FastAPI):
     except asyncio.TimeoutError:
         logger.warning("NATS connection timed out, will retry in background")
     except Exception as e:
-        logger.warning(f"NATS connection failed: {e} (continuing without NATS)")
-        nats_publisher = None
+        if nats_publisher is None:
+            # Nothing below can retry, so this line must not promise a retry.
+            logger.warning(
+                f"NATS publisher could not be created: {e} (continuing without NATS)"
+            )
+        else:
+            # connect() reports a failed attempt by returning False, so this is
+            # the unexpected path. The publisher is kept: the loop below
+            # retries, exactly as the two messages above promise.
+            logger.warning(f"NATS connection failed: {e}; will retry in background")
+
+    # The retry the two messages above promise. It runs for the whole life of
+    # the app, so a NATS restart no longer silences alerts until a hand restart.
+    if nats_publisher is not None:
+        _nats_task = asyncio.create_task(keep_nats_connected(nats_publisher))
 
     # Initialize GitHub client
     github_client = GitHubClient(
@@ -257,6 +341,12 @@ async def lifespan(app: FastAPI):
         _refresh_task.cancel()
         try:
             await _refresh_task
+        except asyncio.CancelledError:
+            pass
+    if _nats_task:
+        _nats_task.cancel()
+        try:
+            await _nats_task
         except asyncio.CancelledError:
             pass
     if github_client:

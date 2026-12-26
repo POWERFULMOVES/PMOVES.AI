@@ -19,7 +19,6 @@ runners:
       - research
       - gpu-build
       - llm-training
-    health_url: http://ai-lab.local:8080/healthz
     repositories:
       - POWERFULMOVES/PMOVES.AI
 
@@ -39,7 +38,6 @@ runners:
       - docker-build
       - integration-test
       - security-scan
-    health_url: http://vps.local:8080/healthz  # TODO: Update with actual URL
     repositories:
       - POWERFULMOVES/PMOVES.AI
       - POWERFULMOVES/PMOVES-DoX
@@ -59,8 +57,11 @@ runners:
       - branch-trail-emit
       - ci-light
       - pr-triage
-    # health_url intentionally omitted: these runners have no HTTP healthz
-    # endpoint. app.py:178 (`if config.get("health_url"):`) skips the probe
+    # health_url is intentionally omitted on every entry: none of these
+    # runners exposes an HTTP healthz endpoint. The three that carried one
+    # pointed at *.local hosts that resolve nowhere and raised a false
+    # "unreachable" alert on every 60 s cycle once the alert path worked.
+    # app.py (`if config.get("health_url"):`) skips the probe
     # when the key is absent, and the Pydantic model treats it as Optional.
     # Observe liveness via `docker ps` / `make -C pmoves gha-runner-4090-status`.
     repositories:
@@ -88,6 +89,5 @@ runners:
       - unit-test
       - overflow
       - staging
-    health_url: http://cloudstartup.local:8080/healthz  # TODO: Update with actual URL
     repositories:
       - POWERFULMOVES/PMOVES.AI

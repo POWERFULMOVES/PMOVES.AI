@@ -54,6 +54,13 @@ def create_event_envelope(
 class NATSPublisher:
     """NATS event publisher with connection management."""
 
+    #: Seconds one connect attempt may take before it counts as failed.
+    CONNECT_TIMEOUT: float = 5.0
+    #: Seconds closing a client may take before it is left alone. Closing a
+    #: client that is still retrying waits for that retry, up to nats-py's own
+    #: reconnect_time_wait (2 s by default).
+    CLOSE_TIMEOUT: float = 10.0
+
     def __init__(self, nats_url: str):
         """Initialize NATS publisher.
 
@@ -82,31 +89,61 @@ class NATSPublisher:
         max_backoff = 30.0
 
         while True:
+            # Close the client this call replaces BEFORE dialling a new one. A
+            # client that lost NATS keeps retrying on its own inside nats-py,
+            # and a client whose connect failed, timed out or was cut short
+            # keeps what it had opened. Left alone, the old client comes back
+            # as an orphan that nobody publishes on or closes. Measured
+            # 2026-12-26 against nats-py with a stand-in server: one extra
+            # live connection per NATS restart, still open after close().
+            await self._close_client(self._nc)
+            self._connected = False
+            client = NATS()
+            self._nc = client
             try:
-                self._nc = NATS()
-                await self._nc.connect(self.nats_url)
+                # Bounded on purpose: without a timeout a connect that never
+                # completes blocks its caller forever.
+                await asyncio.wait_for(
+                    client.connect(self.nats_url), timeout=self.CONNECT_TIMEOUT
+                )
                 self._connected = True
                 logger.info(f"Connected to NATS at {self.nats_url}")
                 return True
+            except asyncio.CancelledError:
+                # Cut short (the caller's timeout fired, or the app is
+                # stopping): this attempt's client is spent in the same way.
+                await self._close_client(client)
+                if client is self._nc:
+                    self._nc = None
+                raise
             except Exception as e:
                 logger.warning(f"NATS connection failed: {e}")
+                # This attempt's client is spent: close it for the same reason.
+                await self._close_client(client)
+                if client is self._nc:
+                    self._nc = None
                 if not retry:
                     return False
                 logger.info(f"Retrying in {backoff:.1f}s...")
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, max_backoff)
 
+    async def _close_client(self, client: Optional[NATS]) -> None:
+        """Close one nats-py client, bounded in time; never raises."""
+        if client is None:
+            return
+        try:
+            await asyncio.wait_for(client.close(), timeout=self.CLOSE_TIMEOUT)
+        except Exception as e:
+            logger.warning(f"Error closing NATS connection: {e.__class__.__name__}")
+
     async def close(self) -> None:
         """Close NATS connection."""
-        if self._nc:
-            try:
-                await self._nc.close()
-                logger.info("NATS connection closed")
-            except Exception as e:
-                logger.warning(f"Error closing NATS connection: {e}")
-            finally:
-                self._connected = False
-                self._nc = None
+        client, self._nc = self._nc, None
+        self._connected = False
+        await self._close_client(client)
+        if client is not None:
+            logger.info("NATS connection closed")
 
     async def publish(
         self,
