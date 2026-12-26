@@ -51,6 +51,7 @@ WRAPPERS = [
     ("codex-pmoves.sh", "codex-pmoves", "codex-pmoves.bat"),
     ("kilo-pmoves.sh", "kilo-pmoves", "kilo-pmoves.bat"),
     ("kimi-pmoves.sh", "kimi-pmoves", "kimi-pmoves.bat"),
+    ("a0lite-pmoves.sh", "a0lite-pmoves", "a0lite-pmoves.bat"),
     # opencode-pmoves is deliberately absent: it is generator-managed and
     # installed by deploy/provision/install-opencode-pmoves-command.{sh,ps1},
     # the single owner of ~/.local/bin/opencode-pmoves (#3588 review). See the

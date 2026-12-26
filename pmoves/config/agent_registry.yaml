@@ -828,6 +828,62 @@ agents:
       posture as claude_spark. opencode-pmoves launches it with the harness's
       own full tool set; it delegates coordination to the node_steward role.
 
+  a0lite:
+    name: "A0 Lite"
+    class: standard
+    kind: harness
+    primary_type: agent
+    secondary_type: llm
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_1
+    role_class: worker
+    signature: "a0lite"
+    # overlay: the harness's OWN surfaces, read by the launchers and by
+    # pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md. PMOVES hydrates THROUGH these
+    # (identity, env.shared, MCP roster, routing) and never around them.
+    overlay:
+      # A0 Lite ships an ACP agent (`a0lite acp`, JSON-RPC on stdio) but is not
+      # in the PMOVES-registry fork of agentclientprotocol/registry, so there is
+      # no registry_id to bridge: acp stays unset until a registry PR adds it.
+      settings:
+        - "~/.a0lite/config/.a0lite/config.json"
+        - ".a0lite/config.json"
+        - "--config='{...}' (per-process launch override)"
+      instructions: ["AGENTS.md (project, trust-gated)"]
+      skills_dir: ".agents/skills"
+      launcher: "pmoves/scripts/a0lite-pmoves.sh"
+    nats:
+      publishes: []
+      subscribes: []
+    chit_toggles:
+      delta_sensitive: true
+      kappa_sensitive: true
+      hz_sensitive: false
+      swarm_participant: true
+      attribution_gated: true
+    resilience:
+      context_budget: medium
+      checkpoint_frequency: per_wave
+      recovery_strategy: cipher_resumable
+      cipher_categories: [agent_checkpoint, agent_completion]
+    topology:
+      node_affinity: []
+      team: implementation
+      ci_runner: ai-lab
+      compose_profile: null
+    description: >-
+      Agent Zero Lite (agent0ai/a0lite) as a PMOVES harness. Native, not
+      dockerised: installed by its own install.sh under ~/.a0lite/app, no
+      upstream Dockerfile or image (measured 2026-12-26). Settings are JSON
+      config roots merged closest-first; the model road is the node's own
+      Ollama CLI (http://localhost:11434/v1, no key) unless the operator sets
+      A0LITE_PROVIDER_URL / A0LITE_MODEL. MCP servers are not a surface it
+      exposes (its ACP docs list them as not there), so no MCP roster is
+      overlaid; its plugin system is its own (plugins/<author>/<repo>/ with a
+      plugin.json, switched by the `plugins` key in config.json).
+
   minimax_code:
     name: "MiniMax Code"
     class: standard
