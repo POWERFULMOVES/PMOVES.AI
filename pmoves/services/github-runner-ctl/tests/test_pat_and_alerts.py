@@ -223,7 +223,9 @@ class TestRunnerCounts:
 
 
 class TestRefreshLoop:
-    async def _one_cycle(self, ghrc, monkeypatch, *, api_runners=(), healthy=False):
+    async def _one_cycle(
+        self, ghrc, monkeypatch, *, api_runners=(), healthy=False, errors=(), authenticated=True
+    ):
         '''Run exactly one pass of app.refresh_runner_status, then stop the loop.'''
         app = ghrc['app']
 
@@ -235,6 +237,9 @@ class TestRefreshLoop:
 
         monkeypatch.setattr(app, 'asyncio', _StopLoop)
         monkeypatch.setattr(app, 'check_runner_health', AsyncMock(return_value=healthy))
+        monkeypatch.setattr(
+            app, 'github_client', SimpleNamespace(is_authenticated=authenticated)
+        )
         publisher = SimpleNamespace(
             publish_alert=AsyncMock(return_value=True),
             publish_job_event=AsyncMock(return_value=True),
@@ -250,7 +255,10 @@ class TestRefreshLoop:
             'runner_monitor',
             SimpleNamespace(
                 refresh_all=AsyncMock(
-                    return_value={'online': 0, 'busy': 0, 'offline': 0, 'runners': list(api_runners)}
+                    return_value={
+                        'online': 0, 'busy': 0, 'offline': 0,
+                        'runners': list(api_runners), 'errors': list(errors),
+                    }
                 )
             ),
         )
@@ -294,6 +302,38 @@ class TestRefreshLoop:
 
         assert up('up-one') == 1.0
         assert up('down-one') == 0.0
+
+
+    async def test_an_unauthenticated_cycle_prints_no_count(
+        self, ghrc, monkeypatch, caplog
+    ):
+        '''With no loadable PAT the zeros are not a measurement, so the log
+        must not read like a refreshed count.'''
+        with caplog.at_level(logging.INFO, logger='github-runner-ctl'):
+            await self._one_cycle(ghrc, monkeypatch, authenticated=False)
+
+        assert 'Runner status refreshed' not in caplog.text
+        assert 'Runner status NOT refreshed' in caplog.text
+        assert 'no GitHub PAT was loaded' in caplog.text
+
+    async def test_a_failed_source_prints_no_count(self, ghrc, monkeypatch, caplog):
+        '''A source whose listing failed must not yield a tally that reads as measured.'''
+        with caplog.at_level(logging.INFO, logger='github-runner-ctl'):
+            await self._one_cycle(ghrc, monkeypatch, errors=['acme/widgets'])
+
+        assert 'Runner status refreshed' not in caplog.text
+        assert 'Runner status NOT refreshed' in caplog.text
+        assert 'acme/widgets' in caplog.text
+
+    async def test_an_authenticated_clean_cycle_prints_the_count(
+        self, ghrc, monkeypatch, caplog
+    ):
+        '''The existing line is kept for a cycle that really measured.'''
+        with caplog.at_level(logging.INFO, logger='github-runner-ctl'):
+            await self._one_cycle(ghrc, monkeypatch)
+
+        assert 'Runner status refreshed: 0 online, 0 busy, 0 offline' in caplog.text
+        assert 'NOT refreshed' not in caplog.text
 
 class TestEndToEnd:
     async def test_pat_file_reaches_the_api_and_the_listing_is_tallied(
@@ -339,3 +379,26 @@ class TestEndToEnd:
         assert seen['url'] == 'https://api.github.com/repos/acme/widgets/actions/runners'
         assert seen['auth'] == 'Bearer ' + FAKE_TOKEN
         assert _tally(results) == (1, 1, 1)
+
+
+
+class TestFailedSources:
+    async def test_the_monitor_records_a_source_it_could_not_list(self, ghrc):
+        '''A failed source is reported as such, not as a source with zero runners.'''
+        client_mod = ghrc['client']
+
+        class Failing:
+            async def get_runners(self, owner, repo):
+                raise RuntimeError('GitHub API error: 401 Unauthorized')
+
+            async def get_organization_runners(self, org):
+                return [_runner(1, 'org-up')]
+
+        monitor = client_mod.RunnerMonitor(
+            github_client=Failing(), runners=['acme/widgets', 'acme'], nats_publisher=None
+        )
+
+        results = await monitor.refresh_all()
+
+        assert results['errors'] == ['acme/widgets']
+        assert _tally(results) == (1, 0, 0)

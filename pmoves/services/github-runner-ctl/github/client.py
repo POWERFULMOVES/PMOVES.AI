@@ -409,6 +409,9 @@ class RunnerMonitor:
             "offline": 0,
             "busy": 0,
             "runners": [],
+            # Sources whose listing could not be fetched. A caller that prints
+            # a tally must not present one as a measurement while this is set.
+            "errors": [],
         }
 
         for identifier in self.runners:
@@ -428,6 +431,7 @@ class RunnerMonitor:
                             results["offline"] += 1
                 except Exception as e:
                     logger.error(f"Failed to get runners for {identifier}: {e}")
+                    results["errors"].append(identifier)
             else:
                 # Organization runner
                 try:
@@ -443,6 +447,7 @@ class RunnerMonitor:
                             results["offline"] += 1
                 except Exception as e:
                     logger.error(f"Failed to get org runners for {identifier}: {e}")
+                    results["errors"].append(identifier)
 
         return results
 

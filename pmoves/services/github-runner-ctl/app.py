@@ -167,11 +167,31 @@ async def refresh_runner_status():
                             repository=runner.get("source", "unknown"),
                         )
 
-                logger.info(
-                    f"Runner status refreshed: {results['online']} online, "
-                    f"{results['busy']} busy, {results['offline']} offline "
-                    f"({time.time() - start:.2f}s)"
-                )
+                if github_client is not None and not github_client.is_authenticated:
+                    # No PAT was loadable this cycle, so these zeros are not a
+                    # measurement. Say so, rather than print a count that reads
+                    # like "GitHub reports no runners".
+                    logger.warning(
+                        "Runner status NOT refreshed: no GitHub PAT was loaded, so "
+                        f"{results['online']} online, {results['busy']} busy, "
+                        f"{results['offline']} offline is not a measurement"
+                    )
+                elif results.get("errors"):
+                    # At least one configured source could not be listed (API or
+                    # auth failure), so this tally is partial, not a measurement.
+                    logger.warning(
+                        "Runner status NOT refreshed: "
+                        f"{len(results['errors'])} source(s) failed "
+                        f"({', '.join(results['errors'])}); "
+                        f"{results['online']} online, {results['busy']} busy, "
+                        f"{results['offline']} offline is a partial count"
+                    )
+                else:
+                    logger.info(
+                        f"Runner status refreshed: {results['online']} online, "
+                        f"{results['busy']} busy, {results['offline']} offline "
+                        f"({time.time() - start:.2f}s)"
+                    )
 
             # Check health of configured runners with health URLs
             for name, config in runner_configs.items():
