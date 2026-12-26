@@ -68,6 +68,10 @@ runner_monitor: Optional[RunnerMonitor] = None
 nats_publisher: Optional[NATSPublisher] = None
 runner_configs: Dict[str, Dict[str, Any]] = {}
 _refresh_task: Optional[asyncio.Task] = None
+_nats_task: Optional[asyncio.Task] = None
+
+#: Seconds between connection checks once the publisher is connected.
+NATS_WATCH_INTERVAL = 10.0
 
 
 def load_runner_configs(config_path: str) -> Dict[str, Dict[str, Any]]:
@@ -211,6 +215,47 @@ async def refresh_runner_status():
         await asyncio.sleep(REFRESH_INTERVAL)
 
 
+async def keep_nats_connected(publisher) -> None:
+    """Connect to NATS and keep reconnecting for as long as the app runs.
+
+    The publisher used to get ONE attempt at startup and, whatever happened,
+    nothing tried again, while the log said "will retry in background".
+    Measured on PMOVES-SPARK 2026-12-26: NATS restarted at 17:43Z and the
+    service answered ``nats_connected: false`` and dropped every alert until
+    it was restarted by hand.
+
+    Once connected this loop only watches: nats-py reconnects a dropped
+    socket by itself (``allow_reconnect`` is on by default), so it steps in
+    when that internal retry is exhausted and opens a fresh client.
+    """
+    backoff = 1.0
+    max_backoff = 30.0
+    was_connected = False
+    while True:
+        try:
+            if not publisher.is_connected:
+                if await publisher.connect(retry=False):
+                    backoff = 1.0
+                    was_connected = True
+                else:
+                    raise ConnectionError("NATS not reachable")
+            else:
+                backoff = 1.0
+                was_connected = True
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            if was_connected:
+                logger.warning(f"NATS connection lost, reconnecting: {e.__class__.__name__}")
+            else:
+                logger.info(f"NATS not connected yet, retrying in {backoff:.0f}s")
+            was_connected = False
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, max_backoff)
+            continue
+        await asyncio.sleep(NATS_WATCH_INTERVAL)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan - startup and shutdown.
@@ -218,6 +263,7 @@ async def lifespan(app: FastAPI):
     Following PMOVES SDK pattern: use asynccontextmanager for lifespan.
     """
     global github_client, runner_monitor, nats_publisher, runner_configs, _refresh_task
+    global _nats_task
 
     logger.info("Starting GitHub Runner Controller...")
 
@@ -241,6 +287,11 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"NATS connection failed: {e} (continuing without NATS)")
         nats_publisher = None
+
+    # The retry the two messages above promise. It runs for the whole life of
+    # the app, so a NATS restart no longer silences alerts until a hand restart.
+    if nats_publisher is not None:
+        _nats_task = asyncio.create_task(keep_nats_connected(nats_publisher))
 
     # Initialize GitHub client
     github_client = GitHubClient(
@@ -280,6 +331,12 @@ async def lifespan(app: FastAPI):
         _refresh_task.cancel()
         try:
             await _refresh_task
+        except asyncio.CancelledError:
+            pass
+    if _nats_task:
+        _nats_task.cancel()
+        try:
+            await _nats_task
         except asyncio.CancelledError:
             pass
     if github_client:

@@ -54,6 +54,9 @@ def create_event_envelope(
 class NATSPublisher:
     """NATS event publisher with connection management."""
 
+    #: Seconds one connect attempt may take before it counts as failed.
+    CONNECT_TIMEOUT: float = 5.0
+
     def __init__(self, nats_url: str):
         """Initialize NATS publisher.
 
@@ -84,7 +87,11 @@ class NATSPublisher:
         while True:
             try:
                 self._nc = NATS()
-                await self._nc.connect(self.nats_url)
+                # Bounded on purpose: without a timeout a connect that never
+                # completes blocks its caller forever.
+                await asyncio.wait_for(
+                    self._nc.connect(self.nats_url), timeout=self.CONNECT_TIMEOUT
+                )
                 self._connected = True
                 logger.info(f"Connected to NATS at {self.nats_url}")
                 return True
