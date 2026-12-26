@@ -1,6 +1,6 @@
 # Open Notebook Integration Audit
 
-**Last Updated:** 2025-12-19
+**Last Updated:** 2026-12-21. Rows added for notebook-mcp (#3575) and the PR status note (#3619, open). The status and plan live in `pmoves/docs/PMOVES.AI PLANS/PMOVES_OPEN_NOTEBOOK_STATUS.md`.
 **Audit Version:** 1.0
 
 This document provides a comprehensive overview of all Open Notebook integrations across the PMOVES.AI platform.
@@ -31,6 +31,7 @@ Open Notebook is a SurrealDB-backed knowledge management system that serves as a
 | **agent-zero** | `services/agent-zero/mcp_server.py` | MCP `notebook.search` command | Working | `OPEN_NOTEBOOK_API_URL`, `OPEN_NOTEBOOK_API_TOKEN` |
 | **ui-dashboard** | `ui/app/api/notebook/sources/route.ts` | Display recent sources | Configured | `OPEN_NOTEBOOK_API_URL`, `OPEN_NOTEBOOK_API_TOKEN` |
 | **ui-page** | `ui/app/dashboard/notebook/page.tsx` | Notebook sources page | Configured | (uses API route) |
+| **notebook-mcp** | `services/notebook-mcp/server.py` | MCP wrapper over the Open Notebook API for the Claude roster (#3575) | Created on knuckles 2026-12-11 | `OPEN_NOTEBOOK_API_URL`, `OPEN_NOTEBOOK_API_TOKEN` |
 
 ### 2. Scripts (5 Integration Points)
 
@@ -41,6 +42,7 @@ Open Notebook is a SurrealDB-backed knowledge management system that serves as a
 | `scripts/mindmap_to_notebook.py` | Sync mindmap constellation | `MINDMAP_NOTEBOOK_ID`, `MINDMAP_CONSTELLATION_ID` |
 | `scripts/open_notebook_seed.py` | Register AI providers | `OPEN_NOTEBOOK_API_TOKEN` |
 | `scripts/set_open_notebook_password.py` | Update credentials | `OPEN_NOTEBOOK_PASSWORD` |
+| `scripts/pr_status_to_notebook.py` (#3619, open) | Post a dated PMOVES PR status note to the DARKXSIDES room notebook (`darkxside`); `--html-out` writes a static copy for the room panel. Run with `make -C pmoves notebook-pr-status` | `OPEN_NOTEBOOK_API_TOKEN`, `PR_STATUS_NOTEBOOK_ID` (optional), `GITHUB_TOKEN` or `GH_TOKEN` |
 
 ---
 
