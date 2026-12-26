@@ -35,6 +35,28 @@ from pathlib import Path
 # of a KEY=VALUE line. We treat any line where the value begins with one of
 # these markers as the start of a multi-line block, and fold subsequent lines
 # (until matching END marker or blank line) into the same logical value.
+def _write_private(path: Path, text: str) -> None:
+    """Write *text* to *path* with 0600 permissions.
+
+    The file is a copy of env.shared, i.e. it holds EVERY secret on the node.
+    ``Path.write_text`` creates new files with the process umask, so under the
+    usual 0022 the backup landed 0644 world-readable next to a 0600
+    env.shared. Measured 2026-12-26: healing a 0600 env.shared produced a 0644
+    ``env.shared.bak.<epoch>``. O_CREAT's mode is masked by the umask, so the
+    chmod is what actually guarantees it.
+    """
+    import os
+
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        # Windows: os.chmod only toggles the read-only bit. Not fatal.
+        pass
+
+
 PEM_START_MARKERS = (
     "-----BEGIN ",       # generic PEM
 )
@@ -129,15 +151,91 @@ def fix_env_shared(path: Path) -> tuple[int, int]:
     # Backup before overwrite (sibling .bak with timestamp suffix).
     import time
     bak = path.with_suffix(path.suffix + f".bak.{int(time.time())}")
-    bak.write_text(raw, encoding="utf-8")
+    _write_private(bak, raw)
     path.write_text(new_text, encoding="utf-8")
     print(f"Fixed {fixed_blocks} multi-line block(s) in {path}.")
     print(f"Backup: {bak}")
     return len(src_lines), len(out)
 
 
+_KEY_LINE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+
+
+def heal_inline_comments(path: Path) -> list[str]:
+    """Rewrite ``KEY=value  # comment`` to ``KEY=value``; return the key names.
+
+    Compose's env-file parser drops a whitespace-preceded ``#`` comment, so the
+    running services already see the short value. Python readers in the funnel
+    (``chit_encode_secrets``, ``bootstrap_env.read_env_value``) keep the whole
+    remainder, so the secrets pipeline and the bus disagree about the password.
+
+    Measured on pmoves-kvm4-2 (2026-12-26): env.shared line 32 was the legacy
+    template line ``NATS_PASSWORD=pmoves  # REQUIRED — change in production``
+    (41 chars). nats-server accepted ``pmoves``; the funnel carried the 41-char
+    string. PR #2278 stripped the comment from env.shared.example, but a node
+    seeded from the old template was never healed.
+
+    Only a line with a NON-EMPTY effective value is rewritten. A value that is
+    nothing but a comment (``KEY=   # REQUIRED ...``) is left alone: it is a
+    documented class already handled by chit_encode_secrets (empty) and
+    brand_defaults, and rewriting it here would change what those tools mint.
+
+    Key NAMES only are printed; values are never shown.
+    """
+    # Local copy of the compose-style strip so this repair tool stays standalone
+    # (it runs on nodes whose checkout predates the shared helper).
+    import re as _re
+
+    def strip_inline_comment(value: str) -> str:
+        v = value.strip()
+        if not v:
+            return v
+        if v.startswith("#"):
+            return ""
+        if v[0] in ("'", '"'):
+            end = v.find(v[0], 1)
+            if end != -1:
+                rest = v[end + 1 :]
+                if not rest.strip() or rest.lstrip().startswith("#"):
+                    return v[: end + 1]
+            return v
+        m = _re.search(r"\s+#", v)
+        return v[: m.start()].rstrip() if m else v
+
+    raw = path.read_text(encoding="utf-8", errors="replace")
+    lines = raw.split("\n")
+    healed: list[str] = []
+    out: list[str] = []
+    for line in lines:
+        m = _KEY_LINE_RE.match(line)
+        if not m:
+            out.append(line)
+            continue
+        key, val = m.group(1), m.group(2)
+        cleaned = strip_inline_comment(val)
+        if cleaned and cleaned != val.strip():
+            out.append(f"{key}={cleaned}")
+            healed.append(key)
+        else:
+            out.append(line)
+    if not healed:
+        return []
+    new_text = "\n".join(out)
+    if not new_text.endswith("\n"):
+        new_text += "\n"
+    import time
+
+    bak = path.with_suffix(path.suffix + f".bak.{int(time.time())}")
+    _write_private(bak, raw)
+    path.write_text(new_text, encoding="utf-8")
+    for key in healed:
+        print(f"healed inline comment: {key} (value not shown)")
+    print(f"Backup: {bak}")
+    return healed
+
+
 def main() -> int:
-    """Entry point: locate env.shared and repair multi-line values."""
+    """Entry point: locate env.shared and repair multi-line + inline-comment values."""
     repo_root = Path(__file__).resolve().parents[2]
     env_path = repo_root / "pmoves" / "env.shared"
     if not env_path.exists():
@@ -145,6 +243,9 @@ def main() -> int:
         return 1
     before, after = fix_env_shared(env_path)
     print(f"Lines: {before} -> {after}")
+    healed = heal_inline_comments(env_path)
+    if healed:
+        print(f"Healed {len(healed)} inline-comment value(s): {', '.join(healed)}")
     return 0
 
 
