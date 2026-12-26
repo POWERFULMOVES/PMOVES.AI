@@ -35,6 +35,28 @@ from pathlib import Path
 # of a KEY=VALUE line. We treat any line where the value begins with one of
 # these markers as the start of a multi-line block, and fold subsequent lines
 # (until matching END marker or blank line) into the same logical value.
+def _write_private(path: Path, text: str) -> None:
+    """Write *text* to *path* with 0600 permissions.
+
+    The file is a copy of env.shared, i.e. it holds EVERY secret on the node.
+    ``Path.write_text`` creates new files with the process umask, so under the
+    usual 0022 the backup landed 0644 world-readable next to a 0600
+    env.shared. Measured 2026-12-26: healing a 0600 env.shared produced a 0644
+    ``env.shared.bak.<epoch>``. O_CREAT's mode is masked by the umask, so the
+    chmod is what actually guarantees it.
+    """
+    import os
+
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        # Windows: os.chmod only toggles the read-only bit. Not fatal.
+        pass
+
+
 PEM_START_MARKERS = (
     "-----BEGIN ",       # generic PEM
 )
@@ -129,7 +151,7 @@ def fix_env_shared(path: Path) -> tuple[int, int]:
     # Backup before overwrite (sibling .bak with timestamp suffix).
     import time
     bak = path.with_suffix(path.suffix + f".bak.{int(time.time())}")
-    bak.write_text(raw, encoding="utf-8")
+    _write_private(bak, raw)
     path.write_text(new_text, encoding="utf-8")
     print(f"Fixed {fixed_blocks} multi-line block(s) in {path}.")
     print(f"Backup: {bak}")
@@ -204,7 +226,7 @@ def heal_inline_comments(path: Path) -> list[str]:
     import time
 
     bak = path.with_suffix(path.suffix + f".bak.{int(time.time())}")
-    bak.write_text(raw, encoding="utf-8")
+    _write_private(bak, raw)
     path.write_text(new_text, encoding="utf-8")
     for key in healed:
         print(f"healed inline comment: {key} (value not shown)")

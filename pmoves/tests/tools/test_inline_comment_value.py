@@ -87,6 +87,25 @@ def test_heal_inline_comments_rewrites_and_is_idempotent(tmp_path):
     assert mod.heal_inline_comments(p) == []
 
 
+def test_heal_backup_is_not_world_readable(tmp_path):
+    """The .bak is a full copy of env.shared, so it must be private (0600).
+
+    Measured 2026-12-26 before this test: healing a 0600 env.shared under the
+    usual 0022 umask produced a 0644 env.shared.bak.<epoch> -- every secret on
+    the node, world-readable.
+    """
+    import os
+    import stat
+
+    mod = _load_script("pmoves_fix_env_shared_multiline_perm", "tools/fix_env_shared_multiline.py")
+    p = tmp_path / "env.shared"
+    p.write_text(LEGACY_LINE + "\nOTHER=ok\n", encoding="utf-8")
+    os.chmod(p, 0o600)
+    assert mod.heal_inline_comments(p) == ["NATS_PASSWORD"]
+    bak = next(tmp_path.glob("env.shared.bak.*"))
+    assert stat.S_IMODE(bak.stat().st_mode) == 0o600
+
+
 def test_bootstrap_env_read_env_value_strips_comment(tmp_path):
     mod = _load_script("pmoves_bootstrap_env", "scripts/bootstrap_env.py")
     p = tmp_path / "env.shared"
