@@ -68,7 +68,8 @@ runners:
     notes: >
       Two Docker-based Linux runners on the 4090 Windows laptop (Docker Desktop / WSL2 backend).
       Container names: pmoves-4090-runner-1, pmoves-4090-runner-2.
-      Name prefix: pmoves-4090 (random suffix per start via RANDOM_RUNNER_SUFFIX=true).
+      Runner names: pmoves-4090-runner-1, pmoves-4090-runner-2 (stable per slot: a restart
+      re-registers over the same GitHub-side entry; a random suffix is opt-in only).
       Start/stop: make -C pmoves gha-runner-4090-up / gha-runner-4090-down.
       Compose: pmoves/docker/runner/docker-compose.4090.yml.
 
