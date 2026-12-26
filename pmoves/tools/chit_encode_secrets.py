@@ -48,7 +48,15 @@ def load_env_file(path: Path, keys: set[str] | None = None) -> Dict[str, str]:
         # entirely a comment. `KEY=real  # note` is deliberately left alone -- a
         # secret may legitimately contain '#', and guessing would corrupt it.
         # The template no longer emits that shape, which is where it belongs.
-        secrets[key] = "" if value.strip().startswith("#") else value
+        if value.strip().startswith("#"):
+            secrets[key] = ""
+        else:
+            # Compose strips a whitespace-preceded trailing `#` comment from an
+            # env_file value; keeping it here made the funnel carry a different
+            # password than the broker that accepted the short one.
+            from pmoves.tools._secrets_common import strip_inline_comment
+
+            secrets[key] = strip_inline_comment(value)
     if not secrets:
         raise RuntimeError(f"{path} did not contain any key=value pairs")
     return secrets

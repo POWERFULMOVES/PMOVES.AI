@@ -336,8 +336,31 @@ def read_env_value(key: str, env_path: Optional[Path] = None) -> Optional[str]:
             continue
         name, _, value = stripped.partition("=")
         if name.strip() == key:
-            found = value
+            found = _compose_strip_inline_comment(value)
     return found
+
+
+def _compose_strip_inline_comment(value: str) -> str:
+    """Drop a compose-style whitespace-preceded ``#`` comment from a value.
+
+    Compose's env-file parser strips such a comment, so services already see
+    the short value; keeping the comment here made ``ensure_secret`` treat a
+    comment-contaminated slot as already set and left the 41-char legacy
+    template line (``NATS_PASSWORD=pmoves  # REQUIRED — change in production``)
+    in place on pmoves-kvm4-2.
+    """
+    v = value.strip()
+    if not v:
+        return v
+    if v[0] in ("'", '"'):
+        end = v.find(v[0], 1)
+        if end != -1:
+            rest = v[end + 1 :]
+            if not rest.strip() or rest.lstrip().startswith("#"):
+                return v[: end + 1]
+        return v
+    m = re.search(r"\s+#", v)
+    return v[: m.start()].rstrip() if m else v
 
 
 def _unquote(value: str) -> str:
