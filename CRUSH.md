@@ -60,7 +60,7 @@ crush
 The generated configuration:
 
 The generated configuration uses TensorZero as the sole provider, routing all
-LLM calls through `http://localhost:3030/v1`. For direct Z.AI Coding Plan
+LLM calls through `http://localhost:3030/openai/v1`. For direct Z.AI Coding Plan
 usage (GLM-5.2 large / GLM-5-Turbo small at `https://api.z.ai/api/coding/paas/v4`),
 populate `~/.config/crush/crush.json` manually with the `Z_AI_API_KEY` env var
 or inline key — see the live config on this node for the working pattern.

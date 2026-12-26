@@ -563,7 +563,7 @@ This runbook provides a comprehensive "soup to nuts" guide for bringing up a com
    curl http://localhost:8080/mcp/healthz
 
    # Test TensorZero model routing
-   curl -X POST "http://localhost:3030/v1/chat/completions" \
+   curl -X POST "http://localhost:3030/openai/v1/chat/completions" \
      -H 'Content-Type: application/json' \
      -d '{"model": "claude-sonnet-4-6", "messages": [{"role": "user", "content": "test"}]}'
    ```
