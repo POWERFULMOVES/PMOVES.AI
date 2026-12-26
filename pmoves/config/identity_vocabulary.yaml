@@ -555,6 +555,18 @@ identities:
       rows carrying this spelling arrived on the #3168 branch and were the
       trigger for the 2026-09-23 identity-gate failure.
 
+  - canonical: a0-cartographer
+    aliases: ["A0-CARTOGRAPHER"]
+    register_form: "A0-CARTOGRAPHER"
+    note: >-
+      The sidecar Agent Zero session that opened the fold-out research lane on
+      2026-12-24. Declared here because the identity gate
+      (pmoves/tests/test_identity_lineage.py) failed on main with
+      `undeclared author 'A0-CARTOGRAPHER'`: this spelling has signed register
+      rows since 2026-12-24 without a canonical entry. Nodeless on purpose:
+      PMOVES_NODE_ID is unset on this host and the hostname is not a declared
+      node. No signature card yet.
+
 # Entry-level attribution repairs. APPEND-ONLY. `recorded_as` preserves what
 # the register originally said, which the in-place rewrite destroyed.
 
