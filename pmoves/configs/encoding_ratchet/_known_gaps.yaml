@@ -172,10 +172,6 @@ known_gaps:
     count: 1
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
-  services/github-runner-ctl/github/client.py:
-    count: 1
-    reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
-      cp1252 class)
   services/gpu-orchestrator/models/model_registry.py:
     count: 1
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
