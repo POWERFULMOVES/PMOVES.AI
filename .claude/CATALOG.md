@@ -12,7 +12,7 @@ Agent has no HTTP interface; Cipher Memory exposes `/health`, not `/healthz`).
 - Centralized LLM gateway for all providers (OpenAI, Anthropic, Venice, Ollama)
 - ClickHouse-backed observability, request/response logging, token tracking
 - UI dashboard at `:4000`
-- Chat API: `http://localhost:3030/v1/chat/completions`
+- Chat API: `http://localhost:3030/openai/v1/chat/completions`
 - Embedding API: `http://localhost:3030/openai/v1/embeddings` (**NOT** `/v1/embeddings` — returns 404)
 - Embedding model format: `tensorzero::embedding_model_name::<model_name>` (e.g., `qwen3_embedding_4b_local`)
 - Qwen3-Embedding-4B = **2560d** (not 3072); Qwen3-Embedding-8B = 4096d
