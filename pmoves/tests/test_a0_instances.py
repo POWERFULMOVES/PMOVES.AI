@@ -39,6 +39,7 @@ import pytest
 import yaml
 
 from pmoves.tests.compose_yaml import load_compose_file
+from pmoves.tools.bash_resolver import resolve_bash  # never System32's WSL stub
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PMOVES = REPO_ROOT / "pmoves"
@@ -747,7 +748,7 @@ def test_up_script_checks_the_lane_before_anything_and_starts_last():
     if shutil.which("bash") is None:
         pytest.skip("bash not available")
     text = UP_SCRIPT.read_text(encoding="utf-8")
-    assert subprocess.run(["bash", "-n", str(UP_SCRIPT)], capture_output=True, text=True).returncode == 0
+    assert subprocess.run([resolve_bash(), "-n", str(UP_SCRIPT)], capture_output=True, text=True).returncode == 0
     body = _script_body()
 
     def at(pattern: str) -> list[int]:
@@ -985,7 +986,7 @@ def test_tool_output_evals_in_strict_bash_including_an_empty_list(capsys, monkey
         monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(doc)))
         assert tool.main(["fields", "a0-spark"]) == 0
         script = probe.replace("__FIELDS__", capsys.readouterr().out)
-        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+        return subprocess.run([resolve_bash(), "-c", script], capture_output=True, text=True, timeout=60)
 
     ok = run(RENDER)
     assert ok.returncode == 0, ok.stderr
@@ -1405,7 +1406,7 @@ def test_lane_request_shapes_are_one_token_and_provider_aware():
 def test_the_probe_discards_the_completion_and_reads_the_key_inside_the_container():
     tool = _load_tool("a0_instances_probe_script")
     script = tool.LANE_PROBE_SCRIPT
-    assert subprocess.run(["bash", "-n"], input=script, capture_output=True, text=True).returncode == 0
+    assert subprocess.run([resolve_bash(), "-n"], input=script, capture_output=True, text=True).returncode == 0
     assert '-o /dev/null -w "%{http_code}"' in script
     assert "${!keyvar" in script, "the provider key is expanded in the container, never passed in"
 
@@ -1720,7 +1721,7 @@ def stage(tmp_path):
                    "A0_UP_WAIT": "1", "A0_PROVE_POLL": "0.05", **extra}
             self.log.write_text("", encoding="utf-8")
             self.acl_log.write_text("", encoding="utf-8")
-            return subprocess.run(["bash", str(UP_SCRIPT)], env=env, capture_output=True, text=True,
+            return subprocess.run([resolve_bash(), str(UP_SCRIPT)], env=env, capture_output=True, text=True,
                                   timeout=180)
 
         def calls(self) -> str:
