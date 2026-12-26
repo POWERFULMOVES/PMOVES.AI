@@ -130,23 +130,39 @@ def _registered_submodule_paths() -> frozenset[str]:
     )
 
 
-def _yaml_safe_load_with_compose_tags(text):
-    """Compose uses !override / !reset as merge markers. PyYAML's
-    SafeLoader doesn't know about them, so we register no-op
-    constructors before loading. Without this, every overlay that
-    uses `!override` would fail to parse."""
-    import yaml
+def _compose_yaml_tags():
+    """Load the shared Compose tag-tolerant YAML module next to this file.
 
-    def _noop(loader, node):
-        if isinstance(node, yaml.SequenceNode):
-            return loader.construct_sequence(node)
-        if isinstance(node, yaml.MappingNode):
-            return loader.construct_mapping(node)
-        return loader.construct_scalar(node)
+    Works both as a script (sys.path[0] is pmoves/tools) and when imported as
+    pmoves.tools.<this module> by tests.
+    """
+    import importlib.util
 
-    for tag in ("!override", "!reset"):
-        yaml.SafeLoader.add_constructor(tag, _noop)
-    return yaml.safe_load(text)
+    if __package__:
+        try:
+            from . import compose_yaml_tags as mod  # noqa: PLC0415
+            return mod
+        except ImportError:
+            pass
+    mod = sys.modules.get("compose_yaml_tags")
+    if mod is not None:
+        return mod
+    path = Path(__file__).resolve().with_name("compose_yaml_tags.py")
+    spec = importlib.util.spec_from_file_location("compose_yaml_tags", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["compose_yaml_tags"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _yaml_safe_load_with_compose_tags(stream):
+    """Parse YAML with Compose's !reset / !override tags.
+
+    Uses a SafeLoader SUBCLASS (tools/compose_yaml_tags.py); the tags are never
+    registered on yaml.SafeLoader, which would mutate every other
+    yaml.safe_load in the process.
+    """
+    return _compose_yaml_tags().load(stream)
 
 
 def _all_compose_files() -> list[Path]:

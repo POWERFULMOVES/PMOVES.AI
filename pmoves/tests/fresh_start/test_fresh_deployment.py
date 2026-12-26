@@ -357,14 +357,13 @@ class TestInfrastructureVolumes:
 
     def test_docker_compose_has_volumes(self):
         """Docker compose should define volumes."""
-        import yaml
+        from pmoves.tests.compose_yaml import load_compose_file
 
         compose_file = PMOVES_DIR / "docker-compose.yml"
         if not compose_file.exists():
             pytest.skip("docker-compose.yml does not exist")
 
-        with open(compose_file) as f:
-            compose = yaml.safe_load(f)
+        compose = load_compose_file(compose_file)
 
         volumes = compose.get("volumes", {})
         assert len(volumes) > 0, "No volumes defined in docker-compose.yml"

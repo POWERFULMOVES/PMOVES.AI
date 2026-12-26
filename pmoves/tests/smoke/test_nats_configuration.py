@@ -13,6 +13,7 @@ import pytest
 from pathlib import Path
 
 from _smoke_helpers import grep_file, grep_count, grep_context, PROJECT_ROOT, PMOVES_DIR
+from pmoves.tests.compose_yaml import load_compose_file
 
 
 NATS_CONFIG_DOC = PMOVES_DIR / "docs" / "NATS_CONFIGURATION.md"
@@ -191,10 +192,7 @@ def _nats_service() -> dict:
     convention for compose assertions in this directory (test_compose_structure,
     test_port_conflicts, test_service_contracts all import it).
     """
-    import yaml
-
-    with open(COMPOSE_FILE, encoding="utf-8") as fh:
-        compose = yaml.safe_load(fh)
+    compose = load_compose_file(COMPOSE_FILE)
     svc = (compose.get("services") or {}).get("nats")
     assert svc, "NATS service not found in compose"
     return svc

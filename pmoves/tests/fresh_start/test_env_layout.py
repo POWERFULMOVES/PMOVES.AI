@@ -148,14 +148,13 @@ class TestDockerComposeAnchors:
 
     def test_invidious_uses_tier_media_anchor(self):
         """Invidious service should use env.tier-media anchor."""
-        import yaml
+        from pmoves.tests.compose_yaml import load_compose_file
 
         compose_file = REPO_ROOT / "pmoves" / "docker-compose.yml"
         if not compose_file.exists():
             pytest.skip("docker-compose.yml does not exist")
 
-        with open(compose_file) as f:
-            compose = yaml.safe_load(f)
+        compose = load_compose_file(compose_file)
 
         invidious = compose["services"].get("invidious")
         if not invidious:
@@ -174,14 +173,13 @@ class TestDockerComposeAnchors:
 
     def test_tensorzero_clickhouse_has_data_network(self):
         """TensorZero ClickHouse should have pmoves_data network."""
-        import yaml
+        from pmoves.tests.compose_yaml import load_compose_file
 
         compose_file = REPO_ROOT / "pmoves" / "docker-compose.yml"
         if not compose_file.exists():
             pytest.skip("docker-compose.yml does not exist")
 
-        with open(compose_file) as f:
-            compose = yaml.safe_load(f)
+        compose = load_compose_file(compose_file)
 
         tensorzero_ui = compose["services"].get("tensorzero-ui")
         if not tensorzero_ui:

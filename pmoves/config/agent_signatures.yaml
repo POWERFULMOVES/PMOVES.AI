@@ -746,6 +746,21 @@ signatures:
     signing_card_id: "00000000-0000-4000-8000-000000000043"
     status: active
 
+  a0-cartographer:
+    agent_id: "a0-cartographer"
+    display_name: "A0-CARTOGRAPHER"
+    glyph: "\u2316"              # ⌖ Position indicator — the mapping mark
+    color: "#0E7490"
+    accent: "#67E8F9"
+    voice: architectural
+    co_author: "A0-CARTOGRAPHER <a0-cartographer@powerfulmoves.ai>"
+    resonance:
+      - repo-inventory
+      - fold-in-research
+      - mesh-verification
+      - identity-declaration
+    description: "Sidecar Agent Zero session on 4e118be4a1b1 that maps the 163-repo fold-in list, declares its own identity, and writes the research dossiers. Declared 2026-12-24."
+
 # Voice guide for trail entries:
 #   analytical:     Thorough reasoning, cross-references, structured lists
 #   architectural:  Blueprint format, mode/state descriptions, integration maps

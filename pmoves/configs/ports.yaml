@@ -29,6 +29,26 @@
 # then reviewed and COMMITTED. Do not regenerate wholesale: the ratchet
 # exists so this file and the compose files cannot drift apart.
 services:
+  a0-cartographer:
+    slots:
+      A0_CARTOGRAPHER_PORT:
+        bind_var: A0_CARTOGRAPHER_BIND
+        compose_files:
+        - docker-compose.a0-instances.yml
+        container_port: 8080
+        host_port: 8580
+        port_var: A0_CARTOGRAPHER_PORT
+        protocol: null
+      A0_CARTOGRAPHER_UI_PORT:
+        bind_var: A0_CARTOGRAPHER_BIND
+        compose_files:
+        - docker-compose.a0-instances.yml
+        container_port: 80
+        host_port: 8581
+        port_var: A0_CARTOGRAPHER_UI_PORT
+        protocol: null
+    sources:
+    - compose
   a0-darkxside:
     slots:
       A0_DARKXSIDE_PORT:
@@ -164,6 +184,18 @@ services:
         container_port: 80
         host_port: 60937
         port_var: A0INST_PORT
+        protocol: null
+    sources:
+    - compose
+  agent-zero-cartographer-inst:
+    slots:
+      A0CART_INST_PORT:
+        bind_var: A0CART_INST_BIND
+        compose_files:
+        - docker-compose.agent-zero-instances.yml
+        container_port: 80
+        host_port: 60940
+        port_var: A0CART_INST_PORT
         protocol: null
     sources:
     - compose
@@ -828,6 +860,7 @@ services:
         compose_files:
         - docker-compose.agents.yml
         - docker-compose.yml
+        - docker-compose/hf-mcp-server.yml
         container_port: 8096
         host_port: 8203
         port_var: HF_MCP_SERVER_PORT
@@ -2151,6 +2184,38 @@ services:
         protocol: null
     sources:
     - compose
+  vllm:
+    slots:
+      VLLM_HOST_PORT:
+        bind_var: VLLM_BIND
+        compose_files:
+        - docker-compose.vllm.yml
+        container_port: 8000
+        host_port: 8132
+        port_var: VLLM_HOST_PORT
+        protocol: null
+    sources:
+    - compose
+  vllm-coder-7b:
+    slots:
+      VLLM_CODER_7B_API_PORT:
+        bind_var: null
+        compose_files:
+        - docker-compose/vllm-models.yml
+        container_port: 8000
+        host_port: 8166
+        port_var: VLLM_CODER_7B_API_PORT
+        protocol: null
+      VLLM_CODER_7B_METRICS_PORT:
+        bind_var: null
+        compose_files:
+        - docker-compose/vllm-models.yml
+        container_port: 8001
+        host_port: 8167
+        port_var: VLLM_CODER_7B_METRICS_PORT
+        protocol: null
+    sources:
+    - compose
   vllm-orchestrator:
     slots:
       __registry_only_vllm-orchestrator:
@@ -2162,6 +2227,86 @@ services:
         protocol: null
     sources:
     - service_catalog
+  vllm-qwen-14b:
+    slots:
+      VLLM_QWEN_14B_API_PORT:
+        bind_var: null
+        compose_files:
+        - docker-compose/vllm-models.yml
+        container_port: 8000
+        host_port: 8162
+        port_var: VLLM_QWEN_14B_API_PORT
+        protocol: null
+      VLLM_QWEN_14B_METRICS_PORT:
+        bind_var: null
+        compose_files:
+        - docker-compose/vllm-models.yml
+        container_port: 8001
+        host_port: 8163
+        port_var: VLLM_QWEN_14B_METRICS_PORT
+        protocol: null
+    sources:
+    - compose
+  vllm-qwen-32b:
+    slots:
+      VLLM_QWEN_32B_API_PORT:
+        bind_var: null
+        compose_files:
+        - docker-compose/vllm-models.yml
+        container_port: 8000
+        host_port: 8164
+        port_var: VLLM_QWEN_32B_API_PORT
+        protocol: null
+      VLLM_QWEN_32B_METRICS_PORT:
+        bind_var: null
+        compose_files:
+        - docker-compose/vllm-models.yml
+        container_port: 8001
+        host_port: 8165
+        port_var: VLLM_QWEN_32B_METRICS_PORT
+        protocol: null
+    sources:
+    - compose
+  vllm-qwen-7b:
+    slots:
+      VLLM_QWEN_7B_API_PORT:
+        bind_var: null
+        compose_files:
+        - docker-compose/vllm-models.yml
+        container_port: 8000
+        host_port: 8160
+        port_var: VLLM_QWEN_7B_API_PORT
+        protocol: null
+      VLLM_QWEN_7B_METRICS_PORT:
+        bind_var: null
+        compose_files:
+        - docker-compose/vllm-models.yml
+        container_port: 8001
+        host_port: 8161
+        port_var: VLLM_QWEN_7B_METRICS_PORT
+        protocol: null
+    sources:
+    - compose
+  vllm-vl-8b:
+    slots:
+      VLLM_VL_8B_API_PORT:
+        bind_var: null
+        compose_files:
+        - docker-compose/vllm-models.yml
+        container_port: 8000
+        host_port: 8168
+        port_var: VLLM_VL_8B_API_PORT
+        protocol: null
+      VLLM_VL_8B_METRICS_PORT:
+        bind_var: null
+        compose_files:
+        - docker-compose/vllm-models.yml
+        container_port: 8001
+        host_port: 8169
+        port_var: VLLM_VL_8B_METRICS_PORT
+        protocol: null
+    sources:
+    - compose
   voice-relay:
     slots:
       VOICE_RELAY_PORT:

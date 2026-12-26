@@ -34,6 +34,61 @@ services:
       retries: 3
       start_period: 60s
 
+  agent-zero-cartographer-inst:
+    # CARTOGRAPHER research identity (identity_vocabulary `a0-cartographer`).
+    # Launcher-managed standalone instance (PMOVES-CARTOGRAPHER), image-only.
+    # The docked `a0-cartographer` is the in-stack instance; this one is what
+    # the A0 Launcher starts from its own storage dir.
+    image: ${A0_INSTANCE_IMAGE:-ghcr.io/powerfulmoves/pmoves-agent-zero:latest}
+    container_name: pmoves-agent-zero-cartographer-inst
+    hostname: agent-zero-cartographer-inst
+    restart: unless-stopped
+    labels:
+      # Launcher discovery contract, measured on a running launcher container
+      # (a0-inst-DARKXSIDE-SPARK): the launcher reads a0.launcher.* labels.
+      a0.launcher.managed: "true"
+      a0.launcher.instanceName: PMOVES-CARTOGRAPHER
+      a0.launcher.role: instance
+      a0.launcher.imageRef: ghcr.io/powerfulmoves/pmoves-agent-zero:latest
+      a0.launcher.imageRepo: ghcr.io/powerfulmoves/pmoves-agent-zero
+      a0.launcher.versionTag: latest
+      a0.launcher.storage.mode: host_directory
+      a0.launcher.storage.hostPath: ${HOME}/agent-zero-launcher/PMOVES-CARTOGRAPHER/usr
+      a0.launcher.storage.target: /a0/usr
+      a0.launcher.storage.persistent: "true"
+      a0.launcher.storage.legacy: "false"
+      a0.launcher.port.ui: "${A0CART_INST_PORT:-60940}"
+      a0.launcher.port.map: "${A0CART_INST_PORT:-60940}:80"
+      a0.launcher.port.ssh: ""
+    environment:
+      - PORT=80
+      - DOCKED_MODE=false
+      - TOPOLOGY_MODE=standalone
+      - PARENT_SYSTEM=PMOVES.AI
+      # CARTOGRAPHER.yaml ships in the image built from services/agent-zero/Dockerfile;
+      # the pinned published ghcr image may predate it and load_form() raises on a
+      # missing file, so the always-present default form is used (same reason as
+      # a0-spark). Set A0_CARTOGRAPHER_AGENT_FORM=CARTOGRAPHER once the image carries it.
+      - AGENT_FORM=${A0_CARTOGRAPHER_AGENT_FORM:-POWERFULMOVES}
+      - SERVICE_SLUG=a0-cartographer-launcher
+      - SERVICE_NAME=PMOVES Agent Zero (CARTOGRAPHER launcher)
+    volumes:
+      # Only the usr tree. No forms mount: the PMOVES image bakes
+      # /app/configs (COPY configs /app/configs), so CARTOGRAPHER.yaml is
+      # already in the image, and a relative bind would resolve against
+      # whatever directory the launcher starts the container from.
+      - ${A0CART_INST_USR_DIR:-${HOME}/agent-zero-launcher/PMOVES-CARTOGRAPHER/usr}:/a0/usr
+    ports:
+      - ${A0CART_INST_BIND:-127.0.0.1}:${A0CART_INST_PORT:-60940}:80
+    networks:
+      - pmoves-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:80/healthz >/dev/null || curl -fsS http://localhost:80/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
   agent-zero-miSSinglinc-inst:
     image: ghcr.io/powerfulmoves/pmoves-agent-zero:latest
     container_name: pmoves-agent-zero-miSSinglinc-inst

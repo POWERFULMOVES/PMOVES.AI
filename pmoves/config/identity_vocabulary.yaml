@@ -555,6 +555,22 @@ identities:
       rows carrying this spelling arrived on the #3168 branch and were the
       trigger for the 2026-09-23 identity-gate failure.
 
+  - canonical: a0-cartographer
+    aliases: ["A0-CARTOGRAPHER", "cards-a0"]
+    register_form: "A0-CARTOGRAPHER"
+    note: >-
+      The sidecar Agent Zero session (docker container 4e118be4a1b1, harness
+      `agent-zero`) that opened the fold-out research lane on 2026-12-24.
+      Chosen by the session itself after the operator pointed out that its
+      first signing spelling, `A0-SIDECAR`, resolves to `darkxside` (the
+      operator's persona) and therefore misattributed six CLAIM rows to the
+      operator. Declared-before-use; the six rows were filed at
+      2026-12-24T17:59Z under `A0-SIDECAR` while uncommitted (never on main)
+      and were re-keyed IN PLACE to `A0-CARTOGRAPHER` the same hour, the same
+      way the 2026-08-24 B850 pair was re-keyed (CLAIM and RELEASE moved
+      together). Nodeless on purpose: PMOVES_NODE_ID is unset on this host
+      and the hostname is not a declared node. No signature card yet.
+
 # Entry-level attribution repairs. APPEND-ONLY. `recorded_as` preserves what
 # the register originally said, which the in-place rewrite destroyed.
 

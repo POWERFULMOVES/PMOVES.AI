@@ -25,7 +25,8 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 import pytest
-import yaml
+
+from pmoves.tests.compose_yaml import load_compose_file
 
 
 # =============================================================================
@@ -122,9 +123,8 @@ def compose_data() -> Dict[str, dict]:
         # TestWindowsHostCompat.test_compose_reads_use_utf8() pins this; a regression to a
         # bare `open(path, "r")` here fails the test on this Windows host before
         # CI ever sees it.
-        with open(path, "r", encoding="utf-8") as f:
-            compose = yaml.safe_load(f)
-            data[name] = compose.get("services", {})
+        compose = load_compose_file(path)
+        data[name] = (compose or {}).get("services", {})
 
     return data
 

@@ -38,4 +38,38 @@
 # fails, by name, when a limit is actually removed from the base.
 #
 # Regenerate: python pmoves/tools/compose_hardening_ratchet.py --write-baseline
-known_gaps: []
+known_gaps:
+  - entry: "NO_READ_ONLY|a0-darkxside"
+    kind: deliberate
+    reason: >-
+      An Agent Zero container is a writable runtime by design. Its own
+      entrypoint copies /git/agent-zero into /a0 on first boot
+      (init-a0.sh, services/agent-zero/Dockerfile), the app writes chats,
+      memory, logs and runtime state under /a0/usr, /a0/memory, /a0/logs and
+      /a0/runtime (all bind-mounted), plugins install into /a0/usr/plugins,
+      and the docker MCP needs a writable /a0/tmp/playwright for browser
+      downloads. A read_only rootfs would break first boot and every chat
+      that persists a message, and would require tmpfs mounts for /tmp and
+      redirecting /a0 away -- i.e. a different image contract, not an
+      overlay flag. The container already runs non-root with cap_drop ALL
+      and no-new-privileges, which are the properties that actually bound
+      what a writable filesystem can be used for.
+  - entry: "NO_READ_ONLY|a0-cartographer"
+    kind: deliberate
+    reason: >-
+      Same as a0-darkxside and a0-spark: an Agent Zero runtime must write
+      /a0/usr (chats, memory, presets), /a0/logs, /a0/runtime and
+      /a0/tmp/playwright, and its entrypoint seeds /a0 from /git/agent-zero on
+      first boot. read_only: true would break bring-up and message persistence.
+      The container is non-root (uid 65532) with cap_drop ALL and
+      no-new-privileges; a read-only rootfs is not the control that constrains it.
+  - entry: "NO_READ_ONLY|a0-spark"
+    kind: deliberate
+    reason: >-
+      Same as a0-darkxside: an Agent Zero runtime must write /a0/usr
+      (chats, memory, presets), /a0/logs, /a0/runtime and
+      /a0/tmp/playwright, and its entrypoint seeds /a0 from /git/agent-zero
+      on first boot. read_only: true would break bring-up and message
+      persistence. The container is non-root (uid 65532) with cap_drop ALL
+      and no-new-privileges; a read-only rootfs is not the control that
+      constrains it.

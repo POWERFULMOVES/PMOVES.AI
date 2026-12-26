@@ -6,7 +6,8 @@
 #
 # Metrics Exposure:
 #   All services expose Prometheus metrics on secondary port (8001 internally)
-#   Access via host ports: 8101, 8111, 8121, etc.
+#   Access via host ports: 8160-8169 (API ports even, metrics ports odd),
+#   each overridable via the VLLM_*_PORT variables in configs/ports.yaml.
 #   Endpoint: GET http://localhost:<host_port>/metrics
 #
 # Profiles:
@@ -29,8 +30,8 @@ services:
     image: vllm/vllm-openai:latest
     container_name: pmoves-vllm-qwen-7b
     ports:
-      - "8100:8000"
-      - "8101:8001"
+      - "${VLLM_QWEN_7B_API_PORT:-8160}:8000"
+      - "${VLLM_QWEN_7B_METRICS_PORT:-8161}:8001"
     command: >
       --model Qwen/Qwen2.5-7B-Instruct
       --tensor-parallel-size 1
@@ -86,8 +87,8 @@ services:
     image: vllm/vllm-openai:latest
     container_name: pmoves-vllm-qwen-14b
     ports:
-      - "8110:8000"
-      - "8111:8001"
+      - "${VLLM_QWEN_14B_API_PORT:-8162}:8000"
+      - "${VLLM_QWEN_14B_METRICS_PORT:-8163}:8001"
     command: >
       --model Qwen/Qwen2.5-14B-Instruct
       --tensor-parallel-size 1
@@ -145,8 +146,8 @@ services:
     image: vllm/vllm-openai:latest
     container_name: pmoves-vllm-qwen-32b
     ports:
-      - "8130:8000"
-      - "8131:8001"
+      - "${VLLM_QWEN_32B_API_PORT:-8164}:8000"
+      - "${VLLM_QWEN_32B_METRICS_PORT:-8165}:8001"
     command: >
       --model Qwen/Qwen2.5-32B-Instruct
       --tensor-parallel-size 2
@@ -204,8 +205,8 @@ services:
     image: vllm/vllm-openai:latest
     container_name: pmoves-vllm-coder-7b
     ports:
-      - "8140:8000"
-      - "8141:8001"
+      - "${VLLM_CODER_7B_API_PORT:-8166}:8000"
+      - "${VLLM_CODER_7B_METRICS_PORT:-8167}:8001"
     command: >
       --model Qwen/Qwen2.5-Coder-7B-Instruct
       --tensor-parallel-size 1
@@ -257,8 +258,8 @@ services:
     image: vllm/vllm-openai:latest
     container_name: pmoves-vllm-vl-8b
     ports:
-      - "8150:8000"
-      - "8151:8001"
+      - "${VLLM_VL_8B_API_PORT:-8168}:8000"
+      - "${VLLM_VL_8B_METRICS_PORT:-8169}:8001"
     command: >
       --model Qwen/Qwen3-VL-8B-Instruct
       --tensor-parallel-size 1

@@ -305,6 +305,7 @@ include mk/kong.mk
 include mk/review.mk
 include mk/mike.mk
 include mk/a0-instances.mk
+include mk/vllm.mk
 
 # ----------------------------------------------------------------------------
 # venv + bringup-toolchain prereqs

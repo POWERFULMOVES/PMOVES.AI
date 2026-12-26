@@ -18,6 +18,13 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 from _smoke_helpers import grep_file, PROJECT_ROOT, PMOVES_DIR
+from pmoves.tests.compose_yaml import load_compose_file
+
+
+# Compose files that raised yaml.YAMLError during extraction. Asserted empty by
+# `test_all_in_scope_compose_files_parse_without_yaml_error` so a parse failure
+# can never be silently swallowed again.
+PARSE_ERRORS: Dict[str, str] = {}
 
 
 def _parse_port_string(port_str: str) -> Tuple[int, int, str] | None:
@@ -73,9 +80,9 @@ def extract_port_mappings_from_compose(compose_file: Path) -> Dict[str, List[Tup
         return port_mappings
 
     try:
-        with open(compose_file, encoding="utf-8") as f:
-            data = yaml.safe_load(f)
-    except yaml.YAMLError:
+        data = load_compose_file(compose_file)
+    except yaml.YAMLError as exc:
+        PARSE_ERRORS[compose_file.name] = str(exc)
         return port_mappings
 
     if not isinstance(data, dict):
@@ -101,9 +108,21 @@ def extract_port_mappings_from_compose(compose_file: Path) -> Dict[str, List[Tup
     return port_mappings
 
 
+# Extra in-scope compose files under `pmoves/docker-compose/`, mirrored from
+# pmoves/tools/port_registry_ratchet.py::EXPLICIT_SCOPE_FILES so the house
+# test and the ratchet measure the SAME file set. `hf-mcp-server.yml`
+# publishes ${HF_MCP_SERVER_PORT:-8203} (was a bare literal 8096 that
+# collided with headscale), so it is in scope.
+EXPLICIT_SCOPE_FILES = (
+    "docker-compose/vllm-models.yml",
+    "docker-compose/hf-mcp-server.yml",
+)
+
+
 def get_all_compose_files() -> List[Path]:
     """Get all docker-compose files in pmoves directory."""
-    return list(PMOVES_DIR.glob("docker-compose*.yml")) + list(PMOVES_DIR.glob("compose/*.yml"))
+    extra = [PMOVES_DIR / rel for rel in EXPLICIT_SCOPE_FILES if (PMOVES_DIR / rel).is_file()]
+    return list(PMOVES_DIR.glob("docker-compose*.yml")) + list(PMOVES_DIR.glob("compose/*.yml")) + extra
 
 
 def _get_service_profile(compose_file: Path, service_name: str) -> str:
@@ -391,6 +410,44 @@ def test_supabase_ports_are_standard() -> None:
             assert expected_port in host_ports, (
                 f"{service_name} should use standard port {expected_port}, got {host_ports}"
             )
+
+
+@pytest.mark.smoke
+def test_all_in_scope_compose_files_parse_without_yaml_error() -> None:
+    """Every in-scope compose file must parse; a YAMLError is a hole in this gate."""
+    compose_files = get_all_compose_files()
+    PARSE_ERRORS.clear()
+    for compose_file in compose_files:
+        extract_port_mappings_from_compose(compose_file)
+
+    assert not PARSE_ERRORS, (
+        f"yaml.YAMLError skipped {len(PARSE_ERRORS)} compose file(s), leaving them "
+        f"unmeasured: {PARSE_ERRORS}"
+    )
+    # The three Compose merge-tag overlays must actually be measured.
+    names = {p.name for p in compose_files}
+    assert {
+        "docker-compose.amd.yml",
+        "docker-compose.amd-voice.yml",
+        "docker-compose.hardened.yml",
+    } <= names
+
+
+@pytest.mark.smoke
+def test_in_scope_file_set_matches_port_registry_ratchet() -> None:
+    """House test and ratchet must measure the same 67 compose files."""
+    from pmoves.tools import port_registry_ratchet as ratchet
+
+    smoke = {p.resolve() for p in get_all_compose_files()}
+    other = {p.resolve() for p in ratchet.compose_files()}
+
+    assert smoke == other, (
+        f"scope drift vs port_registry_ratchet.compose_files() "
+        f"({len(smoke)} vs {len(other)}): "
+        f"only-smoke={sorted(p.name for p in smoke - other)}, "
+        f"only-ratchet={sorted(p.name for p in other - smoke)}"
+    )
+    assert len(smoke) == 67, f"expected 67 in-scope compose files, got {len(smoke)}"
 
 
 @pytest.mark.smoke

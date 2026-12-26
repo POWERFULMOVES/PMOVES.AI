@@ -9,6 +9,7 @@ Expected runtime: <5s (skips gracefully when services are unavailable)
 import pytest
 import httpx
 from pmoves.tests.utils.service_catalog import TENSORZERO_GATEWAY, TENSORZERO_CLICKHOUSE
+from pmoves.tests.compose_yaml import load_compose_file
 
 
 # ============================================================================
@@ -195,14 +196,13 @@ async def test_tensorzero_clickhouse_latency(clickhouse_client: httpx.AsyncClien
 @pytest.mark.smoke
 def test_tensorzero_compose_configuration():
     """Validate TensorZero Gateway compose config statically."""
-    import yaml
     from _smoke_helpers import PMOVES_DIR
 
     compose = PMOVES_DIR / "docker-compose.yml"
     if not compose.exists():
         pytest.skip("docker-compose.yml not found")
 
-    data = yaml.safe_load(compose.read_text())
+    data = load_compose_file(compose)
     services = data.get("services", {})
     svc = services.get("tensorzero-gateway", {})
     assert svc, "tensorzero-gateway service should exist in compose"
@@ -219,14 +219,13 @@ def test_tensorzero_compose_configuration():
 @pytest.mark.smoke
 def test_tensorzero_clickhouse_compose_configuration():
     """Validate TensorZero ClickHouse compose config statically."""
-    import yaml
     from _smoke_helpers import PMOVES_DIR
 
     compose = PMOVES_DIR / "docker-compose.yml"
     if not compose.exists():
         pytest.skip("docker-compose.yml not found")
 
-    data = yaml.safe_load(compose.read_text())
+    data = load_compose_file(compose)
     services = data.get("services", {})
     svc = services.get("tensorzero-clickhouse", {})
     assert svc, "tensorzero-clickhouse service should exist in compose"

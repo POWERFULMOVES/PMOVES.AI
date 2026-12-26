@@ -1,0 +1,197 @@
+# PMOVES model presets — a0-cartographer (Agent Zero named instance, research)
+#
+# Checked-in per-instance variant (MODEL_PRESET_LIFECYCLE.md, Rules): the
+# generator (models_sync) does not read it. `make up-a0-cartographer` seeds it to
+#   ${A0_CARTOGRAPHER_USR_DIR:-data/a0-instances/cartographer/usr}/plugins/_model_config/presets.yaml
+# ONLY when that file does not exist; a live file is never overwritten.
+#
+# THE DEEPSEEK CASCADE (operator direction 2026-12-25, local-first).
+# AGNOTE4482 doctrine: "every CLI harness is tuned around its model ... the
+# persona is fitted to the model, and the harness to both — never the model
+# bent to the harness." CARTOGRAPHER is fitted to DeepSeek and cascades it
+# local-first instead of being locked to one provider or harness:
+#
+#   rung 1  Local: DeepSeek (compose Ollama)   ollama  deepseek-v4.1-flash:cloud
+#           @ http://pmoves-ollama:11434 — the compose daemon ON THIS HOST.
+#           MEASURED 2026-12-25: tag pulled through the daemon (336 B cloud
+#           pointer, model_info context_length 1048576) and a one-token
+#           completion returns HTTP 401 Unauthorized (with and without the
+#           daemon's OLLAMA_API_KEY): the tag is ollama.com-routed and the
+#           daemon is not signed in. NOT the Default — a dead Default fails
+#           its own bring-up proof (a0_instances.py prove).
+#   rung 2  DEFAULT: Ollama Cloud direct — ollama_cloud deepseek-v4.1-flash:1214
+#           over https://ollama.com/v1, OLLAMA_CLOUD_API_KEY (env.shared).
+#           ANSWERS TODAY: it is the lane this a0-cartographer session itself
+#           runs on. Because A0 presets carry NO automatic fallback chain
+#           (one provider/model per slot; _model_config has no per-lane
+#           fallback key), the cascade is an ORDERED PRESET LIST and Default
+#           is its first answering rung.
+#   rung 3  DeepSeek Harness (dsh) — a HARNESS, not a provider: it is a
+#           Cordis client that mounts PMOVES MCP servers (pmoves/config/dsh/
+#           pmoves.cordis.patch.yml) and consumes whichever provider is bound.
+#           It therefore has no preset lane here; it rides this instance.
+#   rung 4  Local: DeepSeek (vLLM) — provider vllm (registered in
+#           _model_config/provider_metadata.yaml, api_key_mode: none) at
+#           http://vllm:8000/v1. DECLARED, NOT RUNNING: no vllm service in
+#           the main compose stack (only a bare profile name in the VPS
+#           override) and nothing listening on the llama.cpp/vLLM ports
+#           (measured 2026-12-25). Selectable the day a server exists.
+#
+# Parity lanes (not locked to one provider): 'Cloud: GLM-5.3 (TensorZero)'
+# via the in-network gateway, and 'Local: SPARK (compose Ollama)' with the two
+# qwen3 tags the daemon already holds — the one genuinely-local lane that
+# answers today.
+#
+# Embedding: huggingface sentence-transformers/all-MiniLM-L6-v2, loaded
+# IN-CONTAINER (no endpoint, no host route). API keys never enter this file.
+# Every slot declares kwargs: {} so provider-specific kwargs never leak.
+- name: Default
+  chat:
+    provider: ollama_cloud
+    name: deepseek-v4.1-flash:1214
+    api_base: ''
+    ctx_length: 1000000
+    ctx_history: 0.7
+    vision: true
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: ollama_cloud
+    name: deepseek-v4.1-flash:1214
+    api_base: ''
+    ctx_length: 1000000
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
+- name: 'Local: DeepSeek (compose Ollama)'
+  chat:
+    provider: ollama
+    name: deepseek-v4.1-flash:cloud
+    api_base: http://pmoves-ollama:11434
+    ctx_length: 1000000
+    ctx_history: 0.7
+    vision: true
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: ollama
+    name: deepseek-v4.1-flash:cloud
+    api_base: http://pmoves-ollama:11434
+    ctx_length: 1000000
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
+- name: 'Local: DeepSeek (vLLM)'
+  chat:
+    provider: vllm
+    name: deepseek-v4.1-flash
+    api_base: http://vllm:8000/v1
+    ctx_length: 131072
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: vllm
+    name: deepseek-v4.1-flash
+    api_base: http://vllm:8000/v1
+    ctx_length: 131072
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
+- name: 'Cloud: GLM-5.3 (TensorZero)'
+  chat:
+    provider: tensorzero
+    name: tensorzero::model_name::chat_zai_glm53
+    api_base: http://tensorzero-gateway:3000/openai/v1
+    ctx_length: 128000
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: tensorzero
+    name: tensorzero::model_name::chat_zai_glm53
+    api_base: http://tensorzero-gateway:3000/openai/v1
+    ctx_length: 128000
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
+- name: 'Local: SPARK (compose Ollama)'
+  chat:
+    provider: ollama
+    name: qwen3-coder-next:latest
+    api_base: http://pmoves-ollama:11434
+    ctx_length: 32768
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: ollama
+    name: qwen3:30b-a3b-q4_K_M
+    api_base: http://pmoves-ollama:11434
+    ctx_length: 32768
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}

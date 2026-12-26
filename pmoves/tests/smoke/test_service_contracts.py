@@ -13,6 +13,7 @@ import pytest
 from pathlib import Path
 
 from _smoke_helpers import PMOVES_DIR
+from pmoves.tests.compose_yaml import load_compose_file
 from pmoves.tests.utils.service_catalog import (
     SERVICES,
     INTERNAL_SERVICES,
@@ -31,7 +32,7 @@ def _load_all_compose_services():
     all_services = {}
     for f in PMOVES_DIR.glob("docker-compose*.yml"):
         try:
-            data = yaml.safe_load(f.read_text())
+            data = load_compose_file(f)
             if isinstance(data, dict):
                 all_services.update(data.get("services", {}))
         except yaml.YAMLError:
@@ -43,7 +44,7 @@ def _load_main_compose_services():
     """Load services from main compose file only."""
     if not COMPOSE_FILE.exists():
         pytest.skip("docker-compose.yml not found")
-    data = yaml.safe_load(COMPOSE_FILE.read_text())
+    data = load_compose_file(COMPOSE_FILE)
     return data.get("services", {})
 
 

@@ -10,7 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
+
+from pmoves.tests.compose_yaml import load_compose_file
 
 PMOVES = Path(__file__).resolve().parents[2]
 FILES = ("docker-compose.yml", "docker-compose.juicefs.yml")
@@ -19,7 +20,7 @@ ARGV_FLAGS = ("--secret-key", "--access-key")
 
 
 def _services(name: str) -> dict:
-    return yaml.safe_load((PMOVES / name).read_text(encoding="utf-8"))["services"]
+    return load_compose_file(PMOVES / name)["services"]
 
 
 def _argv(svc: dict) -> str:

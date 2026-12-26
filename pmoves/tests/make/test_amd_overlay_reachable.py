@@ -71,11 +71,9 @@ class _TolerantLoader(yaml.SafeLoader):
     into the base list (leaving the nvidia reservation in place), the second
     replaces it.
 
-    Registered per-tag rather than via add_multi_constructor because
-    pmoves/tests/conftest.py installs an exact-tag `!reset` constructor on
-    yaml.SafeLoader that discards the tag, and in PyYAML an exact-tag constructor
-    outranks a multi-constructor. Subclass entries shadow the inherited ones, so
-    these win here without disturbing that shim for other tests.
+    Registered per-tag rather than via add_multi_constructor because PyYAML
+    gives an exact-tag constructor priority over a multi-constructor, and the
+    subclass entries stay local to this loader (no stock SafeLoader mutation).
     """
 
 

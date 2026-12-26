@@ -8,6 +8,8 @@
 #   a0-spark       the NODE identity (node-vocabulary `spark`), local-first
 #                  8480 supervisor / 8481 UI -- Ollama through the
 #                  `pmoves-ollama` compose service (same network, no bridge)
+#   a0-cartographer the RESEARCH identity (`a0-cartographer`), cloud lane
+#                  8580 supervisor / 8581 UI -- same hardening as the others
 #
 # The stock `agent-zero` service is untouched. Each instance has its own data
 # root (data/a0-instances/<name>, gitignored), its own checked-in presets
@@ -18,7 +20,7 @@
 # Known Roads only -- these targets wrap every operation; never raw compose.
 #
 #   make a0-instances-render                  validation only, starts nothing
-#   make up-a0-darkxside | up-a0-spark        preflight, permissions, seed, start
+#   make up-a0-darkxside | up-a0-spark | up-a0-cartographer        preflight, permissions, seed, start
 #   make up-a0-spark DRY_RUN=1                the preflight only, as a plan
 #   make a0-spark-prove | a0-darkxside-prove  acceptance: connector + model lanes
 #                                              (up-a0-* runs it too, after a wait)
@@ -60,10 +62,11 @@
 .PHONY: a0-instances-render a0-instances-presets-status a0-instances-stock-image \
         _a0-instances-up _a0-instances-prove \
         up-a0-darkxside down-a0-darkxside a0-darkxside-status a0-darkxside-logs a0-darkxside-prove \
-        up-a0-spark down-a0-spark a0-spark-status a0-spark-logs a0-spark-prove
+        up-a0-spark down-a0-spark a0-spark-status a0-spark-logs a0-spark-prove \
+        up-a0-cartographer down-a0-cartographer a0-cartographer-status a0-cartographer-logs a0-cartographer-prove
 
 A0_INSTANCES_DRY := $(filter-out 0 false no off,$(strip $(value DRY_RUN)))
-A0_INSTANCES_ALLOWED := darkxside spark
+A0_INSTANCES_ALLOWED := darkxside spark cartographer
 # Empty unless given on the command line; every public target pins it.
 A0_INSTANCES_PICK := $(strip $(or $(value A0_INSTANCE),))
 A0_INSTANCES_BAD := $(filter-out $(A0_INSTANCES_ALLOWED),$(A0_INSTANCES_PICK))
@@ -90,7 +93,7 @@ endef
 a0-instances-render: ## Validate the named Agent Zero overlay with the base layer (compose config -q; starts nothing)
 	@$(A0_INSTANCES_DC) config -q
 	@echo "=== a0-instances render: OK (base + docker-compose.a0-instances.yml) ==="
-	@for service in a0-darkxside a0-spark; do \
+	@for service in a0-darkxside a0-spark a0-cartographer; do \
 		render="$$($(A0_INSTANCES_DC) config --format json 2>/dev/null)" || exit 1; \
 		printf '%s' "$$render" | $(PYTHON) tools/a0_instances.py fields $$service \
 			| sed -e 's/^/  /' -e "s/^  service=$$service/  [$$service]/"; \
@@ -122,6 +125,10 @@ up-a0-spark: ## Start the NODE Agent Zero instance a0-spark (8480 / 8481; local-
 	@$(MAKE) --no-print-directory _a0-instances-up A0_INSTANCE=spark DRY_RUN=$(if $(A0_INSTANCES_DRY),1,0)
 	@$(MAKE) --no-print-directory a0-spark-status
 
+up-a0-cartographer: ## Start the RESEARCH Agent Zero instance a0-cartographer (8580 / 8581; cloud lane), then prove its lanes. DRY_RUN=1|true|yes|on = plan only; A0_UP_ACCEPT=0 skips the proof; A0_UP_WAIT=<s> bounds the wait
+	@$(MAKE) --no-print-directory _a0-instances-up A0_INSTANCE=cartographer DRY_RUN=$(if $(A0_INSTANCES_DRY),1,0)
+	@$(MAKE) --no-print-directory a0-cartographer-status
+
 # Acceptance. The rendered project supplies the container, its ports and the
 # /a0/usr bind; the lane comes from the live presets file. The tool exits 1
 # when something is dead and 2 when a lane could not be probed (make prints
@@ -137,6 +144,9 @@ a0-spark-prove: ## Acceptance for a0-spark: the connector contract, then a one-t
 a0-darkxside-prove: ## Acceptance for a0-darkxside: the connector contract, then a one-token completion on each model lane, run inside the instance (status only). Fails when a lane is dead
 	@$(MAKE) --no-print-directory _a0-instances-prove A0_INSTANCE=darkxside
 
+a0-cartographer-prove: ## Acceptance for a0-cartographer: the connector contract, then a one-token completion on each model lane, run inside the instance (status only). Fails when a lane is dead
+	@$(MAKE) --no-print-directory _a0-instances-prove A0_INSTANCE=cartographer
+
 # stop + rm, never `down`: the instances share project pmoves, and `down`
 # would try to remove the shared networks (same reason as the sidecars).
 down-a0-darkxside: ## Stop and remove a0-darkxside (volumes and data kept)
@@ -148,6 +158,11 @@ down-a0-spark: ## Stop and remove a0-spark (volumes and data kept)
 	@$(A0_INSTANCES_DC) stop a0-spark || true
 	@$(A0_INSTANCES_DC) rm -f a0-spark || true
 	@echo "✔ a0-spark stopped (data kept under data/a0-instances/spark)"
+
+down-a0-cartographer: ## Stop and remove a0-cartographer (volumes and data kept)
+	@$(A0_INSTANCES_DC) stop a0-cartographer || true
+	@$(A0_INSTANCES_DC) rm -f a0-cartographer || true
+	@echo "✔ a0-cartographer stopped (data kept under data/a0-instances/cartographer)"
 
 # Liveness only. A 200 here proves the supervisor is up -- not that the
 # connector loaded or that any model lane answers. Acceptance is a0-*-prove.
@@ -161,17 +176,25 @@ a0-spark-status: ## Liveness (NOT acceptance) for a0-spark (:8480) -- see a0-spa
 	@curl -fsS -m 5 http://$${A0_SPARK_BIND:-127.0.0.1}:$${A0_SPARK_PORT:-8480}/healthz 2>/dev/null \
 		|| echo "(supervisor not reachable on :$${A0_SPARK_PORT:-8480} -- a cold boot can take minutes; retry)"
 
+a0-cartographer-status: ## Liveness (NOT acceptance) for a0-cartographer (:8580) -- see a0-cartographer-prove
+	@docker ps -a --filter name=pmoves-a0-cartographer --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+	@curl -fsS -m 5 http://$${A0_CARTOGRAPHER_BIND:-127.0.0.1}:$${A0_CARTOGRAPHER_PORT:-8580}/healthz 2>/dev/null \
+		|| echo "(supervisor not reachable on :$${A0_CARTOGRAPHER_PORT:-8580} -- a cold boot can take minutes; retry)"
+
 a0-darkxside-logs: ## Tail a0-darkxside logs
 	@$(A0_INSTANCES_DC) logs --tail 100 -f a0-darkxside
 
 a0-spark-logs: ## Tail a0-spark logs
 	@$(A0_INSTANCES_DC) logs --tail 100 -f a0-spark
 
+a0-cartographer-logs: ## Tail a0-cartographer logs
+	@$(A0_INSTANCES_DC) logs --tail 100 -f a0-cartographer
+
 # Read-only: is there a live presets file, and does it still equal the
 # checked-in variant? A difference is not an error -- the operator may have
 # switched lanes in the UI -- it is just made visible.
 a0-instances-presets-status: ## Compare each instance's live presets.yaml with its checked-in variant (reads only)
-	@for service in a0-darkxside a0-spark; do \
+	@for service in a0-darkxside a0-spark a0-cartographer; do \
 		render="$$($(A0_INSTANCES_DC) config --format json 2>/dev/null)" || exit 1; \
 		usr="$$(printf '%s' "$$render" | $(PYTHON) tools/a0_instances.py fields $$service | sed -n 's/^usr_dir=//p')"; \
 		eval "usr=$$usr"; \

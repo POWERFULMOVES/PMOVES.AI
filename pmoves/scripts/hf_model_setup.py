@@ -215,11 +215,11 @@ async def hf_model_search(
         No exceptions raised - all errors are logged and empty list returned.
 
     Note:
-        Requires HF MCP server running at http://localhost:8096/healthz
+        Requires HF MCP server running at http://localhost:8203/healthz
     """
     try:
         response = await session.post(
-            "http://localhost:8096/api/model/search",
+            "http://localhost:8203/api/model/search",
             json={"tier": tier, "use_case": use_case},
             timeout=30.0,
         )
@@ -259,11 +259,11 @@ async def hf_model_download(
 
     Note:
         10-minute timeout for large model downloads.
-        Requires HF MCP server running at http://localhost:8096/healthz
+        Requires HF MCP server running at http://localhost:8203/healthz
     """
     try:
         response = await session.post(
-            "http://localhost:8096/api/model/download",
+            "http://localhost:8203/api/model/download",
             json={"model_id": model_id},
             timeout=600.0,  # 10 minutes
         )
@@ -297,11 +297,11 @@ async def hf_list_models(session: httpx.AsyncClient) -> List[Dict[str, Any]]:
         No exceptions raised - all errors are logged and empty list returned.
 
     Note:
-        Requires HF MCP server running at http://localhost:8096/healthz
+        Requires HF MCP server running at http://localhost:8203/healthz
     """
     try:
         response = await session.get(
-            "http://localhost:8096/api/models",
+            "http://localhost:8203/api/models",
             timeout=30.0,
         )
         response.raise_for_status()
@@ -499,7 +499,7 @@ async def interactive_setup():
     async with httpx.AsyncClient() as session:
         # Check HF MCP server health
         try:
-            response = await session.get("http://localhost:8096/healthz", timeout=5.0)
+            response = await session.get("http://localhost:8203/healthz", timeout=5.0)
             if response.status_code == 200:
                 print_success("HF MCP server is running")
             else:

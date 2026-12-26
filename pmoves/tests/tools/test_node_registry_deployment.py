@@ -361,9 +361,9 @@ def _host_port(entry: object) -> int | None:
 
 def _compose_file(compose_text: str) -> _ComposeFile:
     """The compose file, parsed and VALIDATED."""
-    import yaml
+    from pmoves.tests.compose_yaml import load_compose
 
-    return _ComposeFile.model_validate(yaml.safe_load(compose_text) or {})
+    return _ComposeFile.model_validate(load_compose(compose_text) or {})
 
 
 def _depends_on_names(block: _ServiceBlock) -> list[str]:

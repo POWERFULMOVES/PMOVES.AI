@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # a0_instance_up.sh — preflight, permissions, presets seed and start for ONE named Agent Zero instance.
 #
-# Known Road: `make up-a0-darkxside` / `make up-a0-spark` (mk/a0-instances.mk),
+# Known Road: `make up-a0-darkxside` / `make up-a0-spark` / `make up-a0-cartographer` (mk/a0-instances.mk),
 # which is the only supported way in -- it supplies the compose prefix. In plan
 # mode the script performs the whole preflight and stops: nothing is granted,
 # seeded or started.
@@ -55,7 +55,7 @@
 #   a direct caller cannot get a real bring-up out of DRY_RUN=true.
 #
 # Environment (set by mk/a0-instances.mk):
-#   A0_INSTANCE                 darkxside | spark
+#   A0_INSTANCE                 darkxside | spark | cartographer
 #   A0_INSTANCES_COMPOSE_ARGS   compose prefix: env-files + `-f` base + overlay
 #   DRY_RUN                     see above
 #   PROJECT                     compose project (pmoves)
@@ -68,7 +68,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: make up-a0-darkxside | make up-a0-spark [DRY_RUN=1]" >&2
+  echo "usage: make up-a0-darkxside | make up-a0-spark | make up-a0-cartographer [DRY_RUN=1]" >&2
 }
 
 fail() {
@@ -100,8 +100,8 @@ is_dry_run() {
 
 [ -n "$INSTANCE" ] || { usage; fail "A0_INSTANCE is not set"; }
 case "$INSTANCE" in
-  darkxside | spark) service="a0-$INSTANCE" ;;
-  *) usage; fail "A0_INSTANCE must be darkxside or spark (got '$INSTANCE')" ;;
+  darkxside | spark | cartographer) service="a0-$INSTANCE" ;;
+  *) usage; fail "A0_INSTANCE must be darkxside, spark or cartographer (got '$INSTANCE')" ;;
 esac
 # shellcheck disable=SC2154
 [ -n "${A0_INSTANCES_COMPOSE_ARGS:-}" ] || fail "A0_INSTANCES_COMPOSE_ARGS is not set -- run through make (mk/a0-instances.mk)"
