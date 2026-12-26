@@ -3378,6 +3378,10 @@ notebook-seed-models: ## Seed Open Notebook models based on provider keys from t
 	@echo "Seeding Open Notebook providers..."
 	@bash -c 'set -a; [ -f "$(ENV_SHARED_FILE)" ] && . "$(ENV_SHARED_FILE)"; set +a; . scripts/pm-ca-bundle.sh && pm_ca_bundle_normalize; exec $(PYTHON) scripts/open_notebook_seed.py'
 
+.PHONY: notebook-pr-status
+notebook-pr-status: ## Post a PMOVES PR status note to Open Notebook (DARKXSIDES room notebook by default). ARGS='--dry-run' prints it; ARGS='--html-out PATH' also writes a static page
+	@bash -c '$(LOAD_ENV_SHARED) $(PYTHON) scripts/pr_status_to_notebook.py $(ARGS)'
+
 .PHONY: notebook-workbench-smoke
 notebook-workbench-smoke: ensure-env-shared ## Lint the Notebook Workbench bundle and verify Supabase connectivity
 	@echo "→ Linting Notebook Workbench UI…"
