@@ -224,9 +224,10 @@ async def keep_nats_connected(publisher) -> None:
     service answered ``nats_connected: false`` and dropped every alert until
     it was restarted by hand.
 
-    Once connected this loop only watches: nats-py reconnects a dropped
-    socket by itself (``allow_reconnect`` is on by default), so it steps in
-    when that internal retry is exhausted and opens a fresh client.
+    Once connected this loop only watches. nats-py retries a dropped socket
+    by itself (``allow_reconnect`` is on by default) and usually has it back
+    within seconds. When the next check still finds no connection, this loop
+    opens a fresh client, and the publisher closes the one it replaces.
     """
     backoff = 1.0
     max_backoff = 30.0
@@ -271,6 +272,7 @@ async def lifespan(app: FastAPI):
     runner_configs = load_runner_configs(RUNNERS_CONFIG)
 
     # Initialize NATS publisher (non-blocking during startup)
+    nats_publisher = None  # never a publisher left over from an earlier run
     try:
         nats_publisher = NATSPublisher(NATS_URL)
         # Try to connect with a short timeout during startup
@@ -285,8 +287,16 @@ async def lifespan(app: FastAPI):
     except asyncio.TimeoutError:
         logger.warning("NATS connection timed out, will retry in background")
     except Exception as e:
-        logger.warning(f"NATS connection failed: {e} (continuing without NATS)")
-        nats_publisher = None
+        if nats_publisher is None:
+            # Nothing below can retry, so this line must not promise a retry.
+            logger.warning(
+                f"NATS publisher could not be created: {e} (continuing without NATS)"
+            )
+        else:
+            # connect() reports a failed attempt by returning False, so this is
+            # the unexpected path. The publisher is kept: the loop below
+            # retries, exactly as the two messages above promise.
+            logger.warning(f"NATS connection failed: {e}; will retry in background")
 
     # The retry the two messages above promise. It runs for the whole life of
     # the app, so a NATS restart no longer silences alerts until a hand restart.

@@ -39,9 +39,13 @@ class _Client:
     def __init__(self, behaviour):
         self._behaviour = behaviour
         self.is_connected = False
+        self.closed = False
 
     async def connect(self, url):
         await self._behaviour(self)
+
+    async def close(self):
+        self.closed = True
 
 
 class TestConnectAttempt:
