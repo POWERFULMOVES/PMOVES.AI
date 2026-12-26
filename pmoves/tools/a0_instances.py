@@ -677,13 +677,14 @@ def cmd_grant(
     service: str,
     apply: bool,
     runtime_uid: int,
-    geteuid: Callable[[], int] = os.geteuid,
+    geteuid: Callable[[], int] | None = None,
     lstat: Callable[[str], Any] = os.lstat,
     walk: Callable[..., Any] = os.walk,
     makedirs: Callable[[str], None] = os.makedirs,
     setfacl: Callable[[list[str], list[str]], subprocess.CompletedProcess] = _setfacl,
 ) -> int:
     """``grant``: print the plan; apply it only with ``--apply``."""
+    geteuid = geteuid or os.geteuid  # lazy: os.geteuid is POSIX-only at import
     fields = instance_fields(render, service)
     operator_uid = geteuid()
     plan = grant_plan(fields["a0_mounts"], operator_uid, runtime_uid, lstat=lstat, walk=walk)

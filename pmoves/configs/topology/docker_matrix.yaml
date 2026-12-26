@@ -28,6 +28,8 @@ known_road_domains:
 overlays:
   - name: a0-elder-melchor
     canonical_path: pmoves/docker-compose.a0-elder-melchor.yml
+  - name: a0-instances
+    canonical_path: pmoves/docker-compose.a0-instances.yml
   - name: activepieces
     canonical_path: pmoves/docker-compose.activepieces.yml
   - name: agent-zero-darkxside-vm
@@ -2222,6 +2224,21 @@ unmapped_compose_keys:
   - overlay: a0-elder-melchor
     compose_key: security_opt
     path: pmoves/docker-compose.a0-elder-melchor.yml
+  - overlay: a0-instances
+    compose_key: a0-darkxside
+    path: pmoves/docker-compose.a0-instances.yml
+  - overlay: a0-instances
+    compose_key: a0-spark
+    path: pmoves/docker-compose.a0-instances.yml
+  - overlay: a0-instances
+    compose_key: cap_drop
+    path: pmoves/docker-compose.a0-instances.yml
+  - overlay: a0-instances
+    compose_key: env_file
+    path: pmoves/docker-compose.a0-instances.yml
+  - overlay: a0-instances
+    compose_key: group_add
+    path: pmoves/docker-compose.a0-instances.yml
   - overlay: activepieces
     compose_key: activepieces-app
     path: pmoves/docker-compose.activepieces.yml
