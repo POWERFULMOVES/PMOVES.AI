@@ -672,12 +672,29 @@ def apply_grant(
     return [path for path, _directory in plan["grant"]]
 
 
+def _current_euid() -> int:
+    """The calling user's effective uid, resolved at CALL time.
+
+    ``os.geteuid`` does not exist on Windows, so referencing it in a
+    default argument is an import-time bomb there: the module would fail to
+    IMPORT, not one test. Resolve it here instead, behind the house guard,
+    so the reference is only reached when ``grant`` really runs.
+    """
+    if sys.platform == "win32" or not hasattr(os, "geteuid"):
+        raise ToolError(
+            "grant is POSIX-only: setfacl and a POSIX effective uid do not "
+            "exist on this platform",
+            EXIT_USAGE,
+        )
+    return os.geteuid()
+
+
 def cmd_grant(
     render: dict[str, Any],
     service: str,
     apply: bool,
     runtime_uid: int,
-    geteuid: Callable[[], int] = os.geteuid,
+    geteuid: Callable[[], int] = _current_euid,
     lstat: Callable[[str], Any] = os.lstat,
     walk: Callable[..., Any] = os.walk,
     makedirs: Callable[[str], None] = os.makedirs,
