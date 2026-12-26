@@ -143,6 +143,7 @@ nodes:
     kimi: kimi_knuckles
   cipher_agent_id:
     claude-code: b850-claude
+    crush: knuckles-crush
     kimi: knuckles-kimi
 - canonical: nano-1
   kind: node
