@@ -193,4 +193,7 @@ install-tools: ## Install fleet CLI wrappers (7 launchers) cross-platform
 cli-check: ## Doctor: validate host CLIs against configs/cli_tools.yaml
 	@$(PRECHECK_PY) tools/install_tools.py --check $(ARGS)
 
-.PHONY: crush-bootstrap crush-upgrade hermes-bootstrap install-tools cli-check
+python-tools-check: ## Doctor: validate python_tools (vllm/unsloth) in the bring-up venv
+	@$(PRECHECK_PY) tools/install_tools.py --check-python-tools $(ARGS)
+
+.PHONY: crush-bootstrap crush-upgrade hermes-bootstrap install-tools cli-check python-tools-check

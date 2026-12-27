@@ -60,6 +60,17 @@ WRAPPERS = [
 REPO_ROOT_PLACEHOLDER = "__PMOVES_REPO_ROOT__"
 CLI_MANIFEST = PMOVES_ROOT / "configs" / "cli_tools.yaml"
 
+# Families whose launcher is GENERATOR-MANAGED under deploy/provision/ and whose
+# installer is install-<cli>-pmoves-command.{sh,ps1}. install_tools.py is
+# deliberately NOT the install owner for these (see the opencode-pmoves and
+# minimax-pmoves notes in configs/cli_tools.yaml, #3588 review). They are named
+# here so the doctor does not read as an incomplete roster when they are absent
+# from ~/.local/bin.
+GENERATOR_MANAGED_WRAPPERS = {
+    "opencode-pmoves": "deploy/provision/install-opencode-pmoves-command.sh",
+    "minimax-pmoves": "deploy/provision/install-minimax-pmoves-command.sh",
+}
+
 
 def default_bin_dir() -> Path:
     override = os.environ.get("PMOVES_BIN")
@@ -216,6 +227,8 @@ def check_installed_wrappers(bin_dir: Path) -> int:
     stale: list[str] = []
     absent: list[str] = []
     print(f"Installed wrapper check ({bin_dir}):")
+    for _name, _owner in sorted(GENERATOR_MANAGED_WRAPPERS.items()):
+        print(f"  MANAGED  {_name}  (installed by {_owner}, not by install_tools.py)")
     for dest, (content, label) in sorted(expected.items()):
         name = dest.name
         if not dest.exists():
@@ -374,6 +387,85 @@ def check_host_clis(strict: bool, report_versions: bool = False) -> int:
     return 0
 
 
+def check_python_tools(strict: bool) -> int:
+    """Doctor mode: validate the manifest's `python_tools` against the venv.
+
+    WHY THIS IS NOT part of check_host_clis: that loop runs a check only after
+    shutil.which() finds a binary on PATH. vllm and unsloth are python LIBRARIES
+    installed into pmoves/.venv-pmoves -- they have no binary, so a host_clis row
+    would print MISSING forever and never actually validate an install. Here the
+    interpreter is the venv's own python and the manifest's `check` is a `-c`
+    snippet, which is the same shape the venv itself validates.
+    """
+    import subprocess
+
+    try:
+        import yaml
+    except ImportError:
+        print("ERROR: --check-python-tools needs PyYAML (run: make -C pmoves env-bootstrap-lite)")
+        return 1
+    if not CLI_MANIFEST.is_file():
+        print(f"ERROR: manifest missing: {CLI_MANIFEST}")
+        return 1
+
+    manifest = yaml.safe_load(CLI_MANIFEST.read_text(encoding="utf-8")) or {}
+    tools = manifest.get("python_tools", {}) or {}
+    venv_rel = tools.get("venv")
+    entries = {k: v for k, v in tools.items() if k != "venv" and isinstance(v, dict)}
+    if not entries:
+        print("Python tool check: no python_tools entries in configs/cli_tools.yaml")
+        return 0
+
+    venv_dir = (PMOVES_ROOT / ".." / venv_rel).resolve() if venv_rel else (PMOVES_ROOT / ".venv-pmoves")
+    venv_py = venv_dir / "bin" / "python"
+    if os.name == "nt":
+        venv_py = venv_dir / "Scripts" / "python.exe"
+
+    print(f"Python tool check (configs/cli_tools.yaml :: python_tools, venv {venv_rel}):")
+    if not venv_py.is_file():
+        print(f"  MISSING  venv interpreter: {venv_py}")
+        print("           fix: make -C pmoves venv-bringup")
+        return 1
+
+    missing_required: list[str] = []
+    missing_optional = 0
+    for name, spec in entries.items():
+        snippet = spec.get("check") or ""
+        required = bool(spec.get("required", False))
+        try:
+            completed = subprocess.run(
+                [str(venv_py), "-c", snippet],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            completed = None
+        if completed is not None and completed.returncode == 0:
+            line = next((l.strip() for l in (completed.stdout or "").splitlines() if l.strip()), "")
+            print(f"  OK       {name}: {line[:120]}")
+            continue
+        marker = "REQUIRED" if required else "optional"
+        print(f"  MISSING  {name} ({marker}) - {spec.get('purpose', '')}")
+        if spec.get("install"):
+            print(f"           install: {spec['install']}")
+        if required:
+            missing_required.append(name)
+        else:
+            missing_optional += 1
+
+    if missing_required:
+        print(f"ERROR: required python tools missing: {', '.join(missing_required)}")
+        return 1
+    if strict and missing_optional:
+        print(f"ERROR: strict mode - {missing_optional} optional python tool(s) missing")
+        return 1
+    if missing_optional:
+        print(f"note: {missing_optional} optional python tool(s) missing - fine unless a lane needs them")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -403,7 +495,15 @@ def main(argv: list[str] | None = None) -> int:
         help="Doctor mode: report installed wrappers that are stale or absent "
              "(no install). Implied by --check.",
     )
+    parser.add_argument(
+        "--check-python-tools",
+        action="store_true",
+        help="Doctor mode: validate python_tools (vllm/unsloth) in the bring-up venv (no install).",
+    )
     args = parser.parse_args(argv)
+
+    if args.check_python_tools:
+        return check_python_tools(strict=args.strict)
 
     if args.check or args.check_shims:
         bin_dir = Path(args.bin).expanduser() if args.bin else default_bin_dir()
