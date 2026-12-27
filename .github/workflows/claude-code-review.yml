@@ -87,3 +87,27 @@ jobs:
           # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
           # or https://code.claude.com/docs/en/cli-reference for available options
 
+      # Skip-guard. The action exits 0 when it declines to review because the PR
+      # changes a workflow file: it logs "Skipping action due to workflow
+      # validation" and returns, so this job reported SUCCESS although no review
+      # ran (run 52030837387 on PR #3680, 2026-12-27T00:27Z). A green check that
+      # means "nothing happened" reads as a passed review.
+      #
+      # Signal. At pin v1.0.224 the action sets skipped_due_to_workflow_validation_mismatch
+      # only on its INTERNAL run step; action.yml forwards just conclusion,
+      # execution_file, branch_name, github_token, structured_output and
+      # session_id, and src/entrypoints/run.ts returns on the skip path BEFORE
+      # setOutput("conclusion"). So from here a skip looks like: step success +
+      # EMPTY conclusion. A real review always sets "success" or "failure". The
+      # second clause starts working if a future pin forwards the skip flag.
+      # The review step itself is untouched; when it reviews, this step is a no-op.
+      - name: Fail if no review ran (action skipped)
+        if: steps.claude-review.outputs.conclusion == '' || steps.claude-review.outputs.skipped_due_to_workflow_validation_mismatch == 'true'
+        shell: bash
+        env:
+          CONCLUSION: ${{ steps.claude-review.outputs.conclusion }}
+          SKIP_FLAG: ${{ steps.claude-review.outputs.skipped_due_to_workflow_validation_mismatch }}
+        run: |
+          echo "conclusion='${CONCLUSION}' skip_flag='${SKIP_FLAG}'"
+          echo "::error title=Claude Code Review did not run::The claude-code-action returned without reviewing. Most likely it skipped because this PR changes a workflow file (see 'Skipping action due to workflow validation' in the Run Claude Code Review step log). NO REVIEW RAN. This check is red on purpose so a skipped review is never a green check; it clears once the PR is merged."
+          exit 1
