@@ -162,6 +162,17 @@ identities:
     aliases: ["B850-CLAUDE-FUNNEL"]
     node: knuckles
     register_form: "B850-CLAUDE-FUNNEL (Knuckles)"
+  # THE A0-CARTOGRAPHER LANE (2026-12): the A0-instances surface's register
+  # author. 18 register rows on main signed `A0-CARTOGRAPHER` (the
+  # a0-instances / room-surface provisioning lane that landed
+  # tools/a0_instances.py + tests/test_a0_instances.py) with no vocabulary
+  # entry, so the identity_lineage ratchet fail-closed every rebased PR
+  # ("undeclared author 'A0-CARTOGRAPHER' (18 entries)"). Declared from its
+  # first use forward; existing rows are NOT reattributed.
+  - canonical: a0-cartographer
+    aliases: ["A0-CARTOGRAPHER"]
+    node: knuckles
+    register_form: "A0-CARTOGRAPHER"
     note: >-
       0 entries at declaration (2026-09-26). The peer steward session
       pmoves-ai-7d on Knuckles; register form `B850-CLAUDE-FUNNEL (Knuckles)`.
