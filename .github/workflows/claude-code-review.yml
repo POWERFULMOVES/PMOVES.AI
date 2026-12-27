@@ -87,3 +87,33 @@ jobs:
           # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
           # or https://code.claude.com/docs/en/cli-reference for available options
 
+
+      # Failure-only diagnostic. A red run prints only a sanitized result summary
+      # and "result is_error:true", never the reason. The SDK message log is still
+      # written to the execution file on that path (base-action/src/execution-file.ts),
+      # so read the reason from there. Not show_full_output: runs only after a failure
+      # and prints only the result message's shape and error text, redacted (public repo).
+      - name: Report why Claude Code Review failed (failure only)
+        if: failure()
+        shell: bash
+        env:
+          EXECUTION_FILE: "${{ steps.claude-review.outputs.execution_file || format('{0}/claude-execution-output.json', runner.temp) }}"
+        run: |
+          F="$EXECUTION_FILE"
+          [ -f "$F" ] || { echo "No execution file at $F (the action failed before the SDK ran)."; exit 0; }
+          command -v jq >/dev/null || { echo "jq is not installed; execution file left at $F"; exit 0; }
+          echo "message types: $(jq -r 'map((.type // "?") + (if .subtype then ":" + (.subtype | tostring) else "" end)) | join(" ")' "$F")"
+          jq -r '
+            def redact: tostring
+              | gsub("sk-ant-[A-Za-z0-9_-]+"; "<redacted>")
+              | gsub("[A-Za-z0-9_-]{40,}"; "<redacted-token>")
+              | gsub("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"; "<redacted-email>")
+              | .[0:600];
+            .[] | select(.type == "result")
+            | "result keys: " + (keys | sort | join(",")),
+              "subtype=\(.subtype) is_error=\(.is_error) num_turns=\(.num_turns) duration_ms=\(.duration_ms) total_cost_usd=\(.total_cost_usd)",
+              "api_error_status=\(.api_error_status // "n/a")",
+              "result (redacted): \(.result // "" | redact)",
+              "errors (redacted): \(.errors // [] | redact)"
+          ' "$F" || echo "Could not parse the execution file."
+
