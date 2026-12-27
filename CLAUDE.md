@@ -2,7 +2,7 @@
 
 PMOVES.AI is a **Metal-Organic Framework (MOF)** for distributed machine intelligence — the crystalline lattice through which autonomous agents flow. Operationally, this manifests as a **rooms-on-a-stage** model with **P7 (Pinokio 7)** as the room-aware stage manager (selects rooms, loads suits, manages stage transitions: rehearsal → live → review → archive).
 
-This file is a thin keystone. Always-loaded context lives in `.claude/BOOTSTRAP.md`; project structure lives in `AGENTS.md`; multi-agent coordination lives in `pmoves/docs/AGENTS/AGNOTE4482.md`. Don't dump content here — extend the right downstream file.
+This file is a thin pointer layer, **not** the keystone. The keystone doc is [`pmoves/docs/AGENTS/AGNOTE4482.md`](pmoves/docs/AGENTS/AGNOTE4482.md) — coordination gateway, Village Rule, claim → work → sign → release (operator correction, 2026-12-21). Always-loaded context lives in `.claude/BOOTSTRAP.md`; project structure lives in `AGENTS.md`. Don't dump content here — extend the right downstream file.
 
 ## Read first (always)
 
