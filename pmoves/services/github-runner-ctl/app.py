@@ -34,7 +34,7 @@ from metrics import (
     RUNNER_UP,
     RUNNER_BUSY,
 )
-from nats_publisher import NATSPublisher
+from nats_publisher import NATSPublisher, redact_nats_url, redact_nats_url_in_text
 from github.client import GitHubClient, RunnerMonitor
 from github.models import (
     HealthResponse,
@@ -210,13 +210,13 @@ async def lifespan(app: FastAPI):
             timeout=2.0
         )
         if connected:
-            logger.info(f"NATS publisher connected to {NATS_URL}")
+            logger.info(f"NATS publisher connected to {redact_nats_url(NATS_URL)}")
         else:
             logger.warning("NATS connection failed, will retry in background")
     except asyncio.TimeoutError:
         logger.warning("NATS connection timed out, will retry in background")
     except Exception as e:
-        logger.warning(f"NATS connection failed: {e} (continuing without NATS)")
+        logger.warning(f"NATS connection failed: {redact_nats_url_in_text(str(e))} (continuing without NATS)")
         nats_publisher = None
 
     # Initialize GitHub client
