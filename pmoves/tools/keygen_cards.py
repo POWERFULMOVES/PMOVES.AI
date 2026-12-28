@@ -155,6 +155,14 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
+    elif ml.get("ssh_keys") is not None:
+        print(
+            f"error: card for '{args.agent}' already declares ml.ssh_keys; pass "
+            "--node <node> to add a per-node key (refusing legacy single-key "
+            "generation that would mix card shapes)",
+            file=sys.stderr,
+        )
+        return 1
 
     DEFAULT_KEY_DIR.mkdir(parents=True, exist_ok=True)
     stem = f"{args.agent}-{node}-signing" if node else f"{args.agent}-signing"

@@ -105,8 +105,11 @@ python3 -m pmoves.tools.keygen_cards generate --agent mavis --node z890
 
 The tool writes the new key at `pmoves/chit/keys/<agent>-<node>-signing`,
 refuses to overwrite an existing node entry or a card still carrying the
-legacy single-key pair, and appends the `ml.ssh_keys` entry. Keys stay
-operator-only: nothing in CI generates, provisions or activates them.
+legacy single-key pair, and appends the `ml.ssh_keys` entry. It also refuses
+legacy single-key generation (`generate --agent <id>` without `--node`) when
+the card already declares `ml.ssh_keys`, so an omission cannot turn a
+multi-key card into a mixed shape. Keys stay operator-only: nothing in CI
+generates, provisions or activates them.
 
 ## How agents use cards
 

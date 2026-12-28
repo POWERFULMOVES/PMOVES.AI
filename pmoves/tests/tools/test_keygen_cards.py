@@ -151,6 +151,40 @@ class TestGenerate:
         assert kc.cmd_generate(_args(agent="crush", node="5090", dry_run=True)) == 1
         assert "legacy single-key" in capsys.readouterr().err
 
+    def test_populated_ssh_keys_card_refuses_legacy_generate(
+        self, cards_file, tmp_path, monkeypatch, capsys
+    ):
+        data = yaml.safe_load(cards_file.read_text(encoding="utf-8"))
+        data["cards"][0]["ml"]["ssh_keys"] = [{
+            "node": "5090",
+            "ssh_fingerprint": "SHA256:x",
+            "ssh_allowed_signers_line": "crush ssh-ed25519 AAA x",
+        }]
+        cards_file.write_text(yaml.safe_dump(data), encoding="utf-8")
+        monkeypatch.setattr(kc, "DEFAULT_KEY_DIR", tmp_path)
+
+        def unexpected_generate(path, args):
+            raise AssertionError("generate_key must not run for a refused shape")
+
+        monkeypatch.setattr(kc, "generate_key", unexpected_generate)
+        assert kc.cmd_generate(_args(agent="crush", dry_run=True)) == 1
+        assert "--node" in capsys.readouterr().err
+
+    def test_empty_ssh_keys_placeholder_refuses_legacy_generate(
+        self, cards_file, tmp_path, monkeypatch, capsys
+    ):
+        data = yaml.safe_load(cards_file.read_text(encoding="utf-8"))
+        data["cards"][0]["ml"]["ssh_keys"] = []
+        cards_file.write_text(yaml.safe_dump(data), encoding="utf-8")
+        monkeypatch.setattr(kc, "DEFAULT_KEY_DIR", tmp_path)
+
+        def unexpected_generate(path, args):
+            raise AssertionError("generate_key must not run for a refused shape")
+
+        monkeypatch.setattr(kc, "generate_key", unexpected_generate)
+        assert kc.cmd_generate(_args(agent="crush", dry_run=True)) == 1
+        assert "ml.ssh_keys" in capsys.readouterr().err
+
 
 class TestParsing:
     def test_cli_output_parsed(self):
