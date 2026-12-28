@@ -68,7 +68,8 @@ baselinable. The original #3511 design was an unbaselinable UNMEASURED kind. The
   gate.
   - **The check is narrowed, not skipped.** Merge Gate python-tests run 46310609839 (PR #3544, on
     main's code) shows `Groups run: 44 (1 produced no report)`. The `test_voice_relay_e2e.py`
-    hang is dead in every CI run, and its harness key is baselined. A blanket "any dead unit,
+    hang was dead in every CI run until 2026-12-28 (its nats probes are bounded now), and its
+    harness key was baselined for that whole time. A blanket "any dead unit,
     skip stale" rule would therefore have disabled the stale check permanently.
   - **Matching is kept narrow, because withholding fails open.** A key is withheld only if every
     discovered file it can resolve to is one of the dead units' own files. A dead chunk

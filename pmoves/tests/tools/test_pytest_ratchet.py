@@ -933,9 +933,10 @@ def test_real_module_level_exit_is_a_trusted_collection_error(tmp_path):
 # fixing them. Reporting them STALE told the operator to delete real entries,
 # re-blinding the gate the moment the unit reported again. They are withheld
 # from the stale list instead -- printed in full, and still failing the gate.
-# NARROWED to the dead units' own files, because CI has a baselined hang on
-# every run (test_voice_relay_e2e.py, Merge Gate run 46310609839, "1 produced
-# no report"): a blanket skip would turn the stale check off for the whole repo.
+# NARROWED to the dead units' own files, because CI HAD a baselined hang on
+# every run until 2026-12-28 (test_voice_relay_e2e.py, Merge Gate run
+# 46310609839, "1 produced no report"): a blanket skip would turn the stale
+# check off for the whole repo.
 # Withholding is the fail-open direction, so an ambiguous key is STALE.
 
 import json  # noqa: E402
@@ -1300,3 +1301,48 @@ def test_per_file_report_under_a_usage_error_is_not_trusted(monkeypatch, tmp_pat
     findings, dead = _run_fallback(monkeypatch, tmp_path, ["a.py", "bad.py"], fake)
     assert dead == ["bad.py"]
     assert _internal_errors(findings) == []
+
+
+# ---- per-group timing on stderr -------------------------------------------
+#
+# Until 2026-12-28 the ratchet printed which group it was running but not how
+# long the group took, so the only way to learn where the merge-gate job's ~25
+# minutes went was to diff timestamps in the CI log. `pmoves/tests [1]` spent
+# ~250s on every run there (chunk timeout + isolation pass) and nothing in the
+# ratchet's own output said so.
+
+
+def _run_main_with_fake_group(monkeypatch, elapsed_values, dead=()):
+    files = [Path("a/test_x.py")]
+    monkeypatch.setattr(pytest_ratchet, "discover_test_files", lambda: files)
+    monkeypatch.setattr(pytest_ratchet, "group_files", lambda fs: {"a": fs})
+    monkeypatch.setattr(pytest_ratchet, "run_chunk_with_fallback",
+                        lambda group, gfiles, tmp, index: ([], list(dead)))
+    monkeypatch.setattr(pytest_ratchet, "load_baseline", lambda: set())
+    monkeypatch.setattr(pytest_ratchet.sys, "argv", ["pytest_ratchet.py"])
+    # main() reads the clock exactly four times for one group (run start,
+    # group start, group end, total). A later monotonic() call added to main()
+    # surfaces here as StopIteration; that tripwire is intended.
+    clock = iter(elapsed_values)
+    monkeypatch.setattr(pytest_ratchet.time, "monotonic", lambda: next(clock))
+    err = io.StringIO()
+    with mock.patch.object(pytest_ratchet.sys, "stderr", err):
+        pytest_ratchet.main()
+    return err.getvalue()
+
+
+def test_each_group_reports_its_wall_clock_on_stderr(monkeypatch, capsys):
+    # run_started=10.0, group_started=10.0, after the chunk=34.5, total=34.5
+    err = _run_main_with_fake_group(monkeypatch, [10.0, 10.0, 34.5, 34.5])
+    assert "[1/1] a (1 files)\n    elapsed: 24.5s\n" in err
+    assert "Total time: 24.5s" in err
+    # stdout stays pure: --json must remain parseable
+    out = capsys.readouterr().out
+    assert "elapsed" not in out and "Total time" not in out
+
+
+def test_an_isolated_group_is_marked_in_the_timing_line(monkeypatch):
+    err = _run_main_with_fake_group(
+        monkeypatch, [0.0, 0.0, 5.0, 5.0], dead=["a/test_x.py"])
+    assert "    elapsed: 5.0s (isolated, 1 unit(s) with no report)\n" in err
+    assert "Groups run: 1 (1 produced no report)" in err
