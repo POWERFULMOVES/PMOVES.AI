@@ -119,15 +119,30 @@ class ModelRegistry:
         try:
             if "models" in data:
                 for model_data in data["models"]:
-                    model = ModelDefinition(
-                        id=model_data["id"],
-                        provider=model_data["provider"],
-                        vram_mb=model_data["vram_mb"],
-                        description=model_data.get("description"),
-                        priority_default=model_data.get("priority_default", 5),
-                        quantization=model_data.get("quantization"),
-                        context_length=model_data.get("context_length"),
-                    )
+                    # One invalid entry must not discard the whole registry. This
+                    # used to abort the loop and fall back to defaults, so a
+                    # single provider name outside VALID_PROVIDERS (measured
+                    # 2026-12-28: `nvidia_nim` at gpu-models.yaml:237) dropped
+                    # every model after it -- 31 of 43 loaded, and any entry
+                    # added later in the file was silently absent.
+                    try:
+                        model = ModelDefinition(
+                            id=model_data["id"],
+                            provider=model_data["provider"],
+                            vram_mb=model_data["vram_mb"],
+                            description=model_data.get("description"),
+                            priority_default=model_data.get("priority_default", 5),
+                            quantization=model_data.get("quantization"),
+                            context_length=model_data.get("context_length"),
+                        )
+                    except (KeyError, TypeError, ValueError) as exc:
+                        logger.warning(
+                            "Skipping model entry %r in %s: %s",
+                            model_data.get("id") if isinstance(model_data, dict) else model_data,
+                            path,
+                            exc,
+                        )
+                        continue
                     self._models[f"{model.provider}/{model.id}"] = model
 
             if "thresholds" in data:
