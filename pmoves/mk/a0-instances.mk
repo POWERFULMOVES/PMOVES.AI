@@ -63,7 +63,7 @@
         up-a0-spark down-a0-spark a0-spark-status a0-spark-logs a0-spark-prove
 
 A0_INSTANCES_DRY := $(filter-out 0 false no off,$(strip $(value DRY_RUN)))
-A0_INSTANCES_ALLOWED := darkxside spark
+A0_INSTANCES_ALLOWED := darkxside spark reviewer
 # Empty unless given on the command line; every public target pins it.
 A0_INSTANCES_PICK := $(strip $(or $(value A0_INSTANCE),))
 A0_INSTANCES_BAD := $(filter-out $(A0_INSTANCES_ALLOWED),$(A0_INSTANCES_PICK))
@@ -133,6 +133,34 @@ _a0-instances-prove:
 
 a0-spark-prove: ## Acceptance for a0-spark: the connector contract, then a one-token completion on each model lane, run inside the instance (status only). Fails when a lane is dead
 	@$(MAKE) --no-print-directory _a0-instances-prove A0_INSTANCE=spark
+
+up-a0-reviewer: ## Start the SPARK REVIEWER Agent Zero instance a0-reviewer (8580 supervisor / 8581 UI / 8588 pmoves.review.v1), then prove its lanes
+
+	@$(MAKE) --no-print-directory _a0-instances-up A0_INSTANCE=reviewer DRY_RUN=$(if $(A0_INSTANCES_DRY),1,0)
+
+	@$(MAKE) --no-print-directory a0-reviewer-status
+
+a0-reviewer-prove: ## Acceptance for a0-reviewer: the connector contract, then a one-token completion on each model lane (status only). Fails when a lane is dead
+
+	@$(MAKE) --no-print-directory _a0-instances-prove A0_INSTANCE=reviewer
+
+down-a0-reviewer: ## Stop and remove a0-reviewer (volumes and data kept)
+
+	@$(A0_INSTANCES_DC) stop a0-reviewer || true
+
+	@$(A0_INSTANCES_DC) rm -f a0-reviewer || true
+
+	@echo "✔ a0-reviewer stopped (data kept under data/a0-instances/reviewer)"
+
+a0-reviewer-status: ## Liveness (NOT acceptance) for a0-reviewer (:8580 supervisor, :8588 review endpoint)
+
+	@docker ps -a --filter name=pmoves-a0-reviewer --format 'table {{.Names}}	{{.Status}}	{{.Ports}}'
+
+	@curl -fsS -m 5 http://$${A0_REVIEWER_BIND:-127.0.0.1}:$${A0_REVIEWER_PORT:-8580}/healthz 2>/dev/null \
+		|| echo "(supervisor not reachable on :$${A0_REVIEWER_PORT:-8580} -- a cold boot can take minutes; retry)"
+
+	@curl -fsS -m 5 http://$${A0_REVIEWER_BIND:-127.0.0.1}:$${A0_REVIEWER_REVIEW_PORT:-8588}/healthz 2>/dev/null \
+		|| echo "(review endpoint not reachable on :$${A0_REVIEWER_REVIEW_PORT:-8588})"
 
 a0-darkxside-prove: ## Acceptance for a0-darkxside: the connector contract, then a one-token completion on each model lane, run inside the instance (status only). Fails when a lane is dead
 	@$(MAKE) --no-print-directory _a0-instances-prove A0_INSTANCE=darkxside

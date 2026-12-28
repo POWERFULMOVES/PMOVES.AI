@@ -49,13 +49,15 @@ UP_SCRIPT = PMOVES / "scripts" / "a0_instance_up.sh"
 PRESETS_DIR = PMOVES / "config" / "agent-zero"
 DOCS_PAGE = PMOVES / "docs" / "operations" / "A0_INSTANCES.md"
 
-INSTANCES = ("a0-darkxside", "a0-spark")
+INSTANCES = ("a0-darkxside", "a0-spark", "a0-reviewer")
 # stamp -> (compose service, usr-dir var, api port var, ui port var, bind var, api, ui)
 CONTRACT = {
     "a0-darkxside": ("a0-darkxside", "A0_DARKXSIDE_USR_DIR", "A0_DARKXSIDE_PORT",
                      "A0_DARKXSIDE_UI_PORT", "A0_DARKXSIDE_BIND", 8380, 8381),
     "a0-spark": ("a0-spark", "A0_SPARK_USR_DIR", "A0_SPARK_PORT",
                  "A0_SPARK_UI_PORT", "A0_SPARK_BIND", 8480, 8481),
+    "a0-reviewer": ("a0-reviewer", "A0_REVIEWER_USR_DIR", "A0_REVIEWER_PORT",
+                    "A0_REVIEWER_UI_PORT", "A0_REVIEWER_BIND", 8580, 8581),
 }
 STOCK_API_PORT, STOCK_UI_PORT = 8080, 8081
 OLLAMA_SERVICE = "pmoves-ollama"
@@ -137,7 +139,7 @@ def _load_models_sync():
 # --- shape ------------------------------------------------------------------
 
 
-def test_overlay_declares_exactly_the_two_instances_as_image_only_services():
+def test_overlay_declares_exactly_the_declared_instances_as_image_only_services():
     services = _overlay()
     assert sorted(services) == sorted(INSTANCES)
     for name, service in services.items():
@@ -196,7 +198,11 @@ def test_ports_follow_the_documented_offset_and_bind_loopback(name):
     """The elder overlay documents the scheme: stock 8080/8081 + 100 per edition."""
     _svc, _usr, api_var, ui_var, bind_var, api, ui = CONTRACT[name]
     ports = {p["var"]: p for p in _ports(_overlay()[name])}
-    assert set(ports) == {api_var, ui_var}
+    # a0-reviewer publishes one more slot: its pmoves.review.v1 endpoint. The
+    # supervisor/UI pair below is unchanged; the extra slot is checked by
+    # test_the_reviewer_publishes_its_review_endpoint_on_loopback.
+    expected = {api_var, ui_var} | ({"A0_REVIEWER_REVIEW_PORT"} if name == "a0-reviewer" else set())
+    assert set(ports) == expected
     assert int(ports[api_var]["port"]) == api and int(ports[ui_var]["port"]) == ui
     assert int(ports[api_var]["target"]) == 8080 and int(ports[ui_var]["target"]) == 80
     # API/UI pair keeps the stock spacing, on a whole +100 step.
@@ -213,7 +219,7 @@ def test_the_offset_pairs_do_not_collide_and_the_200_slot_is_taken():
         for slot, spec in (entry.get("slots") or {}).items():
             if spec.get("host_port"):
                 claimed.setdefault(int(spec["host_port"]), []).append(f"{svc}.{slot}")
-    for port in (8380, 8381, 8480, 8481):
+    for port in (8380, 8381, 8480, 8481, 8580, 8581):
         mine = [c for c in claimed[port] if c.split(".")[0] in INSTANCES]
         assert mine and all(c.split(".")[0] in INSTANCES for c in claimed[port]), (port, claimed[port])
     assert any("invidious-companion-proxy" in c for c in claimed[8281])
@@ -579,7 +585,11 @@ def test_identity_labels_are_declared_identities_and_invent_nothing():
         labels = service["labels"]
         label = labels["com.pmoves.identity"]
         assert label in by_canonical, f"{name}: {label!r} is not a declared identity"
-        assert label == {"a0-darkxside": "darkxside", "a0-spark": "spark-a0"}[name]
+        # a0-reviewer is a SEAT on the declared node identity, not a new mint:
+        # it wears `spark-a0` (the label a0-spark carries) and claims no
+        # vocabulary entry, registry key, signature or card of its own.
+        assert label == {"a0-darkxside": "darkxside", "a0-spark": "spark-a0",
+                         "a0-reviewer": "spark-a0"}[name]
         assert labels["com.pmoves.harness"] in harnesses
         assert labels["com.pmoves.agent"] in agents
         assert labels["com.pmoves.a0.instance"] == name
@@ -1108,7 +1118,7 @@ def test_only_service_keys_count_as_compose_services(tree):
     tool = _load_tool("a0_instances_lane_services")
     # (the tree also holds the real instances overlay, hence the two a0-* names)
     assert tool.declared_compose_services(tree) == {"pmoves-ollama", "tensorzero-gateway",
-                                                    "a0-darkxside", "a0-spark"}
+                                                    "a0-darkxside", "a0-spark", "a0-reviewer"}
 
 
 def test_lane_separates_compose_services_from_external_and_host_only_hosts(tree, tmp_path, capsys):
@@ -1680,7 +1690,7 @@ def stage(tmp_path):
 
         def stage_render(self, **env_url: str) -> None:
             self.render.write_text(json.dumps(_render(self.usr, chat_url=env_url.get("chat", DEFAULT_CHAT_URL),
-                                                      utility_url=env_url.get("utility", DEFAULT_UTILITY_URL))))
+                                                      utility_url=env_url.get("utility", DEFAULT_UTILITY_URL))), encoding="utf-8")
 
         def run(self, dry_run: str | None = None, **extra: str) -> subprocess.CompletedProcess:
             env = {**os.environ,
@@ -1694,8 +1704,8 @@ def stage(tmp_path):
                    "A0_TEST_OLLAMA_CID": "deadbeef0000",
                    # Never let a test wait in real time for a connector.
                    "A0_UP_WAIT": "1", "A0_PROVE_POLL": "0.05", **extra}
-            self.log.write_text("")
-            self.acl_log.write_text("")
+            self.log.write_text("", encoding="utf-8")
+            self.acl_log.write_text("", encoding="utf-8")
             return subprocess.run(["bash", str(UP_SCRIPT)], env=env, capture_output=True, text=True,
                                   timeout=180)
 

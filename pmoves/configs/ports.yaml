@@ -81,6 +81,34 @@ services:
         protocol: null
     sources:
     - compose
+  a0-reviewer:
+    slots:
+      A0_REVIEWER_PORT:
+        bind_var: A0_REVIEWER_BIND
+        compose_files:
+        - docker-compose.a0-instances.yml
+        container_port: 8080
+        host_port: 8580
+        port_var: A0_REVIEWER_PORT
+        protocol: null
+      A0_REVIEWER_UI_PORT:
+        bind_var: A0_REVIEWER_BIND
+        compose_files:
+        - docker-compose.a0-instances.yml
+        container_port: 80
+        host_port: 8581
+        port_var: A0_REVIEWER_UI_PORT
+        protocol: null
+      A0_REVIEWER_REVIEW_PORT:
+        bind_var: A0_REVIEWER_BIND
+        compose_files:
+        - docker-compose.a0-instances.yml
+        container_port: 8588
+        host_port: 8588
+        port_var: A0_REVIEWER_REVIEW_PORT
+        protocol: null
+    sources:
+    - compose
   a2ui-nats-bridge:
     slots:
       A2UI_NATS_BRIDGE_PORT:

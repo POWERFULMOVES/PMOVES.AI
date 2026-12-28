@@ -1,0 +1,190 @@
+# PMOVES model presets — a0-reviewer (Agent Zero named instance, the spark-local
+# PR reviewer on node SPARK)
+#
+# Checked-in per-instance variant (MODEL_PRESET_LIFECYCLE.md, Rules): the
+# generator (models_sync) does not read it. `make up-a0-reviewer` seeds it to
+#   ${A0_REVIEWER_USR_DIR:-data/a0-instances/reviewer/usr}/plugins/_model_config/presets.yaml
+# ONLY when that file does not exist; a live file is never overwritten.
+#
+# The reviewer's model is whatever the SELECTED preset names; the review
+# endpoint reports it as the `model` field of pmoves.review.v1, and it must
+# equal REVIEW_MODEL in docker-compose.a0-instances.yml or the tier's log
+# names the wrong model.
+#
+# Default: the a0-spark binding (the two tags the compose Ollama already
+# holds; pull nothing on first bring-up). The other presets are the lanes the
+# operator named on 2026-12-28 (vllm, llama.cpp, ollama cloud), each with the
+# reason it is not the Default.
+#
+# Context: ctx_length is A0's own budget; the Ollama-side num_ctx is whatever
+# the daemon defaults to.
+- name: Default
+  chat:
+    provider: ollama
+    name: qwen3-coder-next:latest
+    api_base: http://pmoves-ollama:11434
+    ctx_length: 32768
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: ollama
+    name: qwen3:30b-a3b-q4_K_M
+    api_base: http://pmoves-ollama:11434
+    ctx_length: 32768
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    # LOCAL_EMBEDDING in the fork's _model_config plugin: weights load inside
+    # the container (first use downloads them from HuggingFace -- that is what
+    # pmoves_external is for on this instance). api_base stays empty.
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
+- name: 'Cloud: GLM-5.3 (TensorZero)'
+  chat:
+    provider: tensorzero
+    name: tensorzero::model_name::chat_zai_glm53
+    api_base: http://tensorzero-gateway:3000/openai/v1
+    ctx_length: 128000
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: tensorzero
+    name: tensorzero::model_name::chat_zai_glm53
+    api_base: http://tensorzero-gateway:3000/openai/v1
+    ctx_length: 128000
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
+- name: 'Local: vLLM (pmoves-vllm)'
+  # The vLLM lane: container `pmoves-vllm` (nvcr.io/nvidia/vllm), OpenAI-
+  # compatible API on 8000 in-container. NOT bound as Default: which model it
+  # serves is whatever `make up-vllm` started it with, and a Default naming a
+  # model the server does not hold answers 404. Select this preset once the
+  # served model id is written here by hand (presets.yaml is static: no env
+  # interpolation). The name must equal what `pmoves-vllm` actually serves.
+  chat:
+    provider: openai
+    name: qwen3-coder-next
+    api_base: http://pmoves-vllm:8000/v1
+    ctx_length: 32768
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: openai
+    name: qwen3-coder-next
+    api_base: http://pmoves-vllm:8000/v1
+    ctx_length: 32768
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
+- name: 'Local: llama.cpp (host llama-server)'
+  # The llama.cpp lane: llama-server on the HOST (not a compose service). A
+  # container on pmoves_* networks reaches the host only through the docker0
+  # gateway 172.17.0.1, which is on internal-only networks unreachable (the
+  # failure this overlay is built around). So this preset is NOT bound; it is
+  # the documented shape for when llama-server is moved into a compose service.
+  # The name must equal the model llama-server was started with (static file).
+  chat:
+    provider: openai
+    name: qwen3-coder-next
+    api_base: http://llama-server:8080/v1
+    ctx_length: 32768
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: openai
+    name: qwen3-coder-next
+    api_base: http://llama-server:8080/v1
+    ctx_length: 32768
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
+- name: 'Cloud: DeepSeek via Ollama cloud'
+  # The ollama-cloud lane: served by the SAME compose Ollama (pmoves-ollama),
+  # which holds deepseek-v4.1-flash:cloud (remote_host https://ollama.com).
+  # Ollama routes the request upstream; the instance still connects east-west
+  # to pmoves-ollama. NOT bound as Default: the operator decides when a cloud
+  # model may see PR diffs.
+  chat:
+    provider: ollama
+    name: deepseek-v4.1-flash:cloud
+    api_base: http://pmoves-ollama:11434
+    ctx_length: 32768
+    ctx_history: 0.7
+    vision: false
+    max_embeds: 10
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: ollama
+    name: deepseek-v4.1-flash:cloud
+    api_base: http://pmoves-ollama:11434
+    ctx_length: 32768
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: huggingface
+    name: sentence-transformers/all-MiniLM-L6-v2
+    api_base: ''
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
