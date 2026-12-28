@@ -39,6 +39,7 @@ from huggingface_hub import (
 )
 from huggingface_hub.utils import tqdm as hf_tqdm
 from mcp.server import MCPServer
+from redaction import redact_url_in_text
 
 # Configure logging
 logging.basicConfig(
@@ -180,7 +181,7 @@ async def lifespan(app: FastAPI):
         _nats_client = await nats_lib.connect(NATS_URL)
         logger.info("Connected to NATS")
     except Exception as exc:
-        logger.warning("NATS unavailable, download events disabled: %s", exc)
+        logger.warning("NATS unavailable, download events disabled: %s", redact_url_in_text(exc))
         _nats_client = None
     yield
     if _nats_client:

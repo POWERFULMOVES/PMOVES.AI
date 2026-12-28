@@ -15,6 +15,7 @@ except ImportError:
     NATS_AVAILABLE = False
 
 from config import get_settings
+from redaction import redact_url
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +77,7 @@ class GpuNatsPublisher:
                 max_reconnect_attempts=-1,  # Unlimited
             )
             self._connected = True
-            logger.info(f"Connected to NATS at {self.nats_url}")
+            logger.info(f"Connected to NATS at {redact_url(self.nats_url)}")
             return True
 
         except Exception as e:

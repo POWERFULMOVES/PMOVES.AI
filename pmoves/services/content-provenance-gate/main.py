@@ -52,6 +52,10 @@ try:
     from pmoves.services.common.events import envelope
 except ImportError:
     from services.common.events import envelope
+try:
+    from services.common.nats_client import redact_url, redact_url_in_text
+except ImportError:  # pragma: no cover - image or test layout without services/ on the path
+    from pmoves.services.common.nats_client import redact_url, redact_url_in_text
 
 
 logging.basicConfig(
@@ -666,14 +670,14 @@ async def _nats_resilience_loop() -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.warning("NATS connection failed: %s", exc)
+            logger.warning("NATS connection failed: %s", redact_url_in_text(exc))
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2.0, 30.0)
             continue
 
         _nc = nc
         backoff = 1.0
-        logger.info("Connected to NATS at %s", NATS_URL)
+        logger.info("Connected to NATS at %s", redact_url(NATS_URL))
         await _register_nats_subscriptions(nc)
 
         try:

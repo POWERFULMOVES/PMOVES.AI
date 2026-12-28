@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Callable, Optional, Sequence
@@ -108,6 +109,54 @@ def redact_url(url: str) -> str:
 
 # Pre-existing private name, kept so callers that already import it keep working.
 _redact_url = redact_url
+
+#: A run of non-blank characters inside free text: a URL or an address ends at
+#: whitespace or at a quote.
+_TOKEN_IN_TEXT = re.compile(r"[^\s'\"<>]+")
+#: Trailing punctuation of a token: kept out of the redaction and put back after it.
+_TOKEN_TAIL = ".,;:!?)])"
+#: ``host:port`` (or ``[v6-host]:port``) as the authority of a URL.
+_HOST_PORT = re.compile(r"^(?:\[[^\]]*\]|[^:/]+):[0-9]+$")
+
+
+def _redact_token(token: str) -> str:
+    """Return one token of free text with its credentials removed. Fail-closed."""
+    body = token.rstrip(_TOKEN_TAIL)
+    tail = token[len(body):]
+    if "://" in body:
+        if "@" not in body:
+            authority = body.split("://", 1)[1]
+            for delimiter in "/?#":
+                authority = authority.split(delimiter, 1)[0]
+            if ":" in authority and not _HOST_PORT.match(authority):
+                return _REDACTED + tail
+            return token
+    elif "@" not in body:
+        return token
+    return redact_url(body) + tail
+
+
+def redact_url_in_text(text: str) -> str:
+    """Return *text* with every credentialed URL, or ``user:password@host`` address, redacted.
+
+    For exception messages from a connect attempt, which can quote the server
+    they were given. Only those tokens are rewritten, so the rest of the
+    message stays readable. A token with no ``@`` (``host:4222``) is left
+    alone; one with an ``@`` loses everything before it, username included.
+    A non-string value (for example an exception) is stringified first, as a
+    log formatter would. Never raises.
+    """
+    if not text:
+        return text
+    try:
+        if not isinstance(text, str):
+            text = str(text)
+        return _TOKEN_IN_TEXT.sub(lambda match: _redact_token(match.group(0)), text)
+    except Exception:
+        return _REDACTED
+
+
+_redact_url_in_text = redact_url_in_text
 
 
 @dataclass
@@ -201,7 +250,7 @@ async def create_nats_connection(
         logger.info("NATS connected (service=%s)", service_name)
         return nc
     except Exception as exc:
-        logger.error("Failed to connect to NATS: %s", exc)
+        logger.error("Failed to connect to NATS: %s", redact_url_in_text(exc))
         raise ConnectionError(f"NATS connection failed: {exc}") from exc
 
 
@@ -415,5 +464,6 @@ __all__ = [
     "make_traced_callback",
     "publish_cgp",
     "redact_url",
+    "redact_url_in_text",
     "DEFAULT_NATS_URL",
 ]

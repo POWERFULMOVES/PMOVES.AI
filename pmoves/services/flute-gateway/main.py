@@ -34,6 +34,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from services.common.env import get_secret
+from services.common.nats_client import redact_url_in_text
 from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
 
 # Geometry-bus bridge (#1397): wraps voice events into signed CGP v0.2 packets
@@ -606,7 +607,7 @@ async def lifespan(app: FastAPI):
 
         announce_task = asyncio.create_task(_announce_heartbeat())
     except Exception as e:
-        logger.warning("NATS connection failed: %s (continuing without NATS)", e)
+        logger.warning("NATS connection failed: %s (continuing without NATS)", redact_url_in_text(e))
         nats_client = None
 
     # Start CGP geometry consumer as a companion background task.

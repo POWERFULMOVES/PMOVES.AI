@@ -29,6 +29,10 @@ from chr_algorithm import (
     run_chr,
 )
 from persona_gate import PersonaGateService
+try:
+    from services.common.nats_client import redact_url, redact_url_in_text
+except ImportError:  # pragma: no cover - image or test layout without services/ on the path
+    from pmoves.services.common.nats_client import redact_url, redact_url_in_text
 
 # Configure logging
 logging.basicConfig(
@@ -170,10 +174,10 @@ class NATSPublisher:
         try:
             self.nc = await nats.connect(self.url)
             self._connected = True
-            logger.info(f"Connected to NATS at {self.url}")
+            logger.info(f"Connected to NATS at {redact_url(self.url)}")
             return True
         except Exception as e:
-            logger.warning(f"NATS connection failed: {e}")
+            logger.warning(f"NATS connection failed: {redact_url_in_text(e)}")
             return False
 
     async def close(self):
@@ -240,7 +244,7 @@ async def lifespan(app: FastAPI):
     try:
         await nats_publisher.connect()
     except Exception as e:
-        logger.warning(f"NATS connection failed (non-fatal): {e}")
+        logger.warning(f"NATS connection failed (non-fatal): {redact_url_in_text(e)}")
 
     # Connect persona gate to NATS
     try:

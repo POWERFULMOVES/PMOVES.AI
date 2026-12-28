@@ -77,6 +77,10 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from .cache_store import CacheStore
 from .cipher_layer import CipherLayer
 from .hirag_client import HiRAGClient
+try:
+    from .redaction import redact_url, redact_url_in_text
+except ImportError:  # pragma: no cover - launched with the service directory on the path
+    from redaction import redact_url, redact_url_in_text
 from .config import settings
 from .metrics import (
     cache_hits_total,
@@ -175,9 +179,9 @@ async def lifespan(app: FastAPI):
                 max_reconnect_attempts=10,
             )
             asyncio.create_task(_subscribe_cache_invalidation())
-            logger.info("[lifespan] CHIT Bus NATS subscriber started: %s", settings.nats_url)
+            logger.info("[lifespan] CHIT Bus NATS subscriber started: %s", redact_url(settings.nats_url))
         except Exception as exc:
-            logger.warning("[lifespan] CHIT Bus NATS unavailable (non-blocking): %s", exc)
+            logger.warning("[lifespan] CHIT Bus NATS unavailable (non-blocking): %s", redact_url_in_text(exc))
             _nats_client = None
     else:
         logger.info("[lifespan] CHIT Bus disabled via configuration")

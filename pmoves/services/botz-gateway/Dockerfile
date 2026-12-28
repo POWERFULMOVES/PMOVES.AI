@@ -14,7 +14,7 @@ COPY requirements.txt requirements.lock .
 RUN uv pip install --system --no-cache --constraint requirements.lock -r requirements.txt
 
 # Copy application
-COPY main.py .
+COPY main.py redaction.py .
 
 # Create non-root user
 RUN useradd -r -u 1000 pmoves && chown -R pmoves:pmoves /app

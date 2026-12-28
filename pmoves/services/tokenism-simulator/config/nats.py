@@ -15,6 +15,7 @@ from datetime import datetime
 import nats
 
 from config import NATSConfig
+from redaction import redact_url_in_text
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +63,7 @@ class NATSClient:
             return True
 
         except Exception as e:
-            logger.error(f"Failed to connect to NATS: {e}")
+            logger.error(f"Failed to connect to NATS: {redact_url_in_text(e)}")
             return False
 
     async def publish(self, subject: str, data: dict[str, Any]) -> bool:

@@ -12,7 +12,11 @@ from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
-from urllib.parse import quote_plus, urlparse, urlunparse
+from urllib.parse import quote_plus, urlparse
+try:
+    from services.common.nats_client import redact_url as _redact_url, redact_url_in_text
+except ImportError:  # pragma: no cover - image or test layout without services/ on the path
+    from pmoves.services.common.nats_client import redact_url as _redact_url, redact_url_in_text
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Response
@@ -34,14 +38,6 @@ logging.basicConfig(level=logging.INFO)
 # CGP_SUBJECT is the NATS subject the geometry bus listens on (default geometry.cgp.v1).
 CGP_PUBLISH_ENABLED = os.getenv("CGP_PUBLISH_ENABLED", "true").strip().lower() == "true"
 CGP_SUBJECT = os.getenv("CGP_SUBJECT", "geometry.cgp.v1")
-
-
-def _redact_url(url: str) -> str:
-    p = urlparse(url)
-    if not p.username:
-        return url
-    netloc = p.hostname + (f":{p.port}" if p.port else "")
-    return urlunparse(p._replace(netloc=netloc))
 
 
 # Module-level task reference for proper cleanup
@@ -522,7 +518,7 @@ async def _connect_nats() -> None:
         logger.info("Connected to NATS at %s", _redact_url(url))
     except Exception as exc:  # noqa: BLE001
         NATS_CONNECTION_GAUGE.set(0)
-        logger.warning("Failed to connect to NATS at %s: %s", _redact_url(url), exc)
+        logger.warning("Failed to connect to NATS at %s: %s", _redact_url(url), redact_url_in_text(exc))
 
 
 @app.get("/healthz")

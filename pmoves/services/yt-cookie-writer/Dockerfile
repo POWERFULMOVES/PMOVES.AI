@@ -4,7 +4,7 @@ WORKDIR /app
 
 RUN pip install --no-cache-dir httpx nats-py cryptography
 
-COPY main.py .
+COPY main.py redaction.py .
 
 RUN useradd -r -s /bin/false appuser
 USER appuser

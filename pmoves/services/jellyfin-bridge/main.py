@@ -15,6 +15,7 @@ import httpx
 from urllib.parse import urlencode
 from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
 from starlette.responses import Response
+from redaction import redact_url_in_text
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -696,7 +697,7 @@ async def _publish_persona_event(event: Dict[str, Any]) -> bool:
         return True
     except Exception as exc:
         PERSONA_WEBHOOK_FAILURES.inc()
-        LOGGER.error("NATS publish failed for persona consumption: %s", exc)
+        LOGGER.error("NATS publish failed for persona consumption: %s", redact_url_in_text(exc))
         return False
     finally:
         await nc.close()
@@ -1198,7 +1199,7 @@ async def _publish_station_event(channel_id: str, action: str, data: dict) -> No
         await nc.flush()
     except Exception as exc:
         NATS_STATION_PUBLISH_FAILURES.inc()
-        LOGGER.error("NATS publish failed for station event: %s", exc)
+        LOGGER.error("NATS publish failed for station event: %s", redact_url_in_text(exc))
     finally:
         await nc.close()
 

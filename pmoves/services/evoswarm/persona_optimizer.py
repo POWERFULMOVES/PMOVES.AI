@@ -38,6 +38,10 @@ try:
     from services.common.env import get_secret
 except ModuleNotFoundError:
     from pmoves.services.common.env import get_secret
+try:
+    from services.common.nats_client import redact_url
+except ImportError:  # pragma: no cover - image or test layout without services/ on the path
+    from pmoves.services.common.nats_client import redact_url
 from pmoves.tools.chit_security import sign_cgp
 
 logger = logging.getLogger(__name__)
@@ -203,7 +207,7 @@ class PersonaOptimizer:
             "PersonaOptimizer initialized",
             extra={
                 "supabase_url": self.supabase_url,
-                "nats_url": self.nats_url,
+                "nats_url": redact_url(self.nats_url),
                 "max_iterations": max_iterations,
                 "population_size": population_size,
             }
@@ -251,7 +255,7 @@ class PersonaOptimizer:
         """Establish NATS connection."""
         nc = NATS()
         await nc.connect(servers=[self.nats_url])
-        logger.info(f"Connected to NATS at {self.nats_url}")
+        logger.info(f"Connected to NATS at {redact_url(self.nats_url)}")
         return nc
 
     def _get_supabase_headers(self) -> Dict[str, str]:

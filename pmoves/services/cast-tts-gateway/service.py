@@ -17,6 +17,7 @@ from aiohttp import web
 import nats
 from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
 from prometheus_client.exposition import CONTENT_TYPE_LATEST
+from redaction import redact_url, redact_url_in_text
 
 # Schema-validated envelope (available when services/common is on PYTHONPATH)
 try:
@@ -2097,9 +2098,9 @@ class CastTTSGateway:
         """Connect to NATS message bus."""
         try:
             self.nats_client = await nats.connect(NATS_URL)
-            print(f"Connected to NATS at {NATS_URL}")
+            print(f"Connected to NATS at {redact_url(NATS_URL)}")
         except Exception as e:
-            print(f"NATS connection failed: {e}")
+            print(f"NATS connection failed: {redact_url_in_text(e)}")
 
     async def run(self):
         """Run the gateway service."""
@@ -2168,7 +2169,7 @@ class CastTTSGateway:
         print(f"Cast TTS Gateway running at http://0.0.0.0:{PORT}")
         print(f"Flute-Gateway: {FLUTE_URL}")
         print(f"Ultimate-TTS: {ULTIMATE_TTS_URL}")
-        print(f"NATS: {NATS_URL}")
+        print(f"NATS: {redact_url(NATS_URL)}")
         print(f"Monitoring {len(devices)} device(s)")
 
         # Keep running

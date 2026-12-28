@@ -26,6 +26,10 @@ try:
     NATS_ANNOUNCE_AVAILABLE = True
 except ImportError:
     NATS_ANNOUNCE_AVAILABLE = False
+try:
+    from services.common.nats_client import redact_url, redact_url_in_text
+except ImportError:  # pragma: no cover - image or test layout without services/ on the path
+    from pmoves.services.common.nats_client import redact_url, redact_url_in_text
 
 # NATS CGP publishing
 try:
@@ -271,9 +275,9 @@ async def lifespan(app: FastAPI):
     if NATS_CGP_AVAILABLE and (CGP_PUBLISH_ENABLED or CONTENT_RAW_PUBLISH_ENABLED):
         try:
             _nats_client = await nats_pkg.connect(NATS_URL)
-            logger.info("NATS CGP client connected to %s", NATS_URL)
+            logger.info("NATS CGP client connected to %s", redact_url(NATS_URL))
         except Exception as e:
-            logger.warning("NATS CGP client connection failed (non-fatal): %s", e)
+            logger.warning("NATS CGP client connection failed (non-fatal): %s", redact_url_in_text(e))
 
     yield
 

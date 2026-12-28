@@ -29,7 +29,7 @@ WORKDIR /app
 COPY --from=builder /root/.local /home/appuser/.local
 
 # Copy application code
-COPY app.py .
+COPY app.py redaction.py .
 COPY labeling_rules.py .
 COPY hirag_client.py .
 

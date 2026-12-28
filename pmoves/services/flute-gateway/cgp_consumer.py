@@ -3,6 +3,7 @@ import json
 import logging
 import os
 from services.common.env import get_secret
+from services.common.nats_client import redact_url, redact_url_in_text
 from typing import Any, Dict
 from nats.aio.client import Client as NATS
 from chit_signing import verify_cgp
@@ -18,9 +19,9 @@ async def main():
     nats_url = os.environ.get("NATS_URL", "nats://localhost:4222")
     try:
         await nc.connect(nats_url)
-        logger.info(f"Connected to NATS at {nats_url}")
+        logger.info(f"Connected to NATS at {redact_url(nats_url)}")
     except Exception as e:
-        logger.error(f"Failed to connect to NATS: {e}")
+        logger.error(f"Failed to connect to NATS: {redact_url_in_text(e)}")
         return
 
     async def message_handler(msg):

@@ -14,6 +14,7 @@ from typing import AsyncGenerator
 from nats.aio.client import Client as NATS
 
 from prometheus_client import Counter
+from redaction import redact_url, redact_url_in_text
 
 logger = logging.getLogger("showtime.nats_sse")
 
@@ -43,10 +44,10 @@ async def nats_event_generator() -> AsyncGenerator[str, None]:
 
     try:
         await nc.connect(NATS_URL)
-        logger.info("NATS connected for SSE bridge at %s", NATS_URL)
+        logger.info("NATS connected for SSE bridge at %s", redact_url(NATS_URL))
     except Exception as exc:
-        logger.error("NATS connection failed: %s", exc)
-        yield f"event: showtime.error\ndata: {json.dumps({'error': 'NATS connection failed', 'detail': str(exc)})}\n\n"
+        logger.error("NATS connection failed: %s", redact_url_in_text(exc))
+        yield f"event: showtime.error\ndata: {json.dumps({'error': 'NATS connection failed', 'detail': redact_url_in_text(exc)})}\n\n"
         return
 
     async def _handler(msg):

@@ -16,6 +16,7 @@ import numpy as np
 
 # Prometheus metrics
 from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
+from redaction import redact_url_in_text
 
 http_requests_total = Counter('extract_worker_http_requests_total', 'Total HTTP requests', ['method', 'endpoint', 'status'])
 http_request_duration = Histogram('extract_worker_http_request_duration_seconds', 'HTTP request duration')
@@ -115,7 +116,7 @@ def _publish_nats_fire_and_forget(subject: str, payload: Dict[str, Any]) -> None
             logger.info("Published CGP to %s", subject)
         except Exception as exc:
             cgp_publishes_total.labels(subject=subject, status="error").inc()
-            logger.warning("NATS publish to %s failed (non-fatal): %s", subject, exc)
+            logger.warning("NATS publish to %s failed (non-fatal): %s", subject, redact_url_in_text(exc))
 
     t = threading.Thread(target=lambda: asyncio.run(_do_publish()), daemon=True)
     t.start()

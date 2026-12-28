@@ -37,6 +37,10 @@ from typing import Any, Dict, Optional, Tuple
 import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+try:
+    from services.common.nats_client import redact_url, redact_url_in_text
+except ImportError:  # pragma: no cover - image or test layout without services/ on the path
+    from pmoves.services.common.nats_client import redact_url, redact_url_in_text
 
 logger = logging.getLogger("fleet_sentinel")
 
@@ -239,12 +243,12 @@ class FleetSentinel:
         ok = bool(await self.listener.start())
         if not ok:
             self.listener = None
-            self.listener_error = f"ServiceAnnouncementListener.start() returned False ({NATS_URL})"
-            logger.error("announce listener FAILED to start (%s)", NATS_URL)
+            self.listener_error = f"ServiceAnnouncementListener.start() returned False ({redact_url(NATS_URL)})"
+            logger.error("announce listener FAILED to start (%s)", redact_url(NATS_URL))
             return False
         self.listener_mode = "common"
         self.listener_error = None
-        logger.info("announce listener started (%s)", NATS_URL)
+        logger.info("announce listener started (%s)", redact_url(NATS_URL))
         return True
 
     async def _start_raw_listener(self) -> bool:
@@ -275,13 +279,13 @@ class FleetSentinel:
             nc = await nats_lib.connect(NATS_URL)
             await nc.subscribe("services.announce.v1", cb=cb)
         except Exception as exc:
-            self.listener_error = f"raw listener connect failed: {exc}"
-            logger.error("raw announce listener FAILED (%s): %s", NATS_URL, exc)
+            self.listener_error = f"raw listener connect failed: {redact_url_in_text(exc)}"
+            logger.error("raw announce listener FAILED (%s): %s", redact_url(NATS_URL), redact_url_in_text(exc))
             return False
         self._raw_nc = nc
         self.listener_mode = "raw"
         self.listener_error = None
-        logger.info("raw announce listener started (%s)", NATS_URL)
+        logger.info("raw announce listener started (%s)", redact_url(NATS_URL))
         return True
 
     # -- health polling ------------------------------------------------------

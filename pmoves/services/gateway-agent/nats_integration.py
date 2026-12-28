@@ -21,6 +21,7 @@ import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse, urlunparse
+from redaction import redact_url_in_text
 
 try:
     import nats
@@ -137,7 +138,7 @@ class NATSIntegration:
             return True
 
         except Exception as e:
-            logger.error(f"Failed to connect to NATS: {e}")
+            logger.error(f"Failed to connect to NATS: {redact_url_in_text(e)}")
             return False
 
     async def disconnect(self) -> None:

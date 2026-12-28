@@ -42,6 +42,7 @@ from typing import Any, Awaitable, Callable
 
 from nats.aio.client import Client as NATS
 from nats.aio.msg import Msg
+from .nats_client import redact_url, redact_url_in_text
 
 from .service_registry import (
     ServiceAnnouncement,
@@ -123,7 +124,7 @@ class ServiceAnnouncementListener:
             # Connect to NATS
             self._nc = NATS()
             await self._nc.connect(self.nats_url)
-            logger.info(f"Connected to NATS at {self.nats_url}")
+            logger.info(f"Connected to NATS at {redact_url(self.nats_url)}")
 
             # Subscribe to service announcements
             self._sub = await self._nc.subscribe(
@@ -135,7 +136,7 @@ class ServiceAnnouncementListener:
             return True
 
         except Exception as e:
-            logger.error(f"Failed to start service announcement listener: {e}")
+            logger.error(f"Failed to start service announcement listener: {redact_url_in_text(e)}")
             self._running = False
             return False
 
@@ -302,7 +303,7 @@ async def announce_service(
             return True
 
         except Exception as e:
-            logger.warning(f"Failed to publish service announcement: {e}")
+            logger.warning(f"Failed to publish service announcement: {redact_url_in_text(e)}")
             if not retry:
                 return False
             logger.info(f"Retrying in {backoff:.1f}s...")

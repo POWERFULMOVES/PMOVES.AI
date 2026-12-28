@@ -92,9 +92,9 @@ except ImportError:  # pragma: no cover - narrow test/sys.path contexts
     from pmoves.services.common.env import get_secret
 
 try:
-    from services.common.nats_client import redact_url
-except ImportError:  # pragma: no cover - narrow test/sys.path contexts
-    from pmoves.services.common.nats_client import redact_url
+    from services.common.nats_client import redact_url, redact_url_in_text
+except ImportError:  # pragma: no cover - image or test layout without services/ on the path
+    from pmoves.services.common.nats_client import redact_url, redact_url_in_text
 
 
 def _subject_covers(pattern: str, subject: str) -> bool:
@@ -526,7 +526,7 @@ async def connect_nats() -> None:
             break
         except Exception as e:
             retry_count += 1
-            logger.warning(f"NATS connection failed (attempt {retry_count}/{max_retries}): {e}")
+            logger.warning(f"NATS connection failed (attempt {retry_count}/{max_retries}): {redact_url_in_text(e)}")
             await asyncio.sleep(5 * retry_count)
     else:
         logger.error("Failed to connect to NATS after max retries")

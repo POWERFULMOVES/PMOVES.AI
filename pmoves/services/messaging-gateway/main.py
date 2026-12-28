@@ -17,6 +17,7 @@ from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_
 
 from platforms.discord import DiscordPlatform
 from platforms.telegram import TelegramPlatform
+from redaction import redact_url, redact_url_in_text
 from platforms.whatsapp import WhatsAppPlatform
 
 
@@ -445,7 +446,7 @@ async def _nats_resilience_loop() -> None:
             logger.warning("NATS connection closed")
 
         try:
-            logger.info(f"Connecting to NATS at {NATS_URL}...")
+            logger.info(f"Connecting to NATS at {redact_url(NATS_URL)}...")
             await nc.connect(
                 servers=[NATS_URL],
                 disconnected_cb=_disconnected_cb,
@@ -454,7 +455,7 @@ async def _nats_resilience_loop() -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.warning(f"NATS connect failed: {exc}, retrying in {backoff}s")
+            logger.warning(f"NATS connect failed: {redact_url_in_text(exc)}, retrying in {backoff}s")
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2.0, 30.0)
             continue

@@ -18,7 +18,7 @@ RUN groupadd -r pmoves --gid=65532 && \
     chown -R pmoves:pmoves /app
 
 # Copy application (after user creation, before USER switch)
-COPY app.py nats_integration.py ./
+COPY app.py nats_integration.py redaction.py ./
 
 # Switch to non-root user
 USER pmoves:pmoves

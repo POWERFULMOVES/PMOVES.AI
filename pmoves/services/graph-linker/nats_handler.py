@@ -24,6 +24,7 @@ from models import (
     KBUpsertMessage,
 )
 from neo4j_client import Neo4jClient
+from redaction import redact_url, redact_url_in_text
 
 logger = structlog.get_logger(__name__)
 
@@ -77,9 +78,9 @@ class NATSHandler:
                 max_reconnect_attempts=self._settings.nats_max_reconnect_attempts,
                 pending_msg_limit=self._settings.nats_pending_msg_limit,
             )
-            logger.info("nats.connected", url=self._settings.nats_url)
+            logger.info("nats.connected", url=redact_url(self._settings.nats_url))
         except (ConnectionClosedError, NoServersError, NATSTimeoutError) as exc:
-            logger.error("nats.connection_failed", error=str(exc))
+            logger.error("nats.connection_failed", error=redact_url_in_text(exc))
             raise
 
     async def subscribe(self) -> None:

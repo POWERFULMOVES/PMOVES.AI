@@ -2,12 +2,17 @@
 
 import json
 import math
+import traceback
 import io
 from typing import Any, Dict, List
 
 import anyio
 from fastapi import APIRouter, HTTPException, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import RedirectResponse
+try:
+    from services.common.nats_client import redact_url_in_text
+except ImportError:  # pragma: no cover - image or test layout without services/ on the path
+    from pmoves.services.common.nats_client import redact_url_in_text
 import urllib3
 
 from config import (
@@ -564,8 +569,15 @@ def mesh_handshake(body: Dict[str, Any], _=Depends(require_admin_tailscale)):
         anyio.from_thread.run(_pub)
         return {"ok": True}
     except Exception as e:
-        logger.exception("mesh publish failed")
-        raise HTTPException(500, f"mesh publish failed: {e}")
+        # The exception text can quote the NATS URL with its credentials, so it
+        # is redacted and only the stack frames are logged with it.
+        logger.error(
+            "mesh publish failed: %s: %s\n%s",
+            type(e).__name__,
+            redact_url_in_text(e),
+            "".join(traceback.format_tb(e.__traceback__)),
+        )
+        raise HTTPException(500, f"mesh publish failed: {redact_url_in_text(e)}")
 
 
 @router.post("/geometry/import_db")

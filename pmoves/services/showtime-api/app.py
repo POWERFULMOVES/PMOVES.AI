@@ -26,6 +26,7 @@ from starlette.responses import Response
 
 from health_probe import probe_all
 from nats_sse import nats_event_generator, NATS_URL
+from redaction import redact_url_in_text
 from agent_registry import load_cards, enrich_with_health, get_card_by_id
 from notebook_client import fetch_notebooks
 from cgp_decoder import validate_cgp, ValidationResult
@@ -86,7 +87,7 @@ async def _get_nats():
                 await nc.connect(NATS_URL)
                 _nats_client = nc
             except Exception as exc:
-                logger.warning("NATS publish connection failed: %s", exc)
+                logger.warning("NATS publish connection failed: %s", redact_url_in_text(exc))
                 _nats_client = None
     return _nats_client
 

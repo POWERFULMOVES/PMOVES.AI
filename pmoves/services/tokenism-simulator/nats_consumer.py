@@ -33,6 +33,7 @@ from typing import Any, Optional
 
 import nats
 from nats.aio.client import Client as NATS
+from redaction import redact_url
 from nats.aio.msg import Msg
 from nats.errors import NoServersError, TimeoutError as NATSTimeoutError
 from nats.js.errors import NotFoundError as JSNotFoundError
@@ -203,7 +204,7 @@ async def _run_once(nats_url: str) -> None:
     """One end-to-end NATS session. Returns when the connection drops."""
     logger.info(
         "tokenism nats_consumer: connecting to NATS at %s (durable=%s, subject=%s)",
-        nats_url,
+        redact_url(nats_url),
         DURABLE_NAME,
         CGP_SUBJECT,
     )
