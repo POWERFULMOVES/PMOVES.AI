@@ -46,7 +46,7 @@ services:
     - >-
       n=0; until juicefs format --storage minio
       --bucket http://${JUICEFS_S3_ENDPOINT:-minio:9000}/${JUICEFS_BUCKET:-juicefs}
-      '${JUICEFS_META_URL:-postgres://supabase_admin@supabase-db:5432/postgres?search_path=juicefs_meta&sslmode=disable}'
+      '${JUICEFS_META_URL:-postgres://juicefs_meta@supabase-db:5432/postgres?search_path=juicefs_meta&sslmode=disable}'
       ${JUICEFS_NAME:-pmoves} 2>/dev/null; do
       n=$$((n+1)); [ $$n -ge 15 ] && { echo 'ERROR: Postgres not reachable after 15 retries'; exit 1; };
       echo "waiting for Postgres ($$n/15)..."; sleep 2; done
@@ -95,7 +95,7 @@ services:
       JFS_CACHE_FLAGS="$$(JFS_CACHE_DIR=/data/jfsCache bash /usr/local/bin/juicefs-cache-bounds.sh)"
       test -n "$$JFS_CACHE_FLAGS" || { echo 'ERROR: empty cache bounds - refusing unbounded gateway'; exit 1; }
       echo "[juicefs-gateway] bounded cache: $$JFS_CACHE_FLAGS"
-      exec juicefs gateway --multi-buckets --keep-etag $$JFS_CACHE_FLAGS '${JUICEFS_META_URL:-postgres://supabase_admin@supabase-db:5432/postgres?search_path=juicefs_meta&sslmode=disable}' 0.0.0.0:9000
+      exec juicefs gateway --multi-buckets --keep-etag $$JFS_CACHE_FLAGS '${JUICEFS_META_URL:-postgres://juicefs_meta@supabase-db:5432/postgres?search_path=juicefs_meta&sslmode=disable}' 0.0.0.0:9000
     volumes:
     - ./scripts/juicefs-cache-bounds.sh:/usr/local/bin/juicefs-cache-bounds.sh:ro
     - juicefs-data:/data
