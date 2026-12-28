@@ -10,7 +10,7 @@ COPY services/chat-relay/requirements.txt services/chat-relay/requirements.lock 
 RUN pip install --no-cache-dir --constraint requirements.lock -r requirements.txt
 
 # Copy source
-COPY services/chat-relay/main.py .
+COPY services/chat-relay/main.py services/chat-relay/redaction.py .
 
 # Non-root user
 RUN useradd -m -u 1000 pmoves

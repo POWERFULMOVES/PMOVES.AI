@@ -23,6 +23,7 @@ import uvicorn
 from botocore.client import Config
 from fastapi import FastAPI
 from nats.aio.client import Client as NATSClient
+from redaction import redact_url, redact_url_in_text
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -247,12 +248,12 @@ async def lifespan(app: FastAPI):
     nc_app = NATSClient()
     try:
         await nc_app.connect(NATS_URL, name="replay-compressor")
-        log.info("connected to NATS %s", NATS_URL)
+        log.info("connected to NATS %s", redact_url(NATS_URL))
         await nc_app.subscribe(SUBJECT_ABSENT, cb=on_absent)
         await nc_app.subscribe(SUBJECT_DETECTED, cb=on_detected)
         log.info("subscribed to %s and %s", SUBJECT_ABSENT, SUBJECT_DETECTED)
     except Exception as exc:
-        log.warning("NATS connect failed (fail-open): %s", exc)
+        log.warning("NATS connect failed (fail-open): %s", redact_url_in_text(exc))
     try:
         ensure_bucket()
     except Exception as exc:

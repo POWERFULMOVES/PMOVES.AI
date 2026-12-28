@@ -26,6 +26,10 @@ from typing import Any, Dict, Optional
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+try:
+    from services.common.nats_client import redact_url
+except ImportError:  # pragma: no cover - image or test layout without services/ on the path
+    from pmoves.services.common.nats_client import redact_url
 
 from gateway.threads import (
     ThreadFactory,
@@ -180,7 +184,7 @@ class Gateway:
         if self.config.PMOVES_DOCKED_MODE:
             logger.info("Mode: DOCKED (connected to PMOVES.AI)")
             logger.info(f"  TensorZero: {self.config.TENSORZERO_BASE_URL}")
-            logger.info(f"  NATS: {self.config.NATS_URL}")
+            logger.info(f"  NATS: {redact_url(self.config.NATS_URL)}")
             logger.info(f"  HiRAG: {self.config.HIRAG_URL}")
 
             # Try to connect to NATS

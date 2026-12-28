@@ -33,6 +33,7 @@ from typing import Optional, TYPE_CHECKING
 import nats
 from nats.aio.client import Client as NATS
 from nats.aio.msg import Msg
+from redaction import redact_url
 
 if TYPE_CHECKING:
     from supabase import Client as SupabaseClient
@@ -97,7 +98,7 @@ class ChatRelayService:
 
     async def connect(self) -> None:
         """Connect to NATS and Supabase."""
-        logger.info(f"Connecting to NATS at {self.config.nats_url}")
+        logger.info(f"Connecting to NATS at {redact_url(self.config.nats_url)}")
 
         self.nc = await nats.connect(
             self.config.nats_url,

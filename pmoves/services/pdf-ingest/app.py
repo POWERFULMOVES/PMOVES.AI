@@ -16,6 +16,10 @@ from nats.aio.client import Client as NATS
 from pydantic import BaseModel
 from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
 from starlette.responses import Response
+try:
+    from services.common.nats_client import redact_url, redact_url_in_text
+except ImportError:  # pragma: no cover - image or test layout without services/ on the path
+    from pmoves.services.common.nats_client import redact_url, redact_url_in_text
 
 try:
     from services.common.events import envelope  # type: ignore
@@ -147,7 +151,7 @@ async def _nats_connect_loop() -> None:
         async def _reconnected_cb() -> None:
             global _nc
 
-            logger.info("Reconnected to NATS at %s", NATS_URL)
+            logger.info("Reconnected to NATS at %s", redact_url(NATS_URL))
             _nc = client
 
         async def _closed_cb() -> None:
@@ -168,12 +172,12 @@ async def _nats_connect_loop() -> None:
             await client.close()
             raise
         except Exception as exc:
-            logger.warning("Unable to connect to NATS at %s: %s", NATS_URL, exc)
+            logger.warning("Unable to connect to NATS at %s: %s", redact_url(NATS_URL), redact_url_in_text(exc))
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 30.0)
             continue
 
-        logger.info("Connected to NATS at %s", NATS_URL)
+        logger.info("Connected to NATS at %s", redact_url(NATS_URL))
 
         global _nc
         _nc = client

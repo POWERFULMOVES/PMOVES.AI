@@ -7,6 +7,7 @@ import os
 from datetime import datetime, timezone
 
 import nats
+from redaction import redact_url_in_text
 
 logger = logging.getLogger("yt-cookie-refresher.nats")
 
@@ -34,4 +35,4 @@ async def publish_cookies_refreshed(
         await nc.close()
         logger.info(f"Published {SUBJECT}: status={status}")
     except Exception as e:
-        logger.error(f"Failed to publish {SUBJECT}: {e}")
+        logger.error(f"Failed to publish {SUBJECT}: {redact_url_in_text(e)}")

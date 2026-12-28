@@ -32,20 +32,17 @@ import weakref
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional, Set
-from urllib.parse import urlparse, urlunparse
 
 from nats.aio.client import Client as NATSClient
 from nats.aio.msg import Msg
 
 logger = logging.getLogger("pmoves.agent_zero.events.bus")
 
-
-def _redact_url(url: str) -> str:
-    p = urlparse(url)
-    if not p.username:
-        return url
-    netloc = p.hostname + (f":{p.port}" if p.port else "")
-    return urlunparse(p._replace(netloc=netloc))
+# The shared helper is fail-closed; the local one this file used to carry was not.
+try:
+    from services.common.nats_client import redact_url as _redact_url, redact_url_in_text
+except ImportError:  # pragma: no cover - image or test layout without services/ on the path
+    from pmoves.services.common.nats_client import redact_url as _redact_url, redact_url_in_text
 
 
 @dataclass
@@ -189,7 +186,7 @@ class EventBus:
                 logger.info(f"Event bus connected to {_redact_url(self.nats_url)}")
 
             except Exception as e:
-                logger.error(f"Failed to connect to NATS: {e}")
+                logger.error(f"Failed to connect to NATS: {redact_url_in_text(e)}")
                 raise ConnectionError(f"NATS connection failed: {e}")
 
     async def _on_disconnect(self):

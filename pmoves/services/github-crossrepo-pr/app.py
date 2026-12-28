@@ -36,6 +36,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from prometheus_client import Counter, Histogram, Gauge, generate_latest
 from nats.aio.client import Client as NATS
+from redaction import redact_url, redact_url_in_text
 
 from workflow_templates import (
     PRType,
@@ -371,7 +372,7 @@ async def lifespan(app: FastAPI):
     try:
         nc = NATS()
         await nc.connect(NATS_URL)
-        logger.info(f"Connected to NATS at {NATS_URL}")
+        logger.info(f"Connected to NATS at {redact_url(NATS_URL)}")
 
         # Subscribe to sync completion events
         await nc.subscribe(
@@ -382,7 +383,7 @@ async def lifespan(app: FastAPI):
         logger.info("Subscribed to github.crossrepo.sync.completed.v1")
 
     except Exception as e:
-        logger.error(f"Failed to connect to NATS: {e}")
+        logger.error(f"Failed to connect to NATS: {redact_url_in_text(e)}")
         # Continue without NATS - API endpoints still work
 
     yield

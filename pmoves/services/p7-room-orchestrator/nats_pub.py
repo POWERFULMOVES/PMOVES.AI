@@ -28,6 +28,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
+from redaction import redact_url
 
 _THIS_DIR = str(Path(__file__).resolve().parent)
 if _THIS_DIR not in sys.path:
@@ -100,7 +101,7 @@ class NATSPublisher:
                     timeout=self._connect_timeout,
                 )
                 self._connected = True
-                LOG.info("NATS connected at %s", self._nats_url)
+                LOG.info("NATS connected at %s", redact_url(self._nats_url))
                 return True
             except Exception as exc:
                 LOG.warning("NATS connect failed (%s); running log-only", exc)

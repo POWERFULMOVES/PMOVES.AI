@@ -27,6 +27,7 @@ from typing import Any
 
 import jsonschema
 from fastapi import FastAPI, HTTPException, Request
+from redaction import redact_url_in_text
 
 try:
     from nats.js.api import StreamConfig
@@ -315,7 +316,7 @@ def create_app(joiner: Joiner | None = None, service: Service | None = None) -> 
                 stream_name, durable, SUB_CONSUMPTION,
             )
         except Exception as exc:  # noqa: BLE001 — degrade, never die
-            LOGGER.warning("bus wiring offline (%s); HTTP + log-only mode", exc)
+            LOGGER.warning("bus wiring offline (%s); HTTP + log-only mode", redact_url_in_text(exc))
 
     @app.get("/healthz")
     async def healthz() -> dict[str, Any]:

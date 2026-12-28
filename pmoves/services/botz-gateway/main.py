@@ -23,6 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 import nats
 from nats.aio.client import Client as NATS
+from redaction import redact_url, redact_url_in_text
 import httpx
 import yaml
 
@@ -132,7 +133,7 @@ async def lifespan(app: FastAPI):
     # Connect to NATS
     try:
         nc = await nats.connect(NATS_URL)
-        logger.info(f"Connected to NATS at {NATS_URL}")
+        logger.info(f"Connected to NATS at {redact_url(NATS_URL)}")
 
         # Subscribe to BoTZ events
         await nc.subscribe("botz.heartbeat.v1", cb=handle_heartbeat_event)
@@ -142,7 +143,7 @@ async def lifespan(app: FastAPI):
         await nc.subscribe("claw.provider.deactivated.v1", cb=handle_provider_deactivated)
         logger.info("Subscribed to BoTZ + provider cascade NATS subjects")
     except Exception as e:
-        logger.warning(f"NATS connection failed: {e}")
+        logger.warning(f"NATS connection failed: {redact_url_in_text(e)}")
         nc = None
 
     # Start background task for stale instance cleanup

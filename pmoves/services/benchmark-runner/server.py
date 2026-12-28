@@ -16,6 +16,7 @@ from nats.aio.msg import Msg
 
 from .benchmark import BenchmarkConfig, BenchmarkRunner, BenchmarkResult
 from .comparison import BenchmarkComparator, ComparisonReport
+from .redaction import redact_url
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ class BenchmarkServer:
         )
 
         self._running = True
-        logger.info(f"Benchmark server started on {self.nats_url}")
+        logger.info(f"Benchmark server started on {redact_url(self.nats_url)}")
         logger.info(f"Listening on: {SUBJECTS['request']}")
 
     async def stop(self):

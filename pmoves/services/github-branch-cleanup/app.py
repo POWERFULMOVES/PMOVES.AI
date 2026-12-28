@@ -20,6 +20,10 @@ import httpx
 from prometheus_client import Counter, Histogram, Gauge, generate_latest
 
 from .config import config
+try:
+    from .redaction import redact_url, redact_url_in_text
+except ImportError:  # pragma: no cover - launched with the service directory on the path
+    from redaction import redact_url, redact_url_in_text
 
 # Configure logging
 logging.basicConfig(
@@ -120,7 +124,7 @@ async def lifespan(app: FastAPI):
     # Connect to NATS
     try:
         nc = await nats.connect(config.NATS_URL)
-        logger.info(f"Connected to NATS at {config.NATS_URL}")
+        logger.info(f"Connected to NATS at {redact_url(config.NATS_URL)}")
 
         # Subscribe to webhook events
         await nc.subscribe(
@@ -131,7 +135,7 @@ async def lifespan(app: FastAPI):
         logger.info("Subscribed to github.webhook.pr.v1")
 
     except Exception as e:
-        logger.error(f"Failed to connect to NATS: {e}")
+        logger.error(f"Failed to connect to NATS: {redact_url_in_text(e)}")
         raise
 
     yield

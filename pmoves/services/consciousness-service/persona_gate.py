@@ -13,6 +13,10 @@ from typing import Any, Dict, Optional
 
 import nats
 from nats.aio.client import Client as NATS
+try:
+    from services.common.nats_client import redact_url
+except ImportError:  # pragma: no cover - image or test layout without services/ on the path
+    from pmoves.services.common.nats_client import redact_url
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +52,7 @@ class PersonaGateService:
     async def connect(self):
         """Connect to NATS message bus."""
         self.nc = await nats.connect(NATS_URL)
-        logger.info(f"Connected to NATS at {NATS_URL}")
+        logger.info(f"Connected to NATS at {redact_url(NATS_URL)}")
 
     async def close(self):
         """Close NATS connection."""

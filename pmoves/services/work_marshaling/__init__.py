@@ -44,6 +44,7 @@ if _REPO_ROOT not in sys.path:
 
 from pmoves.services.resource_detector.hardware import NodeTier
 from pmoves.services.resource_detector.models import WorkAssignment, WorkRequest
+from pmoves.services.common.nats_client import redact_url, redact_url_in_text
 
 logger = logging.getLogger(__name__)
 
@@ -194,7 +195,7 @@ class WorkMarshaling:
             self._nc = await nats.connect(self.nats_url)
             self._js = self._nc.jetstream()
 
-            logger.info(f"Connected to NATS at {self.nats_url}")
+            logger.info(f"Connected to NATS at {redact_url(self.nats_url)}")
 
             # Subscribe to work requests
             await self._subscribe_requests()
@@ -221,7 +222,7 @@ class WorkMarshaling:
             logger.error("nats-py not installed")
             raise
         except Exception as e:
-            logger.error(f"Failed to start marshaling service: {e}")
+            logger.error(f"Failed to start marshaling service: {redact_url_in_text(e)}")
             raise
 
     async def stop(self):

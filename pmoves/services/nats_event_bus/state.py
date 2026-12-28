@@ -24,6 +24,10 @@ import logging
 import os
 from collections import deque
 from typing import Any, Deque, Dict, List, Optional, Set
+try:
+    from services.common.nats_client import redact_url, redact_url_in_text
+except ImportError:  # pragma: no cover - image or test layout without services/ on the path
+    from pmoves.services.common.nats_client import redact_url, redact_url_in_text
 
 
 logger = logging.getLogger("nats_event_bus.state")
@@ -192,7 +196,7 @@ class NatsSubscriber:
                 )
                 self._nc = nc
                 self._connected = True
-                logger.info("nats_event_bus subscriber connected to %s", self._nats_url)
+                logger.info("nats_event_bus subscriber connected to %s", redact_url(self._nats_url))
                 backoff = 1.0
 
                 async def handler(msg):
@@ -219,6 +223,6 @@ class NatsSubscriber:
                 raise
             except Exception as e:  # noqa: BLE001
                 self._connected = False
-                logger.warning("nats_event_bus subscriber error: %s — retrying in %.1fs", e, backoff)
+                logger.warning("nats_event_bus subscriber error: %s — retrying in %.1fs", redact_url_in_text(e), backoff)
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, 30.0)

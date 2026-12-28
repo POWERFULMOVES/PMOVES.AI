@@ -4,12 +4,13 @@ import os
 import signal
 
 import nats
+from redaction import redact_url
 
 
 async def main(subject: str, url: str) -> None:
     nc = nats.NATS()
     await nc.connect(url)
-    print(f"[nats-echo] connected to {url}, subscribing to '{subject}'", flush=True)
+    print(f"[nats-echo] connected to {redact_url(url)}, subscribing to '{subject}'", flush=True)
 
     async def handler(msg):
         print(

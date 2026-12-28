@@ -8,6 +8,7 @@ from typing import Optional
 from uuid import UUID
 from fastapi import FastAPI, HTTPException
 import nats
+from redaction import redact_url
 
 # Import coordinator modules
 from coordinator import (
@@ -68,7 +69,7 @@ async def lifespan(app: FastAPI):
 
     # Connect to NATS
     try:
-        logger.info("Connecting to NATS at %s...", NATS_URL)
+        logger.info("Connecting to NATS at %s...", redact_url(NATS_URL))
         nc = await nats.connect(NATS_URL)
         logger.info("Connected to NATS")
 

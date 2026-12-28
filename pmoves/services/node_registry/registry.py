@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from .storage import InMemoryNodeStore, NodeRecord, SupabaseNodeStore, naive_utc
 from ..resource_detector.hardware import CpuInfo, GpuInfo, NodeTier, SystemMemory
 from ..resource_detector.models import NodeCapabilities
+from pmoves.services.common.nats_client import redact_url, redact_url_in_text
 
 logger = logging.getLogger(__name__)
 
@@ -264,7 +265,7 @@ class NodeRegistry:
             self._nc = await nats.connect(self.nats_url)
             self._js = self._nc.jetstream()
 
-            logger.info(f"Connected to NATS at {self.nats_url}")
+            logger.info(f"Connected to NATS at {redact_url(self.nats_url)}")
 
             # Subscribe to node announcements
             await self._subscribe_announce()
@@ -285,7 +286,7 @@ class NodeRegistry:
             logger.error("nats-py not installed, cannot start registry")
             raise
         except Exception as e:
-            logger.error(f"Failed to start registry: {e}")
+            logger.error(f"Failed to start registry: {redact_url_in_text(e)}")
             raise
 
     async def stop(self):

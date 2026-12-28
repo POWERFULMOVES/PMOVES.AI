@@ -20,6 +20,10 @@ from fastapi import FastAPI
 from nats.aio.client import Client as NATS
 from nats.js import JetStreamContext
 from prometheus_client import Counter, generate_latest, CONTENT_TYPE_LATEST
+try:
+    from services.common.nats_client import redact_url_in_text
+except ImportError:  # pragma: no cover - image or test layout without services/ on the path
+    from pmoves.services.common.nats_client import redact_url_in_text
 
 # Schema-validated envelope (available when services/common is on PYTHONPATH)
 try:
@@ -199,7 +203,7 @@ async def _nats_resilience_loop() -> None:
         except asyncio.CancelledError:
             raise
         except (OSError, asyncio.TimeoutError) as exc:
-            logger.warning("NATS connect failed: %s (retry in %.1fs)", exc, backoff)
+            logger.warning("NATS connect failed: %s (retry in %.1fs)", redact_url_in_text(exc), backoff)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2.0, 30.0)
             continue

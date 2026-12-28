@@ -8,6 +8,7 @@ import asyncio
 import logging
 import os
 from typing import Dict, List, Optional
+from pmoves.services.common.nats_client import redact_url, redact_url_in_text
 
 from .config import (
     VLLMConfig,
@@ -55,7 +56,7 @@ class VLLMOrchestrator:
             self._nc = await nats.connect(self.nats_url)
             self._js = self._nc.jetstream()
 
-            logger.info(f"Connected to NATS at {self.nats_url}")
+            logger.info(f"Connected to NATS at {redact_url(self.nats_url)}")
 
             # Subscribe to work requests
             await self._subscribe_work_requests()
@@ -64,7 +65,7 @@ class VLLMOrchestrator:
             logger.error("nats-py not installed")
             raise
         except Exception as e:
-            logger.error(f"Failed to start orchestrator: {e}")
+            logger.error(f"Failed to start orchestrator: {redact_url_in_text(e)}")
             raise
 
     async def stop(self):

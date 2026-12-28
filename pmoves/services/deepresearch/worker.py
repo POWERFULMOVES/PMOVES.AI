@@ -273,6 +273,7 @@ from prometheus_client import Counter, generate_latest, CONTENT_TYPE_LATEST, REG
 
 from pmoves.chit import CGP_SPEC_VERSION
 from services.common.events import envelope
+from services.common.nats_client import redact_url  # noqa: E402
 from .parser import parse_model_output, prepare_result
 
 LOGGER = logging.getLogger("pmoves.deepresearch")
@@ -956,7 +957,7 @@ async def main() -> None:
 
     # Now connect to NATS
     await nc.connect(servers=[nats_url])
-    LOGGER.info("DeepResearch worker connected to NATS at %s", nats_url)
+    LOGGER.info("DeepResearch worker connected to NATS at %s", redact_url(nats_url))
 
     async def cb(msg: Msg) -> None:
         await _handle_request(msg, runner, publisher, nc)
