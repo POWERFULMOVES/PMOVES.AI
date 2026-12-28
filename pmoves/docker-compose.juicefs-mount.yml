@@ -40,13 +40,26 @@ services:
     # compose renders on the host but the cache lives on the container's /data volume,
     # so the measurement has to happen here. Verified the image can run it unmodified —
     # juicedata/mount:ce-v1.3.0 ships /bin/bash and /usr/bin/awk.
+    # Meta engine DSN. The URL carries NO credential: JuiceFS reads the password
+    # from META_PASSWORD (env), so it never appears in argv / `ps` / `docker inspect`.
+    # Default authenticates as the scoped `juicefs_meta` role (L6 handoff:
+    # docs/handoffs/juicefs-meta-scoped-role-and-tailnet-exposure-2026-08-18.md),
+    # never the inlined supabase_admin DSN this file used to ship. Override the
+    # host (JUICEFS_META_HOST) for cross-node (tailnet) mounts, or the whole URL via JUICEFS_META_URL
+    # (keep it credential-free; same contract as docker-compose.juicefs.yml and
+    # env.shared.example). NOTE: K1 cutover is version-skew-blocked (gateway
+    # ce-v1.4.1 vs older formatter) - this change is standalone-safe because the
+    # mount only runs where the DSN host is actually configured.
+    environment:
+      - JUICEFS_META_URL=${JUICEFS_META_URL:-postgres://juicefs_meta@${JUICEFS_META_HOST:-localhost}:5432/postgres?search_path=juicefs_meta&sslmode=disable}
+      - META_PASSWORD=${JUICEFS_META_PASSWORD:?Set JUICEFS_META_PASSWORD via secrets funnel (scoped juicefs_meta role)}
     command:
       - >-
         set -e;
         JFS_CACHE_FLAGS="$$(JFS_CACHE_DIR=/data/jfsCache bash /usr/local/bin/juicefs-cache-bounds.sh)";
         test -n "$$JFS_CACHE_FLAGS" || { echo 'ERROR: empty cache bounds - refusing unbounded mount'; exit 1; };
         exec juicefs mount --enable-xattr $$JFS_CACHE_FLAGS
-        "postgres://supabase_admin:${SUPABASE_DB_PASSWORD}@localhost:5432/postgres?search_path=juicefs_meta&sslmode=disable"
+        "$${JUICEFS_META_URL}"
         ${JUICEFS_MOUNT_POINT:-/home/pmoves-knuckles/pmoves-fs}
     volumes:
       - ./scripts/juicefs-cache-bounds.sh:/usr/local/bin/juicefs-cache-bounds.sh:ro
