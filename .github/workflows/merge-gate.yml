@@ -57,7 +57,41 @@ jobs:
   # New failures and fixed-but-still-baselined entries both fail the job.
   python-tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # 45, not 30. MEASURED on the last 150 Merge Gate pull_request runs
+    # (2026-12-21..2026-12-28). Of 148 python-tests jobs with a recorded
+    # conclusion, the 131 that completed span 19.6 to 30.0 min (median
+    # 24.4), and 17 were cancelled at the 30 min cap -- 12-21:
+    # 50842876970, 50872738670; 12-22: 51104206352, 51132164571;
+    # 12-24: 51516516287, 51533478496; 12-25: 51706062838, 51721447008,
+    # 51727634128, 51789599634; 12-26: 51982928747; 12-27: 52133921061,
+    # 52163105671; 12-28: 52226664347, 52318752712, 52327580074,
+    # 52331321052. Six were killed in the last group and eleven while
+    # running pmoves/tests/tools [6], the last group of any length; at
+    # the pace of completed runs they would have ended at 30.1..31.6 min.
+    #
+    # Nothing grew. This file and pmoves/tools/pytest_ratchet.py are
+    # byte-identical at the last green run 52022486514 (28.4 min), at the
+    # cancelled run 52331321052 and on main, with the same runner image
+    # ubuntu-24.04 / 20261129.29, the same command and 577 tracked test
+    # files at all three. Compared group by group over six runs (two
+    # cancelled, four completed), the substantial groups all ran longer
+    # on the slower runs, roughly in proportion, the big ones most in
+    # absolute terms (across 33 completed runs: pmoves/tests [9]:
+    # 60..104 s, pmoves/tests/tools [4]: 120..198 s), while the checkout
+    # and dependency steps took the same time (38 s) in the green and in
+    # the cancelled run. A run on a healthy runner is as fast as ever
+    # today (completed jobs on 12-28: min/median/max 19.7/21.7/27.0 min);
+    # what varies day to day is the share of runs that land on the slow
+    # tail (4 of 12 on 12-28, 13 of 137 in the seven days before). This
+    # is runner speed variance against a job sized at its own ceiling,
+    # not a slower suite.
+    #
+    # A hung test is already cut off by the ratchet's per-group and
+    # per-file budgets, so the job limit only matters when the runner is
+    # slow as a whole. A run that fits in 30 min ends exactly as before;
+    # only a run that would have been cancelled spends part of the extra
+    # 15 (under 2 min in the measured window, by estimate).
+    timeout-minutes: 45
     # The repository default for GITHUB_TOKEN is `write`, so a job that omits
     # this block runs the whole test suite with a token that can push to the
     # repo. These jobs only need to read the checkout.
