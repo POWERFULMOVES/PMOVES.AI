@@ -732,3 +732,57 @@ cards:
     accent: "#A78BFA"
     voice: dimensional
     role: agent
+
+- card_id: "00000000-0000-4000-8000-000000000059"
+  # Schema shape of card 014 / 058: only top-level keys the schema allows.
+  # issued_at is the clock reading of the CLAIM that first used the identity.
+  issued_at: "2026-12-28T15:37:27Z"
+  active: true
+  ml:
+    primary_method: ssh
+    github_app_installation_id:
+    ssh_fingerprint: SHA256:hIHy6ENywq1SQs5XUT9r8ByLCUrz7xoE3gi/GFRresY
+    ssh_allowed_signers_line: glm54@pmoves.ai ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOSi5Zeh4rFDti7t5ZKjKJdteU/rG6m9dNRP/S1aujH1 pmoves@pmoves.ai
+  h:
+    agent_id: "spark-a0-glm54"
+    display_name: "PMOVES-SPARK-A0-GLM54"
+    glyph: "◈"
+    color: "#155E75"
+    voice: architectural
+    role: agent
+  notes: |
+    RIDER identity on the SPARK node: the GLM 5.4 session (zai_coding/glm-5.4)
+    riding the dockerised Agent Zero instance a0-inst-DARKXSIDE-SPARK
+    (container 4e118be4a1b1). A second session on the SAME harness runs
+    DeepSeek Flash, and the operator ruled 2026-12-28 that the two riders
+    must sign separately: own card, own key, own cipher identity. That is why
+    the model term is in the key -- a recorded exception to the vocabulary
+    rule MODEL IS ATTRIBUTED, NEVER KEYED (#3317), which holds while one key
+    per harness is enough; it is not when two riders share a harness.
+    Glyph ◈: a diamond with a dot, a rider inside a harness; unused by any
+    other card or signature. Color #155E75 (Cyan-800): an unclaimed hue on
+    this node (spark-claude lime, spark-crush fuchsia, spark-opencode indigo).
+    SIGNING-CARD (cipher) spelling node-harness-rider: NOT spark-glm54, and
+    NOT an alias of spark-a0 (the node identity declared 2026-12-22, PR
+    #3645), which stays the parent identity; see the alter_lineage edge in
+    identity_vocabulary.yaml. Register form PMOVES-SPARK-A0-GLM54.
+    SELF-DECLARED by the wearer 2026-12-28; the first register use is the
+    CLAIM on feat/a0-glm54-signing-identity.
+    UNLIKE 014 / 051 / 056 / 058 this card is NOT interim: the ml half
+    carries a real Ed25519 key, fingerprint above. It was made with the
+    system ssh-keygen because keygen_cards.py needs the Go keygen-cli and go
+    is not installed on PMOVES-SPARK; the key shape and the allowed_signers
+    line follow the SIGNING_IDENTITY_CARDS.md how-to. The private key lives
+    (gitignored) at pmoves/chit/keys/spark-a0-glm54-signing on PMOVES-SPARK,
+    unencrypted like crush-signing and spark-runner-signing so a headless
+    session can sign.
+    The allowed_signers principal is the committer address glm54@pmoves.ai,
+    as in the how-to. MEASURED 2026-12-28 on git 2.43.0 / OpenSSH 9.6: an
+    agent_id principal verifies too (a probe with spark-a0-glm54 as the
+    principal returned a Good "git" signature for spark-a0-glm54), so the
+    WARN build_allowed_signers.py prints for the crush and spark-runner lines
+    is about matching a committer identity, not a failed verification. The
+    email form is kept because it is the documented one.
+    The card provisions no cipher token and no CHIT HMAC key; both are
+    operator actions (make -C pmoves cipher-mint-token AGENT=spark-a0-glm54).
+    The H half is agent_signatures.yaml spark-a0-glm54.

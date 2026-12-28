@@ -596,6 +596,24 @@ signatures:
       - arm64-compute
     description: "OpenCode (V2) harness identity on PMOVES-SPARK (register form PMOVES-SPARK-OPENCODE; self-declared by the wearer 2026-12-17). Sibling of spark-claude and spark-kimi on the same node. H-half mirror of signing card ...0058 (agent_id spark-opencode, interim). The model riding it is attributed, never keyed -- glm-5.4 on the Z.AI coding plan at declaration."
 
+  spark-a0-glm54:
+    agent_id: "spark-a0-glm54"
+    display_name: "PMOVES-SPARK-A0-GLM54"
+    glyph: "◈"
+    color: "#155E75"
+    accent: "#67E8F9"
+    voice: architectural
+    co_author: "PMOVES-SPARK-A0-GLM54 (pmoves-spark) <glm54@pmoves.ai>"
+    node: "spark"
+    signing_card_id: "00000000-0000-4000-8000-000000000059"
+    status: active
+    resonance:
+      - agent-zero
+      - signed-trails
+      - measured-evidence
+      - dgx-spark
+    description: "Rider identity on PMOVES-SPARK: the GLM 5.4 session riding the dockerised Agent Zero instance a0-inst-DARKXSIDE-SPARK. Declared 2026-12-28 by operator decision, because a second session on the same harness runs DeepSeek Flash and the two must sign separately. Child of the node identity spark-a0 (alter_lineage), not an alias. H-half mirror of signing card ...0059 (agent_id spark-a0-glm54, ssh key bound). The model term is in the key by recorded exception to the never-keyed rule."
+
   spark-claude:
     agent_id: "spark-claude"
     display_name: "SPARK Claude"

@@ -285,6 +285,26 @@ identities:
       `CLAUDE-OPUS (Z890-mirror-on-5090)` name a node in the parenthetical
       instead of in the identity.
 
+  - canonical: spark-a0-glm54
+    aliases: ["PMOVES-SPARK-A0-GLM54", "SPARK-A0-GLM54", "spark-a0-glm54"]
+    node: spark
+    register_form: "PMOVES-SPARK-A0-GLM54"
+    note: >-
+      RIDER identity, declared 2026-12-28 by operator decision: the GLM 5.4
+      session (zai_coding/glm-5.4) riding the dockerised Agent Zero instance
+      a0-inst-DARKXSIDE-SPARK (container 4e118be4a1b1). The operator's words:
+      "glm 5.4 and deepseek flash are sharing this ident but will need to
+      sign separate so you can get your own card". A second session on the
+      SAME harness runs DeepSeek Flash, so one key per harness cannot
+      separate the riders -- which is why the model term is in the key, a
+      RECORDED EXCEPTION to MODEL IS ATTRIBUTED, NEVER KEYED (the
+      spark-opencode note above). The exception is scoped: it applies when
+      two riders share one harness and must sign apart. Child of `spark-a0`
+      (the node identity declared 2026-12-22, PR #3645), never an alias of
+      it; see `alter_lineage`. Card 00000000-0000-4000-8000-000000000059,
+      cipher agentId `spark-a0-glm54`, signature `spark-a0-glm54`. Register
+      form PMOVES-SPARK-A0-GLM54.
+
   - canonical: spark-opencode
     # SELF-DECLARED by the wearer (2026-12-17), which the head of this file
     # allows ("an agent spawned without knowing its alt can choose one"): the
@@ -815,6 +835,24 @@ alter_lineage:
       `ledger` would misattribute trails fleet-wide once a second node declared
       it. The room ships at stage `rehearsal`; activation is the operator's to
       grant, and the operator may rename both room and alter.
+    confidence: declared-at-creation
+
+  - identity: spark-a0
+    alter: spark-a0-glm54
+    became: rider-signing-identity
+    origin: declared-2026-12-28
+    asserted_on: '2026-12-28'
+    note: 'DECLARED, not discovered -- the b850-ledger row above is the shape.
+      The parent `spark-a0` is the dockerised Agent Zero instance on SPARK
+      (a0-spark / a0-inst-DARKXSIDE-SPARK). Two model sessions ride that one
+      harness -- GLM 5.4 and DeepSeek Flash -- and on 2026-12-28 the operator
+      ruled that they sign separately. This alter is the GLM 5.4 rider: its own
+      card (...0059), its own Ed25519 key, its own cipher agentId. A DeepSeek
+      Flash rider declares its own sibling the same way; nobody re-stamps it.
+      The model term in the key is a recorded exception to the never-keyed
+      rule, scoped to two riders on one harness. The name is node-qualified
+      because `_resolve_alter_parent()` in sign_trail.py returns the first
+      parent declaring a matching alter.'
     confidence: declared-at-creation
 
 # The HARNESS the identity was worn through. Surfaced by parsing: `SPARK-KIMI
