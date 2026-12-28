@@ -239,7 +239,7 @@ def test_skill_pairings_has_find_skills(skill_pairings: dict) -> None:
 def test_skill_pairings_find_skills_path(skill_pairings: dict) -> None:
     """The find-skills path must point at the PMOVES-skills submodule."""
     path = skill_pairings["skill_sources"]["find-skills"]
-    assert "skills/PMOVES-skills/skills/find-skills" in path, (
+    assert "PMOVES-skills/skills/find-skills" in path, (
         f"find-skills path is {path!r}, expected to point at the PMOVES-skills"
         " submodule"
     )

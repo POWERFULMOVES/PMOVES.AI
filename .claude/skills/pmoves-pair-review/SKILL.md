@@ -12,7 +12,7 @@ Codified workflow for reciprocal PR review across parallel agent sessions in the
 ## When to invoke
 
 - A peer agent session has just shipped a PR and you're the reciprocal reviewer — **any harness counts**: Claude Code, Crush, Codex CLI, Hermes, a KiloCode claw, or a DARKXSIDE/POWERFULMOVES operator session
-- The PR touches skills (`.claude/skills/**`, `skills/PMOVES-skills/**`) and you want the skills-review checklist below
+- The PR touches skills (`.claude/skills/**`, `PMOVES-skills/**`) and you want the skills-review checklist below
 - You're auditing whether a PR your session shipped has received its full review angles (peer + automated + self + operator)
 - You're onboarding a new session (any harness) into a parallel-orchestration setup and want the cadence on the table early
 
@@ -44,7 +44,7 @@ Skills are load-bearing contracts — a wrong skill misroutes every session that
 | Reasoning gap | SKILL.md documenting a live surface (ports, endpoints, handler lists) that has drifted from reality | Probe the live service — PR #2942's `:8091` correction is the canonical case: docs asserted a dead port map that one live probe disproved after the operator challenged it |
 | Defense-in-depth | skills shipping scripts (`scripts/`, hooks) without tests; paths relative to the wrong root | Tier 2 (hooks + skill scripts) CI must pass; check the script resolves the repo root from its own location |
 
-Also: skills in the `skills/PMOVES-skills` package submodule follow the **submodule workflow** (land in the fork, promote the gitlink) — pair-review applies there identically, plus the usual gitlink-integrity check.
+Also: skills in the `PMOVES-skills` package submodule follow the **submodule workflow** (land in the fork, promote the gitlink) — pair-review applies there identically, plus the usual gitlink-integrity check.
 
 ## How to run
 

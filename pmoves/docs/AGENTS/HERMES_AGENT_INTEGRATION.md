@@ -218,7 +218,7 @@ All PMOVES services are organized as Git submodules in `.gitmodules` (repo root)
 | **Data** | PMOVES-ToKenism-Multi, PMOVES-supabase, PMOVES-Neo4j | Hardened | Attribution, DB, graph |
 | **Security** | Pmoves-cipher, pmoves-cipher-mcp | main | Encryption, identity |
 | **Plugins** | PMOVES-a0-plugins, PMOVES-autoresearch, PMOVES-ClawZ, PMOVES-space-agent | Hardened/main | Agent Zero plugins |
-| **Skills** | skills/Pmoves-skills, skills/PMOVES-awesome-agent-skills, skills/pmoves-fork-repository-skill, skills/PMOVES-agent-sandbox-skill, skills/Pmoves-claude-d3js-skill | main | Reusable agent skills |
+| **Skills** | skills/Pmoves-skills, PMOVES-awesome-agent-skills, pmoves-fork-repository-skill, PMOVES-agent-sandbox-skill, Pmoves-claude-d3js-skill | main | Reusable agent skills |
 
 ### Ageless Beauty Practice Submodules (Priority)
 

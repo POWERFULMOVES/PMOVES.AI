@@ -269,7 +269,7 @@ def test_a_path_claim_into_a_NESTED_submodule_is_undecided_not_drifted(
 ):
     """A NESTED submodule's files live in ANOTHER repository too.
 
-    `pmoves/integrations/archon` and `skills/PMOVES-skills` are declared
+    `pmoves/integrations/archon` and `PMOVES-skills` are declared
     submodule PATHS, not top-level directories. Comparing only the claim's
     first component against the complete submodule path never matched them:
     the head was `pmoves` or `skills`, neither of which is a declared path,

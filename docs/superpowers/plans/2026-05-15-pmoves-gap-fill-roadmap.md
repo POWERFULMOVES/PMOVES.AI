@@ -15,7 +15,7 @@
 ### Task 1: Initialize `skills/` constellation submodules
 
 **Files:**
-- Modify (git index): `skills/Pmoves-skills`, `skills/PMOVES-awesome-agent-skills`, `skills/pmoves-fork-repository-skill`, `skills/PMOVES-agent-sandbox-skill`, `skills/Pmoves-claude-d3js-skill`
+- Modify (git index): `skills/Pmoves-skills`, `PMOVES-awesome-agent-skills`, `pmoves-fork-repository-skill`, `PMOVES-agent-sandbox-skill`, `Pmoves-claude-d3js-skill`
 - Create: `.claude/skills/fork-repository/SKILL.md` (pointer)
 - Create: `.claude/skills/agent-sandbox/SKILL.md` (pointer)
 - Create: `.claude/skills/claude-d3js/SKILL.md` (pointer)

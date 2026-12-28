@@ -17,11 +17,11 @@
 ## Not Initialized (`-` prefix)
 | Submodule | Action |
 |-----------|--------|
-| skills/PMOVES-agent-sandbox-skill | `git submodule update --init` |
-| skills/PMOVES-awesome-agent-skills | `git submodule update --init` |
-| skills/Pmoves-claude-d3js-skill | `git submodule update --init` |
+| PMOVES-agent-sandbox-skill | `git submodule update --init` |
+| PMOVES-awesome-agent-skills | `git submodule update --init` |
+| Pmoves-claude-d3js-skill | `git submodule update --init` |
 | skills/Pmoves-skills | `git submodule update --init` |
-| skills/pmoves-fork-repository-skill | `git submodule update --init` |
+| pmoves-fork-repository-skill | `git submodule update --init` |
 
 ## On Stale Branch (`PMOVES.AI-Edition-Hardened` — should advance to v1.9/main)
 | Submodule | Current Branch | Action |

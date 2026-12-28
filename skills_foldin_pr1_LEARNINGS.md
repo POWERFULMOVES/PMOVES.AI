@@ -14,7 +14,7 @@
 
 | # | SHA | What |
 |---|-----|------|
-| 1 | `a16d2adaa2` | feat(submodule): fold in PMOVES-skills — `.gitmodules` + new `skills/PMOVES-skills` gitlink + 1-commit bump on `skills/Pmoves-skills` (caught during the add) + `skills/README.md` constellation row + recenter note |
+| 1 | `a16d2adaa2` | feat(submodule): fold in PMOVES-skills — `.gitmodules` + new `PMOVES-skills` gitlink + 1-commit bump on `skills/Pmoves-skills` (caught during the add) + `skills/README.md` constellation row + recenter note |
 | 2 | `316c089e9c` | docs(context): register PMOVES-skills in `.claude/context/submodules.md` table + `pmoves/configs/submodule_skill_registry.json` |
 | 3 | (pending) | docs(agnote): AGNOTE CLAIM row + this LEARNINGS file |
 
@@ -22,7 +22,7 @@
 
 | # | Criterion | Status |
 |---|-----------|--------|
-| 1 | `skills/PMOVES-skills/` exists as a gitlink at the upstream HEAD | Done (commit 1) |
+| 1 | `PMOVES-skills/` exists as a gitlink at the upstream HEAD | Done (commit 1) |
 | 2 | `.gitmodules` has the entry (url=POWERFULMOVES/PMOVES-skills, branch=main) | Done (commit 1) |
 | 3 | `skills/README.md` constellation table has the new row + recenter note | Done (commit 1) |
 | 4 | `.claude/context/submodules.md` table has the new row | Done (commit 2) |

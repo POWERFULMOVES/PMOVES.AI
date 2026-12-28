@@ -1,6 +1,6 @@
 # PMOVES-skills review
 
-**Submodule:** [skills/PMOVES-skills/](https://github.com/POWERFULMOVES/PMOVES-skills) (PMOVES fork of [vercel-labs/skills](https://github.com/vercel-labs/skills))
+**Submodule:** [PMOVES-skills/](https://github.com/POWERFULMOVES/PMOVES-skills) (PMOVES fork of [vercel-labs/skills](https://github.com/vercel-labs/skills))
 **Pin:** tracks `PMOVES.AI-Edition-Hardened` (the `sources/` overlay); `main` stays byte-identical to upstream.
 
 > **CORRECTION (2026-08-20).** This document was written on the premise that `MiniMax-AI/skills` *moved* to `vercel-labs/skills` and that `POWERFULMOVES/Pmoves-Minimax-skills` was therefore a deprecated pre-recenter URL.
@@ -47,7 +47,7 @@ skill_sources:
   # ... existing entries ...
   find-skills:
     type: meta-skill
-    path: skills/PMOVES-skills/skills/find-skills/SKILL.md
+    path: PMOVES-skills/skills/find-skills/SKILL.md
     note: "Meta-skill for discovering open-ecosystem skills. Engine-agnostic."
 ```
 
@@ -91,7 +91,7 @@ For visibility, here's the full proposed delta to `pmoves/configs/skill-pairings
 skill_sources:
   find-skills:
     type: meta-skill
-    path: skills/PMOVES-skills/skills/find-skills/SKILL.md
+    path: PMOVES-skills/skills/find-skills/SKILL.md
     note: "Meta-skill for discovering open-ecosystem skills. Default scope: --owner POWERFULMOVES first, then unfiltered."
 ```
 
@@ -113,7 +113,7 @@ These are both additive and don't conflict with anything in the current manifest
 
 ## Reference
 
-- Submodule: `skills/PMOVES-skills/` (PMOVES fork of vercel-labs/skills)
+- Submodule: `PMOVES-skills/` (PMOVES fork of vercel-labs/skills)
 - Submodule pin: `c6f69c631292444cc541ac6d91e2226b0ff247da`
 - Recentering context: `skills/README.md` (Recentering note, 2026-08-17)
 - Submodules doc: `.claude/context/submodules.md` line 112

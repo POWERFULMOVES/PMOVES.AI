@@ -6388,7 +6388,7 @@ beats-pipeline: ## Full pipeline: analyze -> cluster -> export to Hyperdimension
 # would otherwise need a live mutation against production.
 #
 # Entrypoint doc: .claude/skills/agent-sandbox/SKILL.md
-# CLI source:     skills/PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/sandbox_cli/
+# CLI source:     PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/sandbox_cli/
 #
 # Credentials are loaded through scripts/with-env.sh (LOAD_ENV_SHARED), never
 # hardcoded and never echoed. A Makefile $(VAR) cannot see funnel-delivered
@@ -6419,7 +6419,7 @@ beats-pipeline: ## Full pipeline: analyze -> cluster -> export to Hyperdimension
 #   bash pmoves/scripts/probe_danger_room_host.sh ; echo $?
 #   bash pmoves/scripts/sandbox_smoke.sh          ; echo $?
 # ---------------------------------------------------------------------------
-SANDBOX_CLI_DIR := $(CURDIR)/../skills/PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/sandbox_cli
+SANDBOX_CLI_DIR := $(CURDIR)/../PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/sandbox_cli
 SANDBOX_TIMEOUT ?= 600
 # SECURITY (review finding F3, PR #2982): a caller-supplied value is NEVER
 # interpolated into a recipe's shell text. It used to be:

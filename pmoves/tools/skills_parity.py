@@ -12,7 +12,7 @@ listed) and a gate only on request (`--strict`), so the seam can be wired
 before the check turns red in CI.
 
 Where each harness looks is NOT hardcoded here. The source of truth is the
-agent table in the PMOVES-skills fork (`skills/PMOVES-skills/src/agents.ts`,
+agent table in the PMOVES-skills fork (`PMOVES-skills/src/agents.ts`,
 vercel-labs/skills); the table below is the pinned fallback for a checkout
 where that submodule is not populated, and the tool warns when the two differ.
 
@@ -32,7 +32,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CANONICAL = ".claude/skills"
-AGENTS_TS = REPO_ROOT / "skills" / "PMOVES-skills" / "src" / "agents.ts"
+AGENTS_TS = REPO_ROOT / "PMOVES-skills" / "src" / "agents.ts"
 
 #: The harnesses PMOVES overlays (pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md)
 #: -> the project-level skills dir each reads. Pinned from agents.ts on

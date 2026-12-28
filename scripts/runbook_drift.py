@@ -156,7 +156,7 @@ def _owning_submodule(claim):
     """The declared submodule path that CONTAINS `claim`, if any.
 
     A claim can point into a NESTED submodule -- `pmoves/integrations/archon`
-    and `skills/PMOVES-skills` are both declared paths, and their files live
+    and `PMOVES-skills` are both declared paths, and their files live
     in ANOTHER repository. Comparing only the claim's FIRST component against
     the complete submodule path never matched them: `head` was `pmoves` or
     `skills`, and neither is a declared path, so a claim under a nested

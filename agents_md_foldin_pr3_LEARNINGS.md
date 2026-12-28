@@ -33,7 +33,7 @@
 
 **Out of scope (intentional, lives in other PRs of the fold-in):**
 
-- `PMOVES-skills` (`skills/PMOVES-skills`) - already MERGED as PR1 (#2586).
+- `PMOVES-skills` (`PMOVES-skills`) - already MERGED as PR1 (#2586).
 - The 3 MCP+CLI+Provider-Verifier repos - PR2.
 
 ## 2. Patterns / fixes
@@ -48,7 +48,7 @@
 	url = https://github.com/POWERFULMOVES/PMOVES-agents.md.git
 ```
 
-No `branch =` line. PR1's `skills/PMOVES-skills` entry DID have `branch = main` because... hmm, looking at the commit, it must have been edited post-`git submodule add` too. Actually I can't see the individual PR1 commits (they were squashed into `d4af79f325`); only the resulting tree shows `branch = main` on the entries. So either the PR1 author edited it post-add, or the squashed-merge commit had it that way.
+No `branch =` line. PR1's `PMOVES-skills` entry DID have `branch = main` because... hmm, looking at the commit, it must have been edited post-`git submodule add` too. Actually I can't see the individual PR1 commits (they were squashed into `d4af79f325`); only the resulting tree shows `branch = main` on the entries. So either the PR1 author edited it post-add, or the squashed-merge commit had it that way.
 
 **The decision:** edit `.gitmodules` after the `git submodule add` to add the `branch = main` line. Then `git add .gitmodules` to stage the change. Net effect is identical to having done `git submodule add -b main URL PATH`.
 
@@ -82,11 +82,11 @@ No `branch =` line. PR1's `skills/PMOVES-skills` entry DID have `branch = main` 
 
 **Rule of thumb:** new forks of format/taxonomy/persona/spec repos go at the repo root, not under `skills/`. The `skills/` tree is for runtime-invokable skills only.
 
-### 2.5 PR1 already added a `skills/PMOVES-skills` entry - don't duplicate
+### 2.5 PR1 already added a `PMOVES-skills` entry - don't duplicate
 
-**The context:** PR1 added `skills/PMOVES-skills/` (a fork of `vercel-labs/skills`, the post-recenter home of the skills library that moved from `MiniMax-AI/skills`). This PR adds `PMOVES-agents.md/` (a fork of `agentsmd/agents.md`, the AGENTS.md format open spec). The two are different upstreams and different purposes, even though both are "agents" content.
+**The context:** PR1 added `PMOVES-skills/` (a fork of `vercel-labs/skills`, the post-recenter home of the skills library that moved from `MiniMax-AI/skills`). This PR adds `PMOVES-agents.md/` (a fork of `agentsmd/agents.md`, the AGENTS.md format open spec). The two are different upstreams and different purposes, even though both are "agents" content.
 
-**The decision:** the `PMOVES-agents.md` entry in the registry is a separate entry from `skills/PMOVES-skills`. They are not duplicates. The cross-reference is in the docs (the root `AGENTS.md` file mentions the format spec at `PMOVES-agents.md/`; the skills constellation docs mention the library at `skills/PMOVES-skills/`).
+**The decision:** the `PMOVES-agents.md` entry in the registry is a separate entry from `PMOVES-skills`. They are not duplicates. The cross-reference is in the docs (the root `AGENTS.md` file mentions the format spec at `PMOVES-agents.md/`; the skills constellation docs mention the library at `PMOVES-skills/`).
 
 **Rule of thumb:** distinct upstreams get distinct registry entries, even if both are "agents" content. The `domain_tags` overlap is fine; the entry identity is by fork path.
 

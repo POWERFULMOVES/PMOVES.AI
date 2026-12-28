@@ -1183,7 +1183,7 @@ def build_config() -> Tuple[Dict[str, object], Dict[str, ProviderSpec]]:
     # launch cwd, and crush-pmoves does not cd to the repo root first.
     skills_paths = [
         path.as_posix()
-        for path in [(repo_root / "skills/PMOVES-skills/skills").resolve()]
+        for path in [(repo_root / "PMOVES-skills/skills").resolve()]
         if path.is_dir()
     ]
 

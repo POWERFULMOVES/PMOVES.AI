@@ -57,11 +57,11 @@ Significant drift. Top-level submodule.
 |---|---|---|
 | PMOVES-Jellyfin | 0 | Content changes with NO pointer drift — local edits inside the submodule? |
 | Pmoves-hyperdimensions | 0 | Same pattern — local content changes |
-| skills/PMOVES-agent-sandbox-skill | 2 | `uninit` + dirty — initialization gap |
-| skills/PMOVES-awesome-agent-skills | 2 | same |
-| skills/Pmoves-claude-d3js-skill | 2 | same |
+| PMOVES-agent-sandbox-skill | 2 | `uninit` + dirty — initialization gap |
+| PMOVES-awesome-agent-skills | 2 | same |
+| Pmoves-claude-d3js-skill | 2 | same |
 | skills/Pmoves-skills | 2 | same |
-| skills/pmoves-fork-repository-skill | 2 | same |
+| pmoves-fork-repository-skill | 2 | same |
 
 **Skills constellation gap:** all 5 skills/* show `uninit + dirty + behind=2`. Per `.claude/CLAUDE.md:42-43`: *"run `git submodule update --init skills/` to populate"*. The dirty status is likely because Pinokio's skill loader wrote content into those paths without git knowing — explains why new skills (e.g., `pmoves-submodule-fleet`) appeared mid-session. Single fix: `git submodule update --init skills/` will reconcile.
 

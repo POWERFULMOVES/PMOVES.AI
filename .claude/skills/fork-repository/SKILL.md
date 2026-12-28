@@ -1,14 +1,14 @@
 ---
 name: fork-repository
-description: Fork the running agent N times to branch engineering work into parallel concurrent investigations. Use when a task naturally divides into independent threads (e.g. explore vs verify, multiple subsystems, parallel hypothesis testing). Sourced from skills/pmoves-fork-repository-skill/ (fork of disler/fork-repository-skill).
+description: Fork the running agent N times to branch engineering work into parallel concurrent investigations. Use when a task naturally divides into independent threads (e.g. explore vs verify, multiple subsystems, parallel hypothesis testing). Sourced from pmoves-fork-repository-skill/ (fork of disler/fork-repository-skill).
 ---
 
 # Fork-Repository Skill (Activation Pointer)
 
-This skill is sourced from the constellation submodule `skills/pmoves-fork-repository-skill/`. Read that submodule's `SKILL.md` (or `README.md`) for full usage:
+This skill is sourced from the constellation submodule `pmoves-fork-repository-skill/`. Read that submodule's `SKILL.md` (or `README.md`) for full usage:
 
 ```
-skills/pmoves-fork-repository-skill/SKILL.md
+pmoves-fork-repository-skill/SKILL.md
 ```
 
 ## Why activated for PMOVES.AI

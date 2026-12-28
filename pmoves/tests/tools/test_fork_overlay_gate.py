@@ -465,8 +465,13 @@ REGISTRY = {
     "path,url,match,key",
     [
         ("Pmoves-Health-wger", "https://github.com/O/Pmoves-Health-wger.git", "exact", "Pmoves-Health-wger"),
-        ("skills/PMOVES-awesome-agent-skills", "https://github.com/O/PMOVES-awesome-agent-skills.git",
+        # The five skill submodules moved from skills/<name> to repo root on
+        # 2026-12-28 (chore/skills-submodules-root), so the root path is an
+        # EXACT match now; the basename case uses a nested path instead.
+        ("vendor/PMOVES-awesome-agent-skills", "https://github.com/O/PMOVES-awesome-agent-skills.git",
          "basename", "PMOVES-awesome-agent-skills"),
+        ("PMOVES-awesome-agent-skills", "https://github.com/O/PMOVES-awesome-agent-skills.git",
+         "exact", "PMOVES-awesome-agent-skills"),
         ("pmoves/integrations/archon", "https://github.com/O/PMOVES-Archon.git", "repo", "PMOVES-Archon"),
         ("Headscale-Dir", "https://github.com/O/pmoves-HEADSCALE.git", "casefold", "PMOVES-headscale"),
         # (a) path casefolds to a key but the url's repo name does not agree: refused
@@ -552,7 +557,10 @@ def test_every_real_submodule_resolves():
     assert results["PMOVES-n8n"]["match"] == "first-party"
     assert results["PMOVES-n8n"]["via"] == "repo"  # via the url repo name PMOVES-n8n-FlooS
     assert results["PMOVES-n8n"]["upstream"] is None
-    assert sum(r["match"] in ("basename", "repo", "casefold") for r in results.values()) >= 11
+    # 11 before 2026-12-28; the five skill submodules moved from skills/<name>
+    # to repo root, which turns their basename match into an exact match, so the
+    # non-exact population legitimately drops by five.
+    assert sum(r["match"] in ("basename", "repo", "casefold") for r in results.values()) >= 6
 
 
 # --------------------------------------------------------------------------

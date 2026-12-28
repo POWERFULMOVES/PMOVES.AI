@@ -1,6 +1,6 @@
 ---
 name: agent-sandbox
-description: Manage isolated execution environments for agents — provision a sandbox, run a task in it, capture outputs, tear down cleanly. Use when running untrusted code, proving a fix that would otherwise require a live mutation against production, testing newly minted agents from Archon's factory, or verifying skill compositions without touching the host environment. Sourced from skills/PMOVES-agent-sandbox-skill/ (fork of disler/agent-sandbox-skill).
+description: Manage isolated execution environments for agents — provision a sandbox, run a task in it, capture outputs, tear down cleanly. Use when running untrusted code, proving a fix that would otherwise require a live mutation against production, testing newly minted agents from Archon's factory, or verifying skill compositions without touching the host environment. Sourced from PMOVES-agent-sandbox-skill/ (fork of disler/agent-sandbox-skill).
 ---
 
 # Agent-Sandbox Skill
@@ -10,11 +10,11 @@ go hunting. The runnable CLI lives four directories deeper than the submodule ro
 a *nested* `.claude/skills/` path that is easy to miss:
 
 ```
-skills/PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/sandbox_cli/
+PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/sandbox_cli/
 ```
 
 There is **no** `SKILL.md` at the submodule root. The only `SKILL.md` in that submodule is
-`skills/PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/SKILL.md`, and the
+`PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/SKILL.md`, and the
 submodule `README.md` describes the value proposition and a `.env` layout but never names
 the entrypoint. That gap is why this file now carries the invocation.
 
@@ -59,7 +59,7 @@ The CLI is a `uv` package (`requires-python >=3.12`, `[tool.uv] package = true`)
 the `sbx` script. Run it from the CLI directory:
 
 ```bash
-cd skills/PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/sandbox_cli
+cd PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/sandbox_cli
 uv run sbx --help
 ```
 
@@ -118,7 +118,7 @@ Notes that bite if you skip them:
 ## Minimal end-to-end
 
 ```bash
-cd skills/PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/sandbox_cli
+cd PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/sandbox_cli
 uv run sbx init --timeout 300 --name proof     # capture the printed Sandbox ID
 uv run sbx exec <SANDBOX_ID> 'echo hello-from-sandbox'
 uv run sbx sandbox kill <SANDBOX_ID>
@@ -234,4 +234,4 @@ wsl -d <distro> -- bash pmoves/scripts/probe_danger_room_host.sh                
 - `archon-qa-agent` (`.claude/agents/archon-qa-agent.md`) — Archon mint QA subordinate.
 - `superpowers:using-git-worktrees` — git-level isolation (different layer; this is process/host isolation).
 - `pmoves-mesh-preflight` skill — confirm mesh health before sandboxing against it.
-- `skills/PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/SKILL.md` — upstream skill doc (template tiers, workflow prompts).
+- `PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/SKILL.md` — upstream skill doc (template tiers, workflow prompts).

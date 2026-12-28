@@ -133,7 +133,7 @@ verified live (Open Notebook `/api/search` → 200). Pairs with
   operator anchors this on).
 - uv single-file scripts / PEP 723 — https://docs.astral.sh/uv/guides/scripts/ ;
   locking — https://docs.astral.sh/uv/concepts/projects/sync/ (`--locked`, `uv lock --script`).
-- **Skills ecosystem / CLI** — `skills/PMOVES-skills` (fork of `vercel-labs/skills`) is how a
+- **Skills ecosystem / CLI** — `PMOVES-skills` (fork of `vercel-labs/skills`) is how a
   `SKILL.md` packages + distributes across the open skills ecosystem. Keep this skill's
   frontmatter ecosystem-compatible so it propagates (the "resonate across layers" path).
 - Memory: `vision_agents_as_cassettes_uv_portability`, `feedback_use_uv_for_python_packages`.

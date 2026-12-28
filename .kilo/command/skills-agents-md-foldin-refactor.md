@@ -22,7 +22,7 @@ Both are documentation + submodule-topology work. Neither touches a service.
   OPERATOR-GATED — see `## Notes`. With `false`, the run does everything except
   the removal and leaves the directory in place for an operator to handle.
 - `populate_sources` (bool, default true): run
-  `git submodule update --init --recursive skills/PMOVES-skills` so the
+  `git submodule update --init --recursive PMOVES-skills` so the
   `sources/` overlay stops being an unpopulated pointer.
 - `branch` (string, default `docs/skills-agents-md-foldin-refactor`): work
   branch off `origin/main`. Use a git worktree; do not work in a dirty main tree.
@@ -54,7 +54,7 @@ with no declared URL, which no clone can resolve. That is strictly worse than
 bug #2654, where the drifting entry was at least declared.
 
 Second, independent hazard: `skills/Pmoves-skills` and the tracked
-`skills/PMOVES-skills` differ only in case. On Windows and macOS those are the
+`PMOVES-skills` differ only in case. On Windows and macOS those are the
 same path. Z890 is the Windows/WSL node.
 
 #### A1. The corpus already adjudicates this — do not re-derive it
@@ -83,12 +83,12 @@ on this node is a working-tree leftover of the pre-removal checkout, pinned at
 #### A2. Populate the canonical home instead
 
 The Anthropic library's canonical home is
-`skills/PMOVES-skills/sources/Pmoves-Claude-skills/`, declared in the package
-fork's **own** `.gitmodules` (`skills/PMOVES-skills/.gitmodules`, entry
+`PMOVES-skills/sources/Pmoves-Claude-skills/`, declared in the package
+fork's **own** `.gitmodules` (`PMOVES-skills/.gitmodules`, entry
 `sources/Pmoves-Claude-skills`, url `POWERFULMOVES/Pmoves-Claude-skills.git`,
 branch `PMOVES.AI-Edition-Hardened`).
 
-It is currently **uninitialized**. `git -C skills/PMOVES-skills submodule status`
+It is currently **uninitialized**. `git -C PMOVES-skills submodule status`
 prints a leading `-` on all six `sources/*` entries:
 
 ```
@@ -99,12 +99,12 @@ prints a leading `-` on all six `sources/*` entries:
 Populate it:
 
 ```bash
-git submodule update --init --recursive skills/PMOVES-skills
-git -C skills/PMOVES-skills submodule status   # leading '-' must be gone
+git submodule update --init --recursive PMOVES-skills
+git -C PMOVES-skills submodule status   # leading '-' must be gone
 ```
 
 Then use the package rather than maintaining a parallel clone. The vercel
-package format is what `skills/PMOVES-skills` *is* — `npx skills add <owner>/<repo>`
+package format is what `PMOVES-skills` *is* — `npx skills add <owner>/<repo>`
 installs a source's skills into whichever harness directory is in play
 (`.claude/skills/`, `.agents/skills/`, `.minimax/skills/`, …). Record the exact
 invocation you used in the PR body. Do **not** copy skill directories by hand
@@ -120,8 +120,8 @@ the PR body with the line you changed:
 |---|------|----------------|
 | 1 | `skills/README.md` — constellation table (lines ~11-17) | Confirm no row names `skills/Pmoves-skills`. Add a short "retired path" line under the § Correction block (lines 33-60) recording that the working-tree leftover was removed and why, so the next clone that finds one knows it is not a submodule. |
 | 2 | `skills/README.md` — § Activation paths (lines ~71-81) | The `PMOVES-skills/sources/Pmoves-Claude-skills/` bullet (line ~76) currently describes the fork as a reference. Add the concrete populate command from A2 so the activation path is executable, not descriptive. |
-| 3 | `.claude/context/submodules.md` — § `skills/ — Skills Constellation` table (lines ~118-128) | Row for `skills/PMOVES-skills/` (line ~124) already names both sources. Add the `git submodule update --init --recursive` note; confirm no row for the lowercase path. |
-| 4 | `pmoves/configs/submodule_skill_registry.json` — key `"skills/PMOVES-skills"` (line ~1118) | The `$note` already carries the 2026-08-20 correction. Extend it with the retired working-tree path so the context-tag injector's note matches the README. Do not add a key for `skills/Pmoves-skills`. |
+| 3 | `.claude/context/submodules.md` — § `skills/ — Skills Constellation` table (lines ~118-128) | Row for `PMOVES-skills/` (line ~124) already names both sources. Add the `git submodule update --init --recursive` note; confirm no row for the lowercase path. |
+| 4 | `pmoves/configs/submodule_skill_registry.json` — key `"PMOVES-skills"` (line ~1118) | The `$note` already carries the 2026-08-20 correction. Extend it with the retired working-tree path so the context-tag injector's note matches the README. Do not add a key for `skills/Pmoves-skills`. |
 
 Validate the JSON after editing:
 
@@ -240,7 +240,7 @@ being sent to:
 #### B5. Registry entries stay distinct
 
 Per PR3 §2.5, distinct upstreams get distinct registry entries. Do **not** merge
-`"PMOVES-agents.md"` (line ~1181) and `"skills/PMOVES-skills"` (line ~1118) in
+`"PMOVES-agents.md"` (line ~1181) and `"PMOVES-skills"` (line ~1118) in
 `pmoves/configs/submodule_skill_registry.json`, and do not cross-populate their
 `domain_tags`. If you touch the `PMOVES-agents.md` entry at all, the only
 correct change is extending its `$note` to mention the corpus link path.
@@ -265,7 +265,7 @@ correct change is extending its `$note` to mention the corpus link path.
 - `.claude/CLAUDE.md:25`, `:39-47` — the two places that route agents away from
   the fork (hop 2)
 - `.claude/context/submodules.md:104-116` (agents.md), `:118-128` (skills table)
-- `pmoves/configs/submodule_skill_registry.json` — `"skills/PMOVES-skills"`
+- `pmoves/configs/submodule_skill_registry.json` — `"PMOVES-skills"`
   L1118, `"PMOVES-agents.md"` L1181
 - `.claude/hooks/damage-control/patterns.yaml` — authoritative zero-access path
   list and blocked-command globs

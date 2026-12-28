@@ -16,7 +16,7 @@ End-to-end PR review for the PMOVES.AI repo, combining the github-code-review
 and github-pr-workflow skills with Hermes-specific capabilities (subagent
 delegation, MCP tools, persistent memory, CHIT trail signing).
 
-*Adapted from `skills/PMOVES-skills@e43f720` (`skills/github/hermes-pmoves-pr-review/SKILL.md`)
+*Adapted from `PMOVES-skills@e43f720` (`skills/github/hermes-pmoves-pr-review/SKILL.md`)
 for PMOVES.AI: Phase 6 and the merge-blockers table use the guarded closeout
 path, matching `.claude/skills/pmoves-pr-merge/SKILL.md`.*
 

@@ -9,7 +9,7 @@
 
 **Local harness context compared against:**
 - `.spynel/` (workspace Spynel state — read-only inspection only)
-- PMOVES-AI side: `pmoves/config/agent_registry.yaml`, `pmoves/config/identity_vocabulary.yaml`, `pmoves/config/fork_registry.json`, `skills/PMOVES-skills/`, `pmoves/tools/acp_registry_map.py`
+- PMOVES-AI side: `pmoves/config/agent_registry.yaml`, `pmoves/config/identity_vocabulary.yaml`, `pmoves/config/fork_registry.json`, `PMOVES-skills/`, `pmoves/tools/acp_registry_map.py`
 
 ---
 

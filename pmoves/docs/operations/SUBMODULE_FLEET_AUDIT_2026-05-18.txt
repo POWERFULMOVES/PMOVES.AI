@@ -107,10 +107,10 @@ pmoves/integrations/archon/external/PMOVES-HiRAG   | uninit       | 1         | 
 pmoves/integrations/archon/pmoves_multi_agent_pro_ | uninit       | 1         | n      
 pmoves/integrations/archon/pmoves_multi_agent_pro_ | uninit       | 1         | n      
 pmoves/integrations/archon/pmoves_multi_agent_pro_ | uninit       | 1         | n      
-skills/PMOVES-agent-sandbox-skill                  | uninit       | 2         | y      
-skills/PMOVES-awesome-agent-skills                 | uninit       | 2         | y      
-skills/Pmoves-claude-d3js-skill                    | uninit       | 2         | y      
+PMOVES-agent-sandbox-skill                  | uninit       | 2         | y      
+PMOVES-awesome-agent-skills                 | uninit       | 2         | y      
+Pmoves-claude-d3js-skill                    | uninit       | 2         | y      
 skills/Pmoves-skills                               | uninit       | 2         | y      
-skills/pmoves-fork-repository-skill                | uninit       | 2         | y      
+pmoves-fork-repository-skill                | uninit       | 2         | y      
 
 (informational — exits 0 regardless of drift)
