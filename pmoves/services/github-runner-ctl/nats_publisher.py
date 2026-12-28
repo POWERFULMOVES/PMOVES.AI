@@ -57,7 +57,7 @@ def redact_nats_url(url: str) -> str:
     unchanged::
 
         nats://nats:4222              ->  nats://nats:4222
-        nats://user:secret@nats:4222  ->  nats://nats:4222
+        nats://<user>:<password>@nats:4222  ->  nats://nats:4222
 
     A scheme-less value such as ``user:secret@nats:4222`` is redacted as if
     it were ``nats://...`` and returned without the added scheme. Anything
@@ -116,7 +116,7 @@ def redact_nats_url_in_text(text: str) -> str:
     server they were given. Only those tokens are rewritten, so the rest of
     the message stays readable::
 
-        could not connect to nats://user:secret@nats:4222
+        could not connect to nats://<user>:<password>@nats:4222
           ->  could not connect to nats://nats:4222
 
     A token with no ``@`` (``host:4222``) is left alone; one with an ``@``
