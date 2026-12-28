@@ -14,6 +14,23 @@ except ImportError:
 
 from models import GpuMetrics, ProcessInfo
 
+SYSFS_DRM_DIR = Path("/sys/class/drm")
+
+
+def _amdgpu_cards() -> List[Path]:
+    """AMD GPUs exposed by the amdgpu driver, in card order.
+
+    Measured on the B850/RDNA4 node 2026-12-28: no nvidia-smi and no pynvml,
+    but /sys/class/drm/card0/device/mem_info_vram_total reads 34208743424
+    (32631 MB) while card1 is the 512 MB iGPU. Without this backend the
+    orchestrator fell back to a fabricated 32768 MB NVIDIA-shaped mock.
+    """
+    cards: List[Path] = []
+    for card in sorted(SYSFS_DRM_DIR.glob("card[0-9]*")):
+        if (card / "device" / "mem_info_vram_total").is_file():
+            cards.append(card)
+    return cards
+
 logger = logging.getLogger(__name__)
 
 
@@ -26,13 +43,34 @@ class VramTracker:
         self._handle = None
         self._container_cache: Dict[int, Tuple[str, str]] = {}
 
+        self._amd_card: Optional[Path] = None
+
         if PYNVML_AVAILABLE:
             self._initialize()
+        if not self._initialized:
+            self._initialize_amd()
+
+    def _initialize_amd(self) -> None:
+        """Fall back to the amdgpu sysfs interface (AMD hosts have no NVML)."""
+        cards = _amdgpu_cards()
+        if not cards:
+            if not PYNVML_AVAILABLE:
+                logger.warning(
+                    "pynvml not available and no amdgpu sysfs card found - running in mock mode"
+                )
+            return
+        if self.gpu_index >= len(cards):
+            logger.error(
+                f"amdgpu sysfs: GPU index {self.gpu_index} not found. Available: {len(cards)}"
+            )
+            return
+        self._amd_card = cards[self.gpu_index]
+        self._initialized = True
+        logger.info(f"Initialized VramTracker (amdgpu sysfs) for {self._amd_card.name}")
 
     def _initialize(self) -> None:
         """Initialize pynvml and get GPU handle."""
         if not PYNVML_AVAILABLE:
-            logger.warning("pynvml not available - running in mock mode")
             return
 
         try:
@@ -60,6 +98,9 @@ class VramTracker:
         """Get current GPU metrics."""
         if not self._initialized:
             return self._mock_metrics()
+
+        if self._amd_card is not None:
+            return self._amd_metrics()
 
         try:
             # GPU name
@@ -104,16 +145,51 @@ class VramTracker:
             logger.error(f"Error getting GPU metrics: {e}")
             return self._mock_metrics()
 
+    def _amd_metrics(self) -> GpuMetrics:
+        """Read VRAM/utilization from amdgpu sysfs (AMD hosts have no NVML)."""
+        try:
+            device = self._amd_card / "device"
+            total = int((device / "mem_info_vram_total").read_text().strip())
+            used = int((device / "mem_info_vram_used").read_text().strip())
+            total_mb = total // (1024 * 1024)
+            used_mb = used // (1024 * 1024)
+            busy = device / "gpu_busy_percent"
+            util = int(busy.read_text().strip()) if busy.is_file() else 0
+            temp = 0
+            for hwmon in sorted(device.glob("hwmon/hwmon*")):
+                sensor = hwmon / "temp1_input"
+                if sensor.is_file():
+                    temp = int(sensor.read_text().strip()) // 1000
+                    break
+            return GpuMetrics(
+                gpu_index=self.gpu_index,
+                name=f"AMD GPU ({self._amd_card.name})",
+                total_vram_mb=total_mb,
+                used_vram_mb=used_mb,
+                free_vram_mb=max(total_mb - used_mb, 0),
+                temperature_c=temp,
+                utilization_percent=util,
+            )
+        except (OSError, ValueError) as e:
+            logger.error(f"Error reading amdgpu sysfs metrics: {e}")
+            return self._mock_metrics()
+
     def _mock_metrics(self) -> GpuMetrics:
-        """Return mock metrics when pynvml is unavailable."""
+        """Return mock metrics when no GPU backend is available.
+
+        is_mock=True is load-bearing: main.py picks log level from it
+        (`logger.warning if metrics.is_mock else logger.info`). It was never
+        set, so a fabricated 32768 MB device logged as a detected GPU.
+        """
         return GpuMetrics(
             gpu_index=self.gpu_index,
-            name="Mock GPU (pynvml unavailable)",
+            name="Mock GPU (no NVML and no amdgpu sysfs)",
             total_vram_mb=32768,
             used_vram_mb=0,
             free_vram_mb=32768,
             temperature_c=0,
             utilization_percent=0,
+            is_mock=True,
         )
 
     def get_processes(self) -> List[ProcessInfo]:
