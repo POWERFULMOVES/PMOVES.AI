@@ -32,3 +32,37 @@ services:
     # reservation since #3358); reset it so container creation does not fail
     # on a host with no nvidia runtime installed.
     runtime: !reset null
+
+  # gpu-orchestrator: base service (docker-compose.media.yml:731) reserves
+  # `driver: nvidia` and sets NVIDIA_VISIBLE_DEVICES=all. Measured on the B850
+  # (RDNA4) node 2026-12-28: no nvidia-smi, no pynvml, rocm-smi present -- the
+  # container cannot schedule with the nvidia reservation at all. Reset both so
+  # it runs and reads VRAM through the amdgpu sysfs path (vram_tracker).
+  # /sys must be visible for that read; the base service does not mount it.
+  gpu-orchestrator:
+    deploy:
+      resources:
+        reservations:
+          devices: !reset []
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=void
+    volumes:
+      - /sys/class/drm:/sys/class/drm:ro
+
+  # vllm: `VLLM_BASE_URL` defaults to http://pmoves-vllm:8000 in two compose
+  # files, but no `pmoves-vllm` service exists in the default stack (the only
+  # `vllm:` service is a `profiles: [gpu]` stub in docker-compose.vps.override.yml).
+  # On AMD the CUDA-only image cannot start; strip the reservation so the
+  # service fails at the model load with a clear ROCm message rather than at
+  # scheduling with `could not select device driver "nvidia"`.
+  vllm:
+    deploy:
+      resources:
+        reservations:
+          devices: !reset []
+
+  # gpu-orchestrator / vllm / resource_detector read GPU facts through pynvml
+  # and nvidia-smi only (gpu-orchestrator/services/vram_tracker.py has an
+  # amdgpu sysfs fallback as of 2026-12-28; resource_detector/hardware.py does
+  # not yet). NVIDIA_VISIBLE_DEVICES=void above documents that no CUDA device
+  # is expected on this class.

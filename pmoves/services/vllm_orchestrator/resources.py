@@ -83,8 +83,15 @@ class ResourceLimits:
 
         # GPU reservations
         if self.gpu_count > 0:
+            # Driver is configurable: the fleet has AMD/RDNA4 nodes (measured
+            # 2026-12-28 on B850: no nvidia-smi, rocm-smi present) where a
+            # hardcoded `nvidia` device request cannot schedule at all.
+            # PMOVES_GPU_DRIVER=nvidia|amd (default nvidia).
+            import os as _os
+
+            driver = _os.environ.get("PMOVES_GPU_DRIVER", "nvidia").strip() or "nvidia"
             device = {
-                "driver": "nvidia",
+                "driver": driver,
                 "count": self.gpu_count,
                 "capabilities": ["gpu", "compute", "utility"],
             }
