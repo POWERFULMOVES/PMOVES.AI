@@ -94,6 +94,20 @@
 # Two files hang locally but not in CI (test_a2ui_bridge_integration.py,
 # test_tokenism_simulator.py) -- they reach for services that exist on a dev node
 # and not on a runner. Only test_voice_relay_e2e.py hangs in both.
+
+# 2026-12-28: the `test_voice_relay_e2e.py` hang is fixed; its harness entry
+# became STALE and was swapped 1:1 for the failure the file had been hiding.
+# The file called `nats.connect()` three times with nats-py's default retry
+# loop (60 attempts x 2s) against a broker no runner has, so it needed ~360s,
+# the chunk never reported, and the file was killed again in the isolation pass:
+# `pmoves/tests [1]` cost ~250s of every merge-gate run for no measurement.
+# With the probes bounded, the file reports in ~6s and the entry above reads
+# STALE. What it reports is one real failure: test_nats_reachable ASSERTS a
+# reachable broker, where its siblings skip. That assertion is deliberately
+# left as an assertion here (turning it into a skip would be weakening a test);
+# it is recorded below in the harness entry's place, so the entry count is
+# unchanged at 163 and the baseline did not grow. Fixing the test (or giving the
+# runner a broker) is what removes the new entry.
 #
 # ── 2026-09-21: the 54 TestResourceLimits entries are GONE, and none of them
 #    was a real failure ──────────────────────────────────────────────────────
@@ -165,7 +179,7 @@ known_failures:
   - "ERROR|docs.PMOVES.AI PLANS.PMOVES.yt.test_integration|test_summarization"
   - "ERROR|docs.PMOVES.AI PLANS.PMOVES.yt.test_integration|test_youtube_info"
   - "ERROR|docs.PMOVES.AI PLANS.PMOVES.yt.test_n8n_workflow|test_workflow"
-  - "ERROR|pmoves/tests/integration/test_voice_relay_e2e.py|<pytest-harness>"
+  - "FAIL|tests.integration.test_voice_relay_e2e|test_nats_reachable"
   - "ERROR|services.clap-embed.tests.test_app|<collection-error>"
   - "ERROR|services.clap-embed.tests.test_embedder|<collection-error>"
   - "ERROR|services.clap-embed.tests.test_nats_responder|<collection-error>"

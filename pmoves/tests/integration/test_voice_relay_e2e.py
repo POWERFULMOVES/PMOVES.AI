@@ -57,9 +57,27 @@ async def _service_up(url: str, path: str = "/health") -> bool:
         return False
 
 
+# One attempt, then give up. nats-py's `connect()` retries a refused port up to
+# max_reconnect_attempts times (default 60) with reconnect_time_wait (default 2s)
+# between tries, so a default connect to a broker that is not there costs about
+# 120s. `connect_timeout` bounds ONE tcp attempt and does not shorten that loop.
+# Measured 2026-12-28 with nats-py 2.17.0 against a closed port: 120.2s with
+# defaults, 120.2s with connect_timeout=3, 120.2s with allow_reconnect=False,
+# 2.0s with max_reconnect_attempts=1. The initial-connect retry loop is bounded
+# by max_reconnect_attempts (nats.aio.client.Client._select_next_server), which
+# is why allow_reconnect=False measured the same 120.2s and is no substitute.
+#
+# On the merge-gate runner nothing listens on 4222, so each probe below used to
+# spend those 120s. The chunk could never report inside its budget, pytest was
+# killed before writing a report, and the file was re-run alone and killed again:
+# about 250s of the 30-minute python-tests job, every run, for a file that
+# measured nothing (Merge Gate run 52022486514, `pmoves/tests [1]`, 258s).
+NATS_PROBE_KWARGS = {"connect_timeout": 3, "max_reconnect_attempts": 1}
+
+
 async def _nats_reachable() -> bool:
     try:
-        nc = await nats.connect(NATS_URL, connect_timeout=3)
+        nc = await nats.connect(NATS_URL, **NATS_PROBE_KWARGS)
         await nc.drain()
         return True
     except Exception:
@@ -79,7 +97,7 @@ def event_loop():
 
 @pytest.fixture(scope="module")
 async def nats_client():
-    nc = await nats.connect(NATS_URL)
+    nc = await nats.connect(NATS_URL, **NATS_PROBE_KWARGS)
     yield nc
     await nc.drain()
 
@@ -143,7 +161,7 @@ async def test_voice_response_published_on_task_result():
     if not await _service_up(VOICE_RELAY_URL):
         pytest.skip("voice-relay not running")
 
-    nc = await nats.connect(NATS_URL)
+    nc = await nats.connect(NATS_URL, **NATS_PROBE_KWARGS)
     received: list[dict] = []
 
     async def _handler(msg):
@@ -194,7 +212,7 @@ async def test_cgp_packet_published_on_synthesis():
     if not await _service_up(FLUTE_URL):
         pytest.skip("flute-gateway not running")
 
-    nc = await nats.connect(NATS_URL)
+    nc = await nats.connect(NATS_URL, **NATS_PROBE_KWARGS)
     cgp_received: list[dict] = []
 
     async def _cgp_handler(msg):

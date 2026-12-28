@@ -752,9 +752,22 @@ def main() -> int:
     no_report_units: List[str] = []
     dead_files: Set[str] = set()
     with tempfile.TemporaryDirectory() as tmp:
+        run_started = time.monotonic()
         for i, (group, gfiles) in enumerate(sorted(groups.items()), 1):
             sys.stderr.write("[%d/%d] %s (%d files)%s" % (i, len(groups), group, len(gfiles), chr(10)))
+            group_started = time.monotonic()
             gfindings, dead = run_chunk_with_fallback(group, gfiles, Path(tmp), i)
+            # Wall clock per group, on stderr, next to the group's own line.
+            # Until this existed the only way to learn where the job's 25
+            # minutes went was to diff timestamps in the CI log. `dead` is
+            # non-empty only for a unit that produced no report, so a reader
+            # can tell a slow group from one that timed out and was isolated.
+            # For a chunk that timed out the figure includes the chunk budget
+            # spent AND the per-file isolation pass that followed it.
+            sys.stderr.write("    elapsed: %.1fs%s%s" % (
+                time.monotonic() - group_started,
+                " (isolated, %d unit(s) with no report)" % len(dead) if dead else "",
+                chr(10)))
             findings.extend(gfindings)
             for label in dead:
                 # pytest never wrote a report for this unit: a conftest that
@@ -783,6 +796,7 @@ def main() -> int:
         len(groups),
         (" (%d produced no report)" % dead_groups) if dead_groups else "",
         chr(10)))
+    sys.stderr.write("Total time: %.1fs%s" % (time.monotonic() - run_started, chr(10)))
 
     # Under --json, stdout carries exactly one JSON document; every
     # human-readable line goes to stderr.
@@ -811,13 +825,14 @@ def main() -> int:
     # fail the gate, exactly as they did when they were reported stale, but
     # with the honest instruction (make the unit report) instead of "delete".
     #
-    # Scoped, not blanket: CI has a baselined hang on every run on record
-    # (test_voice_relay_e2e.py, Merge Gate run 46310609839, "1 produced no
-    # report"). A blanket skip would switch the stale check off for the whole
-    # repo, permanently.
+    # Scoped, not blanket: CI HAD a baselined hang on every run on record
+    # until 2026-12-28 (test_voice_relay_e2e.py, Merge Gate run 46310609839,
+    # "1 produced no report"; its nats probes are bounded now). A blanket skip
+    # would switch the stale check off for the whole repo, permanently.
     stale, withheld = split_stale(baseline - live, dead_files, files)
     # NARROWED, not skipped: the check runs everywhere except the dead units'
-    # own files. In CI this prints on every run (the baselined hang).
+    # own files. This prints only while some unit produces no report (until
+    # 2026-12-28 that was every CI run, because of the voice relay hang).
     stale_check_narrowed = bool(no_report_units)
 
     if stale_check_narrowed:
