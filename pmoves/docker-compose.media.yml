@@ -650,6 +650,11 @@ services:
     - HTTPS_PROXY=
     - NO_PROXY=
     - DOCKED_MODE=${DOCKED_MODE:-true}
+    # PMOVES CHIT model-lifecycle publishing (PMOVES-ollama fork, chit/ package).
+    # Empty OLLAMA_CHIT_URL = disabled -> upstream ollama behaviour, no NATS dial.
+    - OLLAMA_CHIT_URL=${OLLAMA_CHIT_URL:-}
+    - OLLAMA_CHIT_AGENT_ID=${OLLAMA_CHIT_AGENT_ID:-}
+    - OLLAMA_CHIT_HMAC_KEY=${OLLAMA_CHIT_HMAC_KEY:-}
     - TOPOLOGY_MODE=${TOPOLOGY_MODE:-docked}
     - PARENT_SYSTEM=${PARENT_SYSTEM:-PMOVES.AI}
     - PARENT_VERSION=${PARENT_VERSION:-1.0.0-hardened}
