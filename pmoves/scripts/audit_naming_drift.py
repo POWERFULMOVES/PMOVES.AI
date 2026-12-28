@@ -106,6 +106,19 @@ _SIGNING_CARD_V1_SCHEMA_LITERAL: dict[str, Any] = {
                 "primary_method": {"type": "string", "enum": ["ssh", "gpg", "github-app"]},
                 "ssh_fingerprint": {"type": ["string", "null"]},
                 "ssh_allowed_signers_line": {"type": ["string", "null"]},
+                "ssh_keys": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["node", "ssh_fingerprint", "ssh_allowed_signers_line"],
+                        "additionalProperties": False,
+                        "properties": {
+                            "node": {"type": "string", "minLength": 1},
+                            "ssh_fingerprint": {"type": "string", "minLength": 1},
+                            "ssh_allowed_signers_line": {"type": "string", "minLength": 1},
+                        },
+                    },
+                },
                 "gpg_key_id": {"type": ["string", "null"]},
                 "github_app_installation_id": {"type": ["integer", "null"]},
                 "ci_runner_label": {"type": ["string", "null"]},
@@ -259,6 +272,87 @@ def parse_canonical_aliases(doc_path: Path, registry_path: Path | None = None) -
     return parse_canonical_aliases_from_markdown(doc_path)
 
 
+def _check_ssh_keys(cid: str, ml: dict[str, Any], report: Report) -> None:
+    """Validate ``ml.ssh_keys``: one distinct SSH key per node.
+
+    Multi-key cards carry per-node key material so one identity (e.g. MAVIS)
+    can sign from 5090, Z890, 4090 and fresh nodes without copying a private
+    key between machines. The legacy single-key pair stays valid; a card must
+    not mix the two shapes.
+    """
+    raw = ml.get("ssh_keys")
+    if raw is None:
+        return
+    legacy_fp = str(ml.get("ssh_fingerprint") or "").strip()
+    legacy_line = str(ml.get("ssh_allowed_signers_line") or "").strip()
+    if not isinstance(raw, list):
+        report.add(
+            check="card.ssh_keys.shape",
+            severity="P1",
+            message=f"card {cid} ml.ssh_keys must be a list, got {type(raw).__name__}",
+        )
+        return
+    if raw and (legacy_fp or legacy_line):
+        report.add(
+            check="card.ssh_key_shape",
+            severity="P1",
+            message=(
+                f"card {cid} mixes legacy ml.ssh_fingerprint/ssh_allowed_signers_line "
+                "with ml.ssh_keys; use one shape"
+            ),
+        )
+
+    seen_nodes: dict[str, int] = {}
+    seen_fps: dict[str, int] = {}
+    for idx, entry in enumerate(raw):
+        label = f"card {cid} ml.ssh_keys[{idx}]"
+        if not isinstance(entry, dict):
+            report.add(
+                check="card.ssh_keys.shape",
+                severity="P1",
+                message=f"{label} must be a mapping",
+            )
+            continue
+        values = {
+            "node": str(entry.get("node") or "").strip(),
+            "ssh_fingerprint": str(entry.get("ssh_fingerprint") or "").strip(),
+            "ssh_allowed_signers_line": str(entry.get("ssh_allowed_signers_line") or "").strip(),
+        }
+        missing = [k for k, v in values.items() if not v]
+        if missing:
+            report.add(
+                check="card.ssh_keys.incomplete",
+                severity="P1",
+                message=f"{label} missing/blank required field(s): {', '.join(missing)}",
+            )
+        node = values["node"]
+        if node:
+            if node in seen_nodes:
+                report.add(
+                    check="card.ssh_keys.duplicate_node",
+                    severity="P0",
+                    message=(
+                        f"card {cid} has duplicate ml.ssh_keys node {node!r} "
+                        f"at indexes {seen_nodes[node]} and {idx}"
+                    ),
+                )
+            else:
+                seen_nodes[node] = idx
+        fp = values["ssh_fingerprint"]
+        if fp:
+            if fp in seen_fps:
+                report.add(
+                    check="card.ssh_keys.duplicate_fingerprint",
+                    severity="P0",
+                    message=(
+                        f"card {cid} reuses ssh_fingerprint at indexes {seen_fps[fp]} "
+                        f"and {idx}; each node needs its own key"
+                    ),
+                )
+            else:
+                seen_fps[fp] = idx
+
+
 def check_signing_cards(report: Report) -> None:
     """Validate identity cards parse and bind to agent_signatures."""
     if not SIGNING_CARDS.exists():
@@ -336,6 +430,8 @@ def check_signing_cards(report: Report) -> None:
 
         if not ml.get("primary_method"):
             report.add(check="card.primary_method", severity="P0", message=f"card {cid} missing ml.primary_method")
+
+        _check_ssh_keys(str(cid), ml, report)
 
         if active:
             active_by_agent[agent_id].append(cid)
