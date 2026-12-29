@@ -5135,7 +5135,7 @@ services:
     healthcheck:
       test:
       - CMD-SHELL
-      - wget --spider --tries=1 --timeout=5 http://$${CLICKHOUSE_USER:-default}:$${CLICKHOUSE_PASSWORD:-}@127.0.0.1:8123/ping
+      - wget -q -O /dev/null --tries=1 --timeout=5 http://$${CLICKHOUSE_USER:-default}:$${CLICKHOUSE_PASSWORD:-}@127.0.0.1:8123/ping
       start_period: 90s
       interval: 10s
       timeout: 10s
