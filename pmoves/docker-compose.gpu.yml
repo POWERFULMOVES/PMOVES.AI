@@ -36,16 +36,21 @@ services:
     image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
     container_name: pmoves-vllm
     restart: unless-stopped
+    # The NGC vLLM entrypoint already prepends `vllm serve` - a command list
+    # that repeats it is passed as unrecognized arguments to the inner vllm
+    # (measured live on spark). Bare serve flags only.
     command:
-      - vllm
-      - serve
       - --host=0.0.0.0
       - --port=8000
       - --model=${VLLM_MODEL:-Qwen/Qwen3-30B-A3B-Instruct-2507}
-      # Coexist with Ollama on unified memory: 0.9 demands the whole device and
-      # fails when anything else is resident. 0.45 leaves room for the Ollama
-      # primary path + system reserve.
-      - --gpu-memory-utilization=${VLLM_GPU_MEM_UTIL:-0.45}
+      # Coexist with the rest of the node on unified memory: 0.9 demands the
+      # whole device (fails when anything else is resident); weights alone are
+      # ~57G of the 121G, so KV cache needs headroom above the 0.45 that fit
+      # the download but not the serve.
+      - --gpu-memory-utilization=${VLLM_GPU_MEM_UTIL:-0.6}
+      # 262k max seq len demands 24G KV (exceeds the 13.8G the 0.6 utilization
+      # yields after the 57G weights); 32k covers the serving lane use cases.
+      - --max-model-len=${VLLM_MAX_MODEL_LEN:-32768}
     ipc: host
     ulimits:
       memlock: -1
