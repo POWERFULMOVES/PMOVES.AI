@@ -870,7 +870,8 @@ services:
       resources:
         limits:
           cpus: '0.5'
-          memory: 256M
+          # Phase 2 (2026-12-29): peak reached the 256M cap and 144 MB sat in swap.
+          memory: 512M
   supabase-analytics:
     <<: *tier-supabase-hardened
     image: supabase/logflare:1.30.3

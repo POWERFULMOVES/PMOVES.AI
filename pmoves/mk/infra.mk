@@ -904,3 +904,19 @@ clickhouse-post-deploy: ## Finish a ClickHouse (re)deploy: drop the disabled sys
 	@$(DC) --profile tensorzero exec -T tensorzero-clickhouse clickhouse-client -q "SELECT throwIf(count() > 0, 'orphaned system.*_log_N tables present; drop them by hand (see drop-in note)') FROM system.tables WHERE database = 'system' AND match(name, '_[0-9]+$$') FORMAT Null"
 	@echo "orphan system log tables: none"
 	@$(DC) --profile tensorzero exec -T tensorzero-clickhouse clickhouse-client -q "SELECT 'max_server_memory_usage', formatReadableSize(toUInt64OrZero(value)) FROM system.server_settings WHERE name = 'max_server_memory_usage' FORMAT TSV"
+
+
+# ── GPU lane start order (2026-12-29) ───────────────────────────────
+# No compose file orders pmoves-ollama after gpu-orchestrator, and on AMD the
+# orchestrator sits behind the gpu profile, so a depends_on across profiles
+# would make `up` fail on nodes that do not enable it. The order is this
+# target instead: nats, gpu-orchestrator, wait for its health, pmoves-ollama.
+# AMD nodes append the overlay:
+#   make gpu-lane-up STACK_FILES="$(STACK_FILES) -f docker-compose.amd.yml"
+.PHONY: gpu-lane-up
+gpu-lane-up: ## Start the local GPU lane in order: nats, gpu-orchestrator (wait healthy), pmoves-ollama
+	@echo "== gpu-lane-up =="
+	@$(DC) --profile gpu up -d --no-deps nats
+	@$(DC) --profile gpu up -d --no-deps gpu-orchestrator
+	@s=; for i in $$(seq 1 60); do s=$$($(DC) --profile gpu ps --format "{{.Health}}" gpu-orchestrator 2>/dev/null | head -1); [ "$$s" = healthy ] && break; sleep 3; done; echo "gpu-orchestrator health=$$s"; [ "$$s" = healthy ] || { echo "gpu-orchestrator not healthy; pmoves-ollama not started"; exit 1; }
+	@$(DC) --profile gpu up -d --no-deps pmoves-ollama

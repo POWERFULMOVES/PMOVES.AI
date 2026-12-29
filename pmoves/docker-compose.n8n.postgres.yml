@@ -3,6 +3,11 @@ services:
     image: postgres:16-alpine
     container_name: pmoves-n8n-db
     restart: unless-stopped
+    # Phase 2 (2026-12-29): was unbounded; measured cgroup peak under 92 MB.
+    deploy:
+      resources:
+        limits:
+          memory: 1G
     env_file:
       - env.shared.generated
       - env.shared

@@ -18,6 +18,11 @@ services:
     image: ${OPEN_NOTEBOOK_SURREAL_IMAGE:-surrealdb/surrealdb:v2}
     container_name: pmoves-open-notebook-surrealdb
     restart: unless-stopped
+    # Phase 2 (2026-12-29): was unbounded; measured cgroup peak 139 MB.
+    deploy:
+      resources:
+        limits:
+          memory: 512M
     # Upstream's own compose does this too: the surreal image's non-root user
     # cannot create RocksDB dirs on a fresh named volume.
     user: root
@@ -53,6 +58,11 @@ services:
     # (pmoves/docs/ARC/network_fabric.md, tools/topology_chit_gate.py).
     container_name: pmoves-open-notebook
     restart: unless-stopped
+    # Phase 2 (2026-12-29): was unbounded; measured cgroup peak 579 MB.
+    deploy:
+      resources:
+        limits:
+          memory: 2G
     # The documented `make up-open-notebook` target starts only this service;
     # depends_on pulls the managed database up with it on clean hosts.
     depends_on:
