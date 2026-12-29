@@ -2157,11 +2157,23 @@ services:
         bind_var: null
         compose_files: []
         container_port: null
-        host_port: 8117
+        host_port: 8127
         port_var: null
         protocol: null
     sources:
     - service_catalog
+  vllm:
+    slots:
+      VLLM_PORT:
+        bind_var: VLLM_BIND
+        compose_files:
+        - docker-compose.gpu.yml
+        container_port: 8000
+        host_port: 8117
+        port_var: VLLM_PORT
+        protocol: null
+    sources:
+    - compose
   voice-relay:
     slots:
       VOICE_RELAY_PORT:

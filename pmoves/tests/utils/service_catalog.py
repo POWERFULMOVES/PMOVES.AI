@@ -304,7 +304,7 @@ RESOURCE_DETECTOR = ServiceDefinition(
 
 VLLM_ORCHESTRATOR = ServiceDefinition(
     name="vllm-orchestrator",
-    port=8117,
+    port=8127,
     health_path="/healthz",
     health_type=HealthCheckType.STANDARD,
     expected_fields=["status", "instances"],
