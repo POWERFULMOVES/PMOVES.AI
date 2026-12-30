@@ -2,9 +2,10 @@
 
 GRAPHITI_MARK: `AGNOTE4482::SIGNOFF::CHECKLIST`
 
-> **Purpose**: one shared signoff gate for AGNOTE4482 prospectus, room/stage, suit, and control-plane updates.
+> **Purpose**: shared multi-agent / production Three-Body ACK gate for AGNOTE4482 prospectus, room/stage, suit, and control-plane updates.
+> **Per-PR Merge Contract**: executable per-PR merges are governed by `pmoves/docs/operations/PR_CLOSEOUT.md` (head-pinned `pr_closeout.py`, required CI settled, zero unresolved threads — PR `#3595`). Per-PR ACKs live in PR bodies and `AGNOTE4482PHI.t1.md`; multi-PR wave and production-lane Three-Body ACKs (`[ACK: delivery] [ACK: control] [ACK: memory]`) append to the Signoff Ledger below.
 > **Rule**: each participating agent signs only for the sections they actually reviewed or executed.
-> **Status**: ACTIVE on 2026-04-01
+> **Status**: ACTIVE (refreshed 2026-12-20; all historical `[x]` checkmarks and append-only ledger rows preserved)
 
 ---
 
@@ -30,14 +31,14 @@ Each green check should represent:
 - [x] Suits/personas are described as overlays, not as the whole platform. <!-- AGNOTE_P7_PLAYGROUND.md L355-358 (Suits as runtime/persona bindings) + W1-W5 L31; verified 4090-CLAUDE 2026-04-23. ROOM_MANIFEST_CONTRACT.md Core Rule 3: explicit boundary confirmed SIDECAR-SPARK 2026-04-23 -->
 - [x] P7, Discord, and site/docs language point at the same frame. <!-- PR #1420 merged 2026-05-03: MOF+rooms both-frames model added to README, P7 docs, site/docs. Discord channel descriptions updated by operator. Verified SIDECAR-SPARK 2026-05-16. -->
 
-### 2. Agent Zero baseline
+### 2. Agent Zero baseline *(historical stage-0 gate satisfied Apr 2026; live pins governed by `submodule-integrity` + `PR_CLOSEOUT.md`)*
 
 - [x] Upstream Agent Zero release state is explicitly named with date/version. <!-- v1.3, 2026-03-27 — gap report -->
 - [x] PMOVES fork/gitlink state is explicitly named with date/commit. <!-- 2e000aa, 2026-03-07 — 24/502 gap -->
 - [x] The current Agent Zero gap report is cited as the canonical sync reference. <!-- AGNOTE4482_AGENT_ZERO_V1_3_GAP_REPORT.md -->
 - [x] Release-note/CVE intake cadence is documented before another gitlink bump. <!-- Weekly + sprint intake in gap report -->
 
-### 3. ClaWz baseline
+### 3. ClaWz baseline *(historical stage-0 gate satisfied Apr 2026; live pins governed by `submodule-integrity` + `PR_CLOSEOUT.md`)*
 
 - [x] Upstream ClaW/OpenClaw release state is explicitly named with date/version. <!-- openclaw/openclaw v2026.3.24 published 2026-03-25 — verified via AGNOTE4482_CLAWZ_GAP_REPORT.md L13; 4090-CLAUDE 2026-04-23 -->
 - [x] PMOVES-ClawZ fork state is explicitly named with branch reality. <!-- main: 6 ahead/1092 behind; PMOVES.AI-Edition-Hardened: 0 ahead/12438 behind (stale Feb 15 commit) — verified via AGNOTE4482_CLAWZ_GAP_REPORT.md L14-16,24-32; 4090-CLAUDE 2026-04-23 -->
@@ -94,14 +95,14 @@ Each green check should represent:
 - [x] Reviewer notes can point to one shared checklist instead of scattered comments. <!-- This file is the single gate -->
 
 
-### 9. Branch hygiene
+### 10. Branch hygiene
 
-   [x] All branches follow the naming convention in SITREP (`feat/`, `fix/`, `infra/`, `docs/`, `refactor/`). <!-- 1 minor legacy: feature/launch-readiness-stage-0 has open PR #1415. All other remote branches follow convention. Verified 2026-05-02 SIDECAR-SPARK. -->
-   [x] Every non-main branch has an associated PR (no un-PR'd work branches). <!-- All remaining remote branches have open PRs. fix/branch-lifecycle-chit-wiring orphan already cleaned. Verified 2026-05-02 SIDECAR-SPARK. -->
-   [x] No orphan branches exist in the claim register (CLAIMED >7 days with no PR and no CHIT trail activity → ORPHANED). <!-- 14 orphan branches from closed PRs already deleted in prior cleanup. stale-branch-sweep.yml workflow active. Verified 2026-05-02 SIDECAR-SPARK. -->
+- [x] All branches follow the naming convention in SITREP (`feat/`, `fix/`, `infra/`, `docs/`, `refactor/`). <!-- 1 minor legacy: feature/launch-readiness-stage-0 has open PR #1415. All other remote branches follow convention. Verified 2026-05-02 SIDECAR-SPARK. -->
+- [x] Every non-main branch has an associated PR (no un-PR'd work branches). <!-- All remaining remote branches have open PRs. fix/branch-lifecycle-chit-wiring orphan already cleaned. Verified 2026-05-02 SIDECAR-SPARK. -->
+- [x] No orphan branches exist in the claim register (CLAIMED >7 days with no PR and no CHIT trail activity → ORPHANED). <!-- 14 orphan branches from closed PRs already deleted in prior cleanup. stale-branch-sweep.yml workflow active. Verified 2026-05-02 SIDECAR-SPARK. -->
 - [x] CHIT trail is recorded for branch lifecycle events (creation, PR link, merge, deletion) on NATS subject `branch.<path-segments>.trail.v1`, where `<path-segments>` is the branch name with `/` replaced by `.` (e.g. `feat/w6-bpm-nats` → `branch.feat.w6-bpm-nats.trail.v1`). Layer 1 emit primitive: `pmoves/services/common/branch_trail.py` (PR #1437). Layer 4 GH Actions workflow: `.github/workflows/branch-trail-emit.yml`. <!-- §9.4 CLOSED. 5090 runner online, CHIT_SIGNING_KEY secret set, HMAC payload observed on NATS by operator. PR #1462 merged 2026-05-12. Signed by pmoves-ci-bot (card 0035). -->
 
-### 10. Automated evaluator gate (Village Gate)
+### 11. Automated evaluator gate (Village Gate)
 
 - [x] An automated evaluator gate runs quality-threshold checks on every PR before Village Rule signoff. <!-- .github/workflows/village-gate.yml → make -C pmoves village-gate → pmoves/tools/village_gate.py; thresholds in pmoves/configs/village_gate_thresholds.yaml (P0 Evaluation Gates, ARCHON_ENHANCEMENT_ROADMAP §2) -->
 - [x] Signoff cites machine evidence: the gate's verdict JSON (`pmoves/docs/logs/village_gate_latest.json`, uploaded as the `village-gate-verdict` CI artifact) including a staged `village.gate.result.v1` envelope and Prometheus textfile exposition. <!-- Reviewers reference the PR's village-gate run in their Signoff Ledger row instead of re-deriving quality state -->

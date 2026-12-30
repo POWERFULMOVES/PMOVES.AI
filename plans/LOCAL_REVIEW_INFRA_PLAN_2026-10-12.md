@@ -1,12 +1,18 @@
 # Local-Model Review Infra Plan — Spark + Knuckles — 2026-10-12
 
-**Status:** DRAFT — coding plan only, zero API burn (operator directive 2026-10-12)
-**Goal:** coding-plan and PR review served by LOCAL models on Spark and Knuckles — replacing the API-based `claude-review`/`kilocode-review` workflows (which also carry the documented claude-code-action Bun regression, register rows 1698/1845/2492).
-**Lane owner:** a0-sidecar · **Reviewer gate:** operator → then Three-Body on implementation PRs.
+> [!NOTE]
+> **2026-12-20 Reconciliation & Policy Scrub:**
+> 1. **Tailnet hygiene:** Raw Tailscale IPs and MagicDNS domain literals have been replaced with `${TS_SPARK}` and `${TS_B850}` placeholders (`make -C pmoves fleet-status` is the Known Road; committed docs never carry tailnet topology literals).
+> 2. **CI & Review Integration:** Rather than introducing a standalone `.github/workflows/local-review.yml`, local Spark/Knuckles coding endpoints power the `spark-local` leg of the shipped fleet review fallback chain (`kilo -> spark-local (if online) -> kilo-alternate`, PR `#3169`), the Hermes Review Output Contract (`#3386`), and the adopted `hermes-pmoves-pr-review` / `pr-monitor` skills (`.claude/skills/`, `#3599`) ahead of guarded closeout (`pmoves/docs/operations/PR_CLOSEOUT.md`, `#3595`).
+> 3. **SPARK roster update (measured 2026-12-20):** `pmoves-spark` now serves 19 Ollama models including `qwen3-coder:30b`, `qwen2.5-coder:32b`, `qwen3.5:35b-a3b-q8_0`, `gemma4:26b`, and `nemotron-3-super:120b`. Knuckles (`pmoves-b850-ai-top`) RDNA4 `llama-server` deployment (`Lane B`) remains an active hardware layup.
+
+**Status:** PARTIALLY DELIVERED (`#3169`, `#3386`, `#3599`, SPARK models live) — Lane B Knuckles RDNA4 `llama-server` & `spark-local` calibration remain open
+**Goal:** coding-plan and PR review served by LOCAL models on Spark (`pmoves-spark`) and Knuckles (`pmoves-b850-ai-top`) — feeding `#3169`'s `spark-local` fallback leg and `#3599` local review skills with zero API burn (operator directive 2026-10-12).
+**Lane owner:** a0-sidecar (multi-lane baton layup) · **Reviewer gate:** operator → then Three-Body via `PR_CLOSEOUT.md`.
 
 ## 1. Measured node state (probed read-only 2026-10-12 12:45 EDT)
 
-### Spark — PMOVES-SPARK (100.89.7.106, runner label `spark`)
+### Spark — PMOVES-SPARK (`${TS_SPARK}`, runner label `spark`)
 
 | Item | Measured |
 |---|---|
@@ -19,7 +25,7 @@
 | CI runner | `runs-on: spark` proven (clm-eval-spark.yml); actions-runner + actions-runner-spark on node (10-07 register row) |
 | Deploy script | `scripts/spark_deploy_models.sh` — P0: `qwen3.5:35b-a3b-q4_K_M` (~20GB), `qwen2.5-coder:32b` (~19GB) |
 
-### Knuckles — PMOVES-B850-AI-TOP (100.122.182.3)
+### Knuckles — PMOVES-B850-AI-TOP (`${TS_B850}`)
 
 | Item | Measured |
 |---|---|
@@ -35,16 +41,16 @@
 
 1. **Roster repair:** `ollama pull qwen2.5-coder:32b` then `qwen3.5:35b-a3b-q4_K_M` (P0 per spark_deploy_models.sh). Do NOT trust the damaged manifests — pull fresh; delete broken entries after verify.
 2. **Verify:** api/tags shows both; `/api/generate` smoke on qwen2.5-coder with a trivial review prompt; `/v1/embeddings` re-probe.
-3. **Expose:** tailscale serve `/ollama` already proven ON (10-07 lane) — re-verify from sidecar; review consumers hit `https://pmoves-spark.tailcad9b4.ts.net/ollama/v1` (OpenAI-compatible).
-4. **CI wiring:** new `.github/workflows/local-review.yml`, `runs-on: spark`, steps call localhost:11434 (runner is on-node — no tailnet hop in CI). Output posts as PR review comment. **Zero API tokens anywhere.**
+3. **Expose:** tailscale serve `/ollama` already proven ON (10-07 lane) — re-verify from sidecar; review consumers hit `https://${TS_SPARK_FQDN}/ollama/v1` (OpenAI-compatible, MagicDNS resolved via environment).
+4. **CI & skill wiring:** wire into the existing fleet review fallback chain (`kilo -> spark-local (if online) -> kilo-alternate`, `#3169`) and `.claude/skills/hermes-pmoves-pr-review` (`#3386`, `#3599`); on-node `runs-on: spark` steps call `http://127.0.0.1:11434` directly (no tailnet hop in CI). Output posts structured review verdicts per `#3386`. **Zero API tokens anywhere.**
 5. **Fallback ladder:** qwen2.5-coder:32b (primary) → gemma4 roster repair → nemotron-3-super (on disk, pull if blobs bad). Circuit breaker: 2 failed pulls on one model → skip to next in ladder, log, continue.
 
 ## 3. Lane B — Knuckles review node (parallel, second capacity)
 
 1. Execute `pmoves-b850-ai-top.sh` as designed (Gemma 4 31B Q4_K_M, dual R9700, llama.cpp HIP containers).
-2. **Bind fix:** HAProxy :8000 must listen on the tailnet IP (100.122.182.3), not loopback — the measured loopback-only bind is why nothing external can reach it. Edit haproxy frontend `bind` before service start.
-3. **Verify:** from sidecar, `https://100.122.182.3:8000/v1/models` returns JSON (llama.cpp OpenAI-compat), then one real review completion.
-4. **Register:** add `runs-on: knuckles` runner (or reuse the kimi harness lane's existing runner if present) + label in local-review.yml matrix.
+2. **Bind fix:** HAProxy :8000 must listen on the node's tailnet interface (`${TS_B850}`), not loopback — the measured loopback-only bind is why nothing external can reach it. Edit haproxy frontend `bind` before service start (never bind `0.0.0.0`, preserving `#3518`/`#3522` silent-bind rules).
+3. **Verify:** from sidecar, `https://${TS_B850}:8000/v1/models` returns JSON (llama.cpp OpenAI-compat), then one real review completion.
+4. **Register:** add `runs-on: knuckles` runner (or reuse the kimi harness lane's existing runner if present) + wire Knuckles as secondary local endpoint in the `#3169` review fallback chain.
 
 ## 4. Review workflow design (both lanes)
 
@@ -62,18 +68,18 @@ Self-hosted OpenClaw (KILOCLAW_RECOVERY_PLAN Lane 2) points its model config at 
 
 ## 6. Sequencing
 
-1. A1 roster repair (pulls ~40GB total, ~30-60 min) — **start here**
-2. A2/A3 verify + serve re-check (minutes)
-3. A4 local-review.yml PR (plan-reviewed first, then code)
-4. B1-B3 Knuckles deployment (longer; HIP build + 18GB pull) — parallel track, don't block Lane A
+1. ~~A1 roster repair (pulls ~40GB total, ~30-60 min)~~ — **DONE on SPARK** (`qwen3-coder:30b`, `qwen2.5-coder:32b`, `qwen3.5:35b-a3b-q8_0`, `gemma4:26b`, `nemotron-3-super:120b` verified in `/api/tags` 2026-12-20)
+2. A2/A3 verify + Tailscale serve `/ollama` re-check (minutes)
+3. A4 connect `spark-local` in `#3169` fleet-review fallback chain + `#3599` `hermes-pmoves-pr-review` calibration
+4. B1-B3 Knuckles RDNA4 deployment (`pmoves-b850-ai-top.sh`, HIP build + 18GB pull) — parallel hardware layup, don't block Lane A
 5. Sign-trail after each lane delivery
 
 ## 7. Success criteria
 
-- [ ] Spark serves qwen2.5-coder:32b (roster repaired) — `/api/generate` 200 with review-shaped output
-- [ ] local-review.yml posts a `[local-review:*]` comment on a test PR, zero API calls (verify in action logs)
-- [ ] Knuckles HAProxy answers `/v1/models` from tailnet with Gemma 4 31B listed
-- [ ] Fail-open proven: stop ollama on spark → PR review step SKIPPED, merge flow unaffected
+- [x] Spark serves `qwen2.5-coder:32b` / `qwen3-coder:30b` (roster repaired, verified 2026-12-20)
+- [ ] `#3169` `spark-local` leg + `#3599` review skill post a `#3386`-compliant `[local-review:*]` verdict on a test PR, zero API calls
+- [ ] Knuckles HAProxy answers `/v1/models` on `${TS_B850}:8000` over tailnet with Gemma 4 31B listed
+- [ ] Fail-open proven: stop ollama on spark → PR review step SKIPPED, merge flow unaffected (`PR_CLOSEOUT.md` still gates)
 - [ ] Register rows CLAIM/RELEASE per lane; CHIT trail signed
 
 ## 8. Open items

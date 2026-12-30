@@ -1,74 +1,43 @@
-# PMOVES.AI Service Development — Gemini CLI Integration
+# PMOVES.AI Service Development — Gemini & Antigravity Guide
 
-_v1.4.0 — Microservice Implementation & Registry Management_
+_Refreshed 2026-12-30 · Subtree companion to [`../GEMINI.md`](../GEMINI.md) and [`AGENTS.md`](AGENTS.md)_
 
-This folder contains the core application code, service implementations, and the **Single Source of Truth** for the PMOVES.AI agent ecosystem.
+This directory contains core platform services, Docker Compose overlays, configs, contracts, tools, and tests.
 
-## 1. Agent Registry & Taxonomy
+## 1. Agent Registry & Taxonomy (v1.5.0)
 
-All services in this directory must be defined in `pmoves/config/agent_registry.yaml`. This file is used to generate the **Agent Topology** and **TAC Tree**.
+- **Single source of truth:** [`config/agent_registry.yaml`](config/agent_registry.yaml) (paired with [`configs/agent-teams.yaml`](configs/agent-teams.yaml), [`config/identity_vocabulary.yaml`](config/identity_vocabulary.yaml), and [`config/signing_identity_cards.yaml`](config/signing_identity_cards.yaml)).
+- **Validate coupling:** `python3 pmoves/scripts/validate_agent_registry.py`
+- **Query / regenerate topology:** `python3 -m pmoves.tools.agent_taxonomy_helper show <agent_name>`
 
-### Registry Management
-- **Add Agent**: Add a new entry to `agent_registry.yaml` with class, type, tier, layers, NATS subjects, and CHIT toggles.
-- **Regenerate Topology**: Run `python -m pmoves.tools.agent_taxonomy_helper mermaid --style topology` to update the visual diagrams in `pmoves/docs/AGENTS/PMOVES_AGENT_TOPOLOGY.md`.
-- **Query Registry**: Use `python -m pmoves.tools.agent_taxonomy_helper show <agent_name>` to inspect a service's configuration.
+## 2. Service Implementation Patterns
 
-## 2. Service Implementation (Tier 3-4)
+- **HTTP API:** FastAPI + uvicorn with `/healthz` and `/metrics` endpoints (see [`docs/operations/SERVICE_HEALTH_ENDPOINTS.md`](docs/operations/SERVICE_HEALTH_ENDPOINTS.md)).
+- **LLM Routing:** Route LLM & embedding calls through **TensorZero Gateway** (`:3030`; OpenAI-compat embeddings at `/openai/v1/embeddings`).
+- **Event Bus:** Authenticated **NATS JetStream** (`domain.entity.action.v{n}`, catalog in [`../.claude/context/nats-subjects.md`](../.claude/context/nats-subjects.md)).
+- **Data Tier Ports:** Qdrant `:6333` · Neo4j `:7474`/`:7687` · Meilisearch `:7700` · Supabase Kong `:8000` / PostgREST `:3000` / Studio `:54323` · MinIO `:9000`/`:9001` · Open Notebook `:8503` (API `:5055`).
+- **Rooms & Multimodal:** P7 Room Orchestrator `:8120` · OpenRoom `:5173/webuiapps/` · Flute-Gateway `:8055` (`services/flute-gateway/`) · Cipher Memory `:8105` (streamable-http `POST /mcp`).
 
-Most services in this directory are **Workers (Tier 4)** or **LLM (Tier 3)** providers.
+## 3. MCP & Skills Surfaces
 
-### Core Patterns
-- **API**: Use FastAPI + uvicorn. All services MUST include the `pmoves_health` router for `/healthz` and `/metrics` endpoints.
-- **LLM Routing**: All LLM calls must route through **TensorZero** at `localhost:3030`.
-- **Event Bus**: Use **NATS JetStream** for inter-service coordination. Subjects follow the `domain.entity.action.v{n}` pattern (e.g., `ingest.file.added.v1`).
-- **Data Persistence**: 
-    - **Vector**: Qdrant (`:6333`)
-    - **Graph**: Neo4j (`:7474`)
-    - **Full-Text**: Meilisearch (`:7700`)
-    - **Relational**: Supabase (`:3010`)
-    - **Object**: MinIO (`:9000`)
+- **MCP Inventory:** [`config/mcp_inventory.json`](config/mcp_inventory.json) (reconciled with [`../.claude/mcp.json`](../.claude/mcp.json)) — do not hand-add ad-hoc MCP env keys.
+- **Harness Overlays & Skills:** [`docs/TAC/TAC_HARNESS_OVERLAY_MAP.md`](docs/TAC/TAC_HARNESS_OVERLAY_MAP.md) & [`../skills/README.md`](../skills/README.md).
 
-## 3. Communication Planes (CHIT, MCP, Flute)
+## 4. Development & Verification Workflow (Known Roads)
 
-### CHIT (Compressed Hierarchical Information Transfer)
-- **Geometry Bus**: Services produce and consume **CGP Packets** (Consciousness Geometry Protocol) to share state across the "Geometry Bus".
-- **CHIT Toggles**: Declare your service's sensitivity to geometry signals (delta, kappa, Hz) in the registry.
-
-### MCP (Model Context Protocol)
-- **Agent-to-Agent (A2A)**: Agent Zero and Archon use MCP to call tools from specialized servers (e.g., `pmoves-e2b-mcp-server`).
-- **Tool Registration**: Define MCP servers in `pmoves/env.shared` using the `A0_MCP_SERVERS` variable.
-
-### Flute (Multimodal Integration)
-- **Path**: `pmoves/services/flute/`
-- **Function**: Normalizes multimodal inputs (image/audio) into structured POML prompts for Agent Zero.
-- **Tools**: Integrates Qwen-3 Omni captioners and Mangle logic translators.
-
-## 4. Skill Bundles
-
-Implement services to support these canonical skill workflows:
-- `bringup-audit`: Use `make smoke` and `/healthz` checks.
-- `multimodal-verifier`: Publish verification evidence to NATS subjects.
-- `persona-grounding`: Integrate with `pmoves_core.personas` in Supabase.
-
-## 5. Development Workflow
-
-### Build & Deploy
-- `make -C pmoves up`: Start core data services and workers.
-- `make -C pmoves down`: Stop all containers.
-- `make -C pmoves smoke`: Run the core smoke tests.
-- `make -C pmoves supa-start`: Start the local Supabase CLI stack.
-
-### Diagnostics (Loki/Prometheus)
-- **Prometheus**: `:9090` — Service health and custom metrics.
-- **Grafana**: `:3000` — Monitoring dashboards.
-- **Loki**: `:3100` — Centralized log aggregation.
+- **Environment loading:** `env.shared` is Docker `env_file` format, NOT bash — run scripts/pytest via `bash pmoves/scripts/with-env.sh <cmd>`. Never commit secrets or edit generated `env.tier-*` files.
+- **Stack bring-up:** `make -C pmoves overlay-up-<tier>` (`core` / `agents` / `media` / `ui` / `workers` / `apps`), `make -C pmoves rebuild-svc SVC=<svc>`, `make -C pmoves secrets-funnel`, `make -C pmoves smoke`.
+- **Tests & CI gates:** `bash pmoves/scripts/with-env.sh pytest ...` (≥80% docstring coverage on new Python), `make -C pmoves submodule-integrity`, `python3 pmoves/tools/validate_command_anchors.py`.
+- **Observability:** Prometheus `:9090` · Grafana `:3002` · Loki `:3100`.
 
 ## 5. Directory Structure
-- `pmoves/services/`: Python microservices (FastAPI).
-- `pmoves/contracts/`: Event schemas (`schemas/`) and topic mapping.
-- `pmoves/config/`: Configuration (agent registry, NATS subjects).
-- `pmoves/docs/`: Service-specific documentation, research, and audit logs.
+
+- `pmoves/services/` — Microservices (FastAPI / TypeScript)
+- `pmoves/contracts/` — Versioned event schemas (`*.v{n}.schema.json`) and topic maps
+- `pmoves/config/` & `pmoves/configs/` — Registries, rooms catalog, model suits, TAC trees
+- `pmoves/docs/` — Operations, architecture, AGENTS coordination (`AGNOTE4482*`), and audits
+- `pmoves/tests/` — Unit, smoke, integration, and hardening tests
 
 ---
 
-_Reference `pmoves/docs/AGENTS/PMOVES_AGENT_CLASS_TAXONOMY.md` for the full type system._
+_See [`docs/AGENTS/PMOVES_AGENT_CLASS_TAXONOMY.md`](docs/AGENTS/PMOVES_AGENT_CLASS_TAXONOMY.md) and [`docs/operations/PR_CLOSEOUT.md`](docs/operations/PR_CLOSEOUT.md) before opening a PR._

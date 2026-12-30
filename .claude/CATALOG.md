@@ -25,7 +25,9 @@ Agent has no HTTP interface; Cipher Memory exposes `/health`, not `/healthz`).
 
 ## Agent Coordination & Orchestration
 
-**Agent Zero** `:8080` API, `:8081` UI — Control-plane orchestrator. MCP API at `/mcp/*`. Subscribes to NATS. Health: `GET http://localhost:8080/healthz`. **Use for:** orchestration, MCP commands, task delegation.
+**Agent Zero** `:8080` REST facade, `:8081` UI & MCP protocol server — Control-plane orchestrator. REST facade: `GET http://localhost:8080/mcp/commands`, `POST http://localhost:8080/mcp/execute` (`{cmd, arguments}`), `GET http://localhost:8080/healthz` (no `/mcp/*` wildcard mount). MCP protocol server on `:8081` (`/t-{MCP_SERVER_TOKEN}/sse`, `/http`, `/messages/`, `X-API-KEY`). Canonical reference: `pmoves/docs/operations/AGENT_ZERO_API.md`. **Use for:** orchestration, MCP commands, task delegation.
+
+**P7 Room Orchestrator** `:8120` (code + `docker-compose.core.yml`; legacy `:8122` stanza in `agents.yml` pending cleanup) — Room-aware stage manager over `pmoves/config/rooms/catalog.json` (schema `1.2.0`, 16 rooms). Health: `GET http://localhost:8120/healthz`; rooms API: `GET /api/p7/rooms`, `POST /api/p7/rooms/{room_id}/transition`. Emits `room.session.updated.v1` and `pmoves.config.rooms.reloaded.v1`. OpenRoom desktop shell on `:5173/webuiapps/`. Detail: `pmoves/docs/ROOMS_ON_A_STAGE.md`, `pmoves/docs/ROOM_MANIFEST_CONTRACT.md`.
 
 **Mesh Agent** (no HTTP) — Distributed node announcer; publishes host presence/capabilities on NATS every 15s.
 
@@ -37,7 +39,7 @@ Agent has no HTTP interface; Cipher Memory exposes `/health`, not `/healthz`).
 
 **HF MCP Server** `:8203` (host) / `:8096` (container) — HuggingFace Hub MCP server. Tools: `hf.model.search/info/download/list/convert_gguf`. SSE MCP at `/mcp/sse` (real JSON-RPC over SSE via `mcp.server.MCPServer`; POST messages to `/mcp/messages/`), REST API at `/api/*`, publishes `hf.model.downloaded.v1`. Downloads to `${HF_HOME:-./data/models}`:/models; inference services can mount the same path or import converted GGUF artifacts. Health: `GET /healthz`. Profile: `agents`/`research`.
 
-**Cipher Memory** `:8105` (host) / `:3000` (container) — Agent memory service. Submodule `Pmoves-cipher` forked from `campfirein/byterover-cli` v3.16.1 (formerly Cipher) with PMOVES additive shim (`src/pmoves/`). REST: `/api/memory` CRUD (POST/GET/search/DELETE — PMOVES PR #5 + A1-Shim), `GET /health` (NOT `/healthz`). MCP: SSE at `/mcp/sse` (4 tools: `pmoves_cipher_store`, `pmoves_cipher_search`, `pmoves_cipher_store_reasoning`, `pmoves_cipher_reasoning_patterns`), POST `/mcp/messages`. **Auth:** `Authorization: Bearer ${CIPHER_API_TOKEN}` on all routes except `/health` (dev-skip if unset). NATS: emits `cipher.memory.stored.v1`, `.searched.v1`, `cipher.reasoning.stored.v1` + `services.announce.v1` (discovery mesh). Python bridge (`pmoves-cipher-mcp/`) DISABLED since 2026-05-15 — agents connect direct SSE. See `pmoves/docs/TAC/TAC_CIPHER.md` for architecture decision + A1-Shim workorder. BoTZ variant: separate instance at `:8081`, own `botz.cipher.*` NATS namespace. DoX variant: native Python CipherService at `:8096`.
+**Cipher Memory** `:8105` (host) / `:3000` (container) — Agent memory service. Submodule `Pmoves-cipher` forked from `campfirein/byterover-cli` v3.16.1 (formerly Cipher) with PMOVES additive shim (`src/pmoves/`). REST: `/api/memory` CRUD (POST/GET/search/DELETE — PMOVES PR #5 + A1-Shim), `GET /health` (NOT `/healthz`). MCP: **streamable-http `POST http://localhost:8105/mcp`** (4 tools: `pmoves_cipher_store`, `pmoves_cipher_search`, `pmoves_cipher_store_reasoning`, `pmoves_cipher_reasoning_patterns`; legacy SSE `/mcp/sse` superseded in PR #3339). **Auth:** `Authorization: Bearer ${CIPHER_API_TOKEN}` on all routes except `/health` (`CIPHER_AUTH_REQUIRED` passthrough, per-agent token provisioning via `make -C pmoves cipher-mint-token`, verify via `make -C pmoves cipher-auth-check`). NATS: emits `cipher.memory.stored.v1`, `.searched.v1`, `cipher.reasoning.stored.v1` + `services.announce.v1`. Python bridge (`pmoves-cipher-mcp/`) DISABLED since 2026-05-15. See `pmoves/docs/TAC/TAC_CIPHER.md`. *(Legacy note: archived BoTZ variant used `:8081` and DoX native Python CipherService used `:8096` — avoid host port collisions with A0 `:8081` and container HF MCP `:8096`.)*
 
 ## Retrieval & Knowledge Services
 
@@ -49,7 +51,7 @@ Agent has no HTTP interface; Cipher Memory exposes `/health`, not `/healthz`).
 
 **SupaSerch** `:8099` — Multimodal holographic deep research orchestrator. Coordinates DeepResearch + Archon/Agent Zero MCP. NATS: `supaserch.request.v1` / `supaserch.result.v1`. Metrics: `GET /metrics`.
 
-**Open Notebook** (external, SurrealDB) — Accessed via `$OPEN_NOTEBOOK_API_URL` + token.
+**Open Notebook** `:8503` UI / `:5055` API (SurrealDB) — Accessed via `$OPEN_NOTEBOOK_API_URL` + `$OPEN_NOTEBOOK_API_TOKEN` (`OPEN_NOTEBOOK_PASSWORD` must match). Companion MCP wrapper: `notebook-mcp` at `http://127.0.0.1:8207/mcp` (container `:8092`). Detail: `pmoves/docs/services/open-notebook/README.md`.
 
 **clap-embed** `:8108` — Deterministic CLAP audio/text embedder (MOF lattice node, `laion/larger_clap_music`). `POST /embed/audio`, `POST /embed/text`, `GET /healthz`, `GET /metrics`. Optional NATS `audio.embed.request.v1`/`audio.embed.result.v1`. WS-A grounding layer.
 
@@ -132,21 +134,27 @@ Three KVMs make up the production VPS substrate (see `pmoves/docs/operations/TOP
 
 | Server | Transport | Required env | Source path | Notes |
 |--------|-----------|--------------|-------------|-------|
-| `pmoves-cipher` | streamable-http `localhost:8105/mcp` (legacy SSE `/mcp/sse` 400s pre-pin, 2026-10-10) | none | cipher-api container | Per-host bind broken on Docker Desktop WSL2 (PR #1512 documents the operator-side `CIPHER_BIND` override fix) |
+| `pmoves-cipher` | streamable-http `http://${TS_Z890}:8105/mcp` (and local `pmoves-cipher-local` at `http://localhost:8105/mcp`) | `CIPHER_API_TOKEN` (+ `TS_Z890` for fleet) | `Pmoves-cipher` (`cipher-api` container) | Set `CIPHER_BIND` for fleet reachability (PR #1512); verify via `make -C pmoves cipher-auth-check`. Full 18-server roster lives in `.claude/mcp.json` (reconciled with `pmoves/config/mcp_inventory.json` in #3600). |
 | `pmoves-nats-fleet` | stdio | `NATS_URL` (declared inline) | `pmoves-nats-mcp/nats_mcp/server.py` | Publishes/subscribes to the fleet hub at KVM4-2. No env.shared dependency. |
 | `docker` | stdio (image `mcp/docker`) | none | Docker socket | Container inspect/exec on the local Docker daemon |
 | `hostinger` | stdio (`docker exec -i pmz-hostinger hostinger-api-mcp`) | `HOSTINGER_API_TOKEN` | `pmz-hostinger` container (Docker MCP gateway profile `hostinger-mcp-server`) | No-op until env populated. VPS list/status/reboot, DNS ops, IP mgmt |
 | `tailscale` | stdio (npm pkg `tailscale-mcp@2026.4.10-1`) | `TAILSCALE_API_KEY`, `TAILSCALE_TAILNET` | npm package | No-op until env populated. Tailnet inventory, ACL audit, stale-node sweep |
 
-**Secrets pipeline (canonical)** — never paste API keys in chat. Set in `pmoves/env.tier-api` (or per-tier file), run `make -C pmoves secrets-funnel`, restart the consuming container or Claude Code session. The env.shared multi-line value rule applies: keep secrets single-line escaped or behind `_PATH` references; multi-line bodies break dotenv parsing.
+**Secrets pipeline (canonical)** — never paste API keys in chat. Inputs live in `pmoves/env.shared` / `local.env` (or the production CHIT bundle); `pmoves/env.tier-*` files are **generated outputs** materialized by `make -C pmoves secrets-funnel` (hand-edits to `env.tier-*` are silently overwritten on the next funnel run — see `AGENTS.md` § Secrets). Run `make -C pmoves secrets-funnel`, then restart the consuming service via its Known Road (`make -C pmoves up-<svc>` / `recreate-svc SVC=<svc>`). Keep secrets single-line escaped or behind `_FILE` / `_PATH` references; multi-line bodies break dotenv parsing.
 
 ## Integration Rule — Leverage, Don't Duplicate
 
 - **DO** use Hi-RAG v2 for knowledge retrieval
-- **DO** publish to NATS for event coordination (via `pmoves-nats-fleet` MCP, `make -C pmoves nats-pub`, or AZ `/mcp/execute`)
+- **DO** publish to NATS for event coordination (via `pmoves-nats-fleet` MCP, `make -C pmoves nats-pub`, or AZ `POST /mcp/execute`)
 - **DO** store artifacts in MinIO via Presign
-- **DO** call Agent Zero MCP API for orchestration
+- **DO** call Agent Zero REST/MCP API (`pmoves/docs/operations/AGENT_ZERO_API.md`) for orchestration
 - **DON'T** build new RAG, search, or monitoring systems
 - **DON'T** create new event buses or message brokers
 - **DON'T** duplicate existing embeddings or indexing
-- **DON'T** paste API keys / secrets in chat — secrets flow through env.tier-* → `make secrets-funnel`
+- **DON'T** paste API keys / secrets in chat or hand-edit generated `env.tier-*` — secrets flow from `env.shared` / CHIT bundle → `make -C pmoves secrets-funnel`
+
+## Key Cross-References
+
+- Coordination gateway & claim register: `pmoves/docs/AGENTS/AGNOTE4482.md`, `pmoves/docs/AGENTS/AGNOTE4482_SITREP.md`, `pmoves/docs/AGENTS/AGNOTE4482PHI.t1.md`
+- Agent Zero live API & health map: `pmoves/docs/operations/AGENT_ZERO_API.md`, `pmoves/docs/operations/SERVICE_HEALTH_ENDPOINTS.md`
+- Guarded PR closeout: `pmoves/docs/operations/PR_CLOSEOUT.md`

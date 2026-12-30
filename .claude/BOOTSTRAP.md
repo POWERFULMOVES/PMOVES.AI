@@ -57,7 +57,7 @@ Full Known Roads catalog lives in `.claude/PATTERNS.md § Known Roads`. When the
 
 | Path | When to use |
 |------|-------------|
-| **Agent Zero MCP** `POST http://localhost:8080/mcp/command` | Orchestration, task delegation, subordinate agent spawn |
+| **Agent Zero REST / MCP** `GET http://localhost:8080/mcp/commands`, `POST http://localhost:8080/mcp/execute` (`{cmd, arguments}`); MCP server `:8081` (`/t-{MCP_SERVER_TOKEN}/sse`, `/http`, `/messages/`, `X-API-KEY`) | Orchestration, task delegation, subordinate agent spawn (canonical: `pmoves/docs/operations/AGENT_ZERO_API.md`) |
 | **A2A** `GET /.well-known/agent-card.json` (plumbing wired via PR #1293; activate via `A0_SET_a2a_server_enabled=true`) | Peer discovery, task submission across nodes |
 | **NATS** `agent.peer.heartbeat.v1` (Phase D, pending mutual-watching skill) | Continuous peripheral observation of peer nodes |
 
@@ -77,7 +77,7 @@ No task requires all three — pick the narrowest path that delivers. When A2A i
 
 ## Rules that survive every session
 
-1. **Leverage existing services, don't rebuild.** Hi-RAG v2 for retrieval, NATS for events, MinIO via Presign for artifacts, Agent Zero `/mcp/*` for orchestration. The catalog exists.
+1. **Leverage existing services, don't rebuild.** Hi-RAG v2 for retrieval, NATS for events, MinIO via Presign for artifacts, Agent Zero `POST /mcp/execute` (or `:8081` MCP server) for orchestration. The catalog exists.
 2. **Test before PR.** `/test:pr` + document the Testing section. Docstring coverage ≥80% on new Python.
 3. **Never raw docker / tailscale CLI** for operations with Make-target equivalents. The hooks will block and redirect.
 4. **Village Rule.** No agent operates alone in production validation. Claim (AGNOTE4482PHI.t1), work, sign, release.
@@ -167,4 +167,4 @@ The plugin version on this host is **0.43.1** (`~/.claude/plugins/cache/claude-p
 
 ### `claude-pmoves` stays hand-written
 
-The registry-driven generator at `pmoves/tools/pmoves_launcher_generator.py` (PR #3092) deliberately does NOT regenerate `claude-pmoves.{sh,ps1,cmd}` or `crush-pmoves.{sh,ps1,cmd}`. These carry SDK-fixed FAIL-CLOSED MCP roster logic (PR #2847, #2809) that the simple template cannot reproduce. If you need to extend the hand-written launcher surface, edit the file directly + update the matching ratchet at `deploy/provision/tests/test-launcher-root-resolution.sh` (which covers the `.sh` launchers `deploy/provision/claude-pmoves.sh` and `deploy/provision/crush-pmoves.sh`). The generator's `--include-hand` flag is a one-shot escape hatch for drift-pinning, not a normal workflow — the generator's own comment calls rewriting the SDK-fixed files "usually a no-no".
+The registry-driven generator at `pmoves/tools/pmoves_launcher_generator.py` (PR #3092) deliberately does NOT regenerate `claude-pmoves.{sh,ps1,cmd}` or `crush-pmoves.{sh,ps1,cmd}`. These carry SDK-fixed MCP roster normalization logic (PR #2847, #2809 — fail-open on degraded headers when the normalizer runs, fail-closed on raw rosters when the normalizer fails, per the table above) that the simple template cannot reproduce. If you need to extend the hand-written launcher surface, edit the file directly + update the matching ratchet at `deploy/provision/tests/test-launcher-root-resolution.sh` (which covers the `.sh` launchers `deploy/provision/claude-pmoves.sh` and `deploy/provision/crush-pmoves.sh`). The generator's `--include-hand` flag is a one-shot escape hatch for drift-pinning, not a normal workflow — the generator's own comment calls rewriting the SDK-fixed files "usually a no-no".

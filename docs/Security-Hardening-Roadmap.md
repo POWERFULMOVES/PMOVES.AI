@@ -1,5 +1,12 @@
 # Security Hardening Roadmap for PMOVES.AI
 
+> [!WARNING]
+> **ARCHIVED / SUPERSEDED (2026-12-20) — DO NOT USE FOR LIVE OPERATIONS.**
+> Generated `2025-12-06` as an early generic K8s/distroless draft. Its figures (`3/42 = 7%` non-root) and stack descriptions are superseded by the live hardening record:
+> - **Canonical hardening tracker:** [`docs/hardening/PMOVES-hardening-tracker.md`](./hardening/PMOVES-hardening-tracker.md)
+> - **Network & loopback silent-bind hardening (`#3518`/`#3522`):** [`pmoves/docs/operations/DOCKER_NETWORK_HARDENING.md`](../pmoves/docs/operations/DOCKER_NETWORK_HARDENING.md)
+> - **Secrets & Known Roads:** [`AGENTS.md`](../AGENTS.md) (`make -C pmoves secrets-funnel`, never raw `docker run` / plaintext secret scripts).
+
 **Generated:** 2025-12-06
 **Current Status:** PMOVES.AI-Edition-Hardened Branch
 **Audit Baseline:** 3/42 services (7%) with non-root users, 0/42 with distroless images

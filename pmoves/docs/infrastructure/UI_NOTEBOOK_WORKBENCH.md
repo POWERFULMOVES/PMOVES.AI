@@ -1,5 +1,8 @@
 # Notebook Workbench Guide
-_Last updated: 2025-11-02_
+_Last updated: 2026-12-20 (disambiguation banner added; workbench body last updated 2025-11-02)_
+
+> [!NOTE]
+> **Disambiguation:** This guide covers the **PMOVES UI Supabase `chat_messages` Workbench** (`http://localhost:4482/notebook-workbench`), **NOT** Open Notebook (`:8503` UI / `:5055` API, SurrealDB). For Open Notebook, see [`pmoves/docs/services/open-notebook/README.md`](../services/open-notebook/README.md) and [`pmoves/services/notebook-mcp/README.md`](../../services/notebook-mcp/README.md). *(Note: `SMOKETESTS.md` referenced below now lives at `pmoves/docs/operations/SMOKETESTS.md`.)*
 
 The Notebook Workbench surfaces Supabase conversation threads inside the PMOVES operator UI so editors can manage message layouts, view groups, and snapshots without leaving the console. Use this guide to wire the environment, validate access, and capture smoke evidence.
 

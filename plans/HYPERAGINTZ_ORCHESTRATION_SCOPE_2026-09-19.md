@@ -1,7 +1,7 @@
 # HyPeRAGInTZ Orchestration Scope — 2026-09-19
 
-> **Status:** SCOPE-ONLY living doc — fleet review before any implementation.
-> **Claim lane:** `docs/hyperagintz-orchestration-scope` (PMOVES-KIMI-KNUCKLES-B850, TTL 48h)
+> **Status:** ACTIVE PROGRAM CHARTER — refreshed 2026-12-20 with Q4 landed/open wave status (doctrines A.1–A.13 remain canonical).
+> **Claim lane:** `docs/hyperagintz-orchestration-scope` (PMOVES-KIMI-KNUCKLES-B850, historical origin 2026-09-19; multi-lane baton charter)
 > **Charter source:** operator directive (DARKXSIDE, knuckles, 2026-09-19) — "every part of
 > the whole working with every other part of the whole, so the whole goes from 1 to 2 and 3."
 > **Doctrine anchors:** `pmoves/docs/AGENTS/AGNOTE4482.md` §Brand & Vision (2026-09-17 —
@@ -9,6 +9,20 @@
 > support + PMOVES.AI integration, HiRAG v2 and cipher as first-class organs, governed by
 > the Registry catalogs); `pmoves/docs/architecture/PMOVES_MOF_ARCHITECTURE.md` (pores not
 > walls; capacity-class not expertise-lane; AGInTZ ledger is porous per the MOF accords).
+
+> [!NOTE]
+> **Q4 2026 Execution Status (`origin/main`, 2026-12-20):**
+>
+> | Wave / Amendment | Status (`2026-12-20`) | Evidence on `origin/main` |
+> |---|---|---|
+> | **W0-1** (`kimi-knuckles` + secret shapes) | **LANDED** | `kimi-knuckles` discovery wiring (`#3384`), Pydantic secret-shape rules + provider-auth verify (`#3432`). |
+> | **W0-2** (Cipher organ & per-agent auth) | **LANDED** | `Pmoves-cipher` @ `a63831e9` (`#3281`, `#3590`), streamable-http `POST :8105/mcp` (`#3339`), `CIPHER_AUTH_REQUIRED` (`#3342`), Kong service-key mesh + `SUPABASE_SERVICE_KEY` auto-refresh (`#3410`, `#3433`, `#3434`), `cipher-token-provision` (`#3540`, `#3576`). |
+> | **W0-3** (AGInTZ awareness matrix) | **ACTIVE** | Porous AGInTZ ledger live in `pmoves/docs/AGENTS/AGNOTE4482.md` + portable AGInT resolver (`#3313`) + 27 identities in `pmoves/config/identity_vocabulary.yaml` (`#3331`, `#3352`, `#3366`, `#3581`, `#3596`, `#3602`). |
+> | **W1-1** (`PMOVES-registry` + ACP entries) | **IN PROGRESS** | `PMOVES-registry` + `PMOVES-spynel` submodules wired (`#3097`, `#3206`, `#3208`, `#3220`, `#3361`), `crush acp` (`#3209`), `minimax_code` ACP bridge (`#3601`); `pmoves-agent-zero` manifest ready in `plans/ACP_REGISTRY_MANIFEST_DRAFT_2026-10-07.md`. |
+> | **A.7** (Skills-share constellation) | **LANDED** | `.claude/skills` projected into every harness at launch + theme banner (`#3351`), `PMOVES-skills` migrated catalog (`#3594`), `hermes-pmoves-pr-review` + `pr-monitor` adopted (`#3599`). |
+> | **A.8 / A.13** (Fork-scoped secrets) | **LANDED** | Per-repo `github_secret` CHIT routing (`#3172`) + node-sovereign Supabase key guard (`#3498`). |
+> | **A.10 / A.11** (Composio MCP surface) | **PARTIAL / READY** | Composio MCP fleet proxy kit (`supergateway 4.2.0`) landed for SPARK→KVM2 (`#3399`); Discord poll consumer & KVM2 cutover tracked in `pmoves/docs/PMOVES.AI PLANS/ROADMAP_4LANE_RESEARCH_DRYRUN_2026-10-11.md` Lane 1. |
+> | **W1-2..W1-6, W2, W3** (Living-docs ingest, `darkxsides.room` / `kimi-harness` rooms, Archon ACP adapter, Danger Room KVM host probe + Omarchy/OS forks, Desktop stream & PBnJ loop) | **OPEN** | Active Q1 2027 program lanes (note: `E2B Dashboard :3001` is live on `pmoves-spark`; `shape-attestation-bridge` compose wiring + Open Notebook `v1.14→v1.16` unblock `W1-2`). |
 
 ---
 
@@ -37,8 +51,8 @@ Effort classes: **S** (≤1 session) · **M** (a lane, days) · **L** (multi-lan
   to v2.12; Spynel's own catalog confirms `a0 acp` + `a0 acp --check`). **ACP-ready,
   pending verification** → binary distribution from GitHub releases. Caution: npm
   package `agent-zero` is an UNRELATED stub — distribution must be `binary`.
-- **Archon**: upstream is a Streamlit web app, no CLI, no ACP. **Not eligible without a
-  full ACP adapter** (initialize + authMethods + proxy) — an engineering project, not
+- **Archon**: runs natively in PMOVES as a TypeScript/Bun `0.6.0` REST/web service on `:3090` (`/api/health`, `#2943`/`#3279`; Python/Streamlit era retired), with no native ACP CLI mode yet. **Not eligible without a
+  full ACP adapter** (initialize + authMethods + proxy, scoped as `W1-6` below) — an engineering project, not
   metadata work.
 - **Spynel** (`~/pmoves-node/PMOVES-spynel`, fork of agent0ai/spynel, Go): an **ACP
   client/orchestrator** ("one human, one chat") that *drives* `a0 acp`, `kimi acp`,
@@ -47,7 +61,7 @@ Effort classes: **S** (≤1 session) · **M** (a lane, days) · **L** (multi-lan
 - Registry is ACP-only by policy: `authMethods` in `initialize` is CI-enforced
   (`verify_agents.py --auth-check`); no non-ACP distribution type exists.
 
-### 1b. Rooms — `pmoves/config/rooms/catalog.json` (15 rooms, all rehearsal, 1 live)
+### 1b. Rooms — `pmoves/config/rooms/catalog.json` (16 rooms: 15 rehearsal, 1 live `persona.room.livingdoc`)
 
 - `darkxsides.room` **exists** (private, owner-only, agent `darkxside-persona`) but has
   **no `meta.chit` block** → fails the rehearsal→live CHIT gate (checklist item 1).
