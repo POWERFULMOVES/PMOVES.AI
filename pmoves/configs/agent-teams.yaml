@@ -66,6 +66,8 @@ teams:
     - kimi_code
     - opencode
     - minimax_code
+    - antigravity
+    - antigravity_cli
     - delivery_agent     # AGNOTE4482 Delivery Body (.claude/agents/delivery-agent.md)
   research:
     name: Research & Knowledge

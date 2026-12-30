@@ -870,6 +870,86 @@ agents:
       compose_profile: null
     description: "MiniMax Code (MCode) as a PMOVES harness. ACP entry minimax-code v0.2.7 (@minimax-ai/code@0.2.7 acp). Identity binds through the minimax-code harness key; on node 5090 that resolves the mavis passport."
 
+  antigravity:
+    name: "Google Antigravity"
+    class: standard
+    kind: harness
+    primary_type: agent
+    secondary_type: llm
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_2
+    role_class: worker
+    signature: "antigravity"
+    overlay:
+      acp: {registry_id: antigravity-acp, note: "PMOVES-registry antigravity-acp v1.1.1 (Google Antigravity IDE)"}
+      settings: ["~/.gemini/antigravity/", "GEMINI.md", "AGENTS.md"]
+      instructions: ["AGENTS.md", "GEMINI.md"]
+      skills_dir: ".agents/skills"
+      global_skills_dir: "~/.gemini/antigravity/skills"
+      launcher: "PMOVES-pinokio/plugin/code/antigravity/pinokio.js"
+    nats:
+      publishes: []
+      subscribes: []
+    chit_toggles:
+      delta_sensitive: true
+      kappa_sensitive: true
+      hz_sensitive: false
+      swarm_participant: true
+      attribution_gated: true
+    resilience:
+      context_budget: large
+      checkpoint_frequency: per_wave
+      recovery_strategy: cipher_resumable
+      cipher_categories: [agent_checkpoint, agent_completion]
+    topology:
+      node_affinity: []
+      team: implementation
+      ci_runner: ai-lab
+      compose_profile: null
+    description: "Google Antigravity IDE as a PMOVES harness (ACP antigravity-acp, ANTIGRAVITY_AGENT env signal, PMOVES-skills target `antigravity`). Reads project .agents/skills/ and global ~/.gemini/antigravity/skills/."
+
+  antigravity_cli:
+    name: "Google Antigravity CLI"
+    class: standard
+    kind: harness
+    primary_type: agent
+    secondary_type: llm
+    port: null
+    health: null
+    layers: [L0, L2, L4]
+    evolution_stage: stage_2
+    role_class: worker
+    signature: "antigravity-cli"
+    overlay:
+      acp: {registry_id: antigravity-acp, note: "Shares antigravity-acp family; CLI binary `agy` with distinct global skills dir"}
+      settings: ["~/.gemini/antigravity-cli/", "GEMINI.md", "AGENTS.md"]
+      instructions: ["AGENTS.md", "GEMINI.md"]
+      skills_dir: ".agents/skills"
+      global_skills_dir: "~/.gemini/antigravity-cli/skills"
+      launcher: "PMOVES-pinokio/plugin/code/antigravity/pinokio.js"
+    nats:
+      publishes: []
+      subscribes: []
+    chit_toggles:
+      delta_sensitive: true
+      kappa_sensitive: true
+      hz_sensitive: false
+      swarm_participant: true
+      attribution_gated: true
+    resilience:
+      context_budget: large
+      checkpoint_frequency: per_wave
+      recovery_strategy: cipher_resumable
+      cipher_categories: [agent_checkpoint, agent_completion]
+    topology:
+      node_affinity: []
+      team: implementation
+      ci_runner: ai-lab
+      compose_profile: null
+    description: "Google Antigravity CLI (`agy`) as a PMOVES harness (PMOVES-skills target `antigravity-cli`). Reads project .agents/skills/ and global ~/.gemini/antigravity-cli/skills/."
+
   darkxside_persona:
     name: "DARKXSIDE Persona"
     class: specialized

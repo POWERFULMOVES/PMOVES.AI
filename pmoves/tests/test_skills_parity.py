@@ -17,15 +17,24 @@ def _mod():
     return module
 
 
-def test_the_seven_overlaid_harnesses_each_have_a_skills_dir():
+def test_the_overlaid_harnesses_each_have_a_skills_dir():
     m = _mod()
     dirs, _ = m.harness_dirs()
     assert set(dirs) == {
         "claude-code", "codex", "opencode", "kimi-code-cli", "kilo", "crush", "hermes-agent",
+        "antigravity", "antigravity-cli", "gemini-cli",
     }
     assert dirs["claude-code"] == ".claude/skills"
-    # the cross-agent dir three harnesses share; Claude Code does not read it
-    assert dirs["codex"] == dirs["opencode"] == dirs["kimi-code-cli"] == ".agents/skills"
+    # the cross-agent dir six harnesses share; Claude Code does not read it
+    assert (
+        dirs["codex"]
+        == dirs["opencode"]
+        == dirs["kimi-code-cli"]
+        == dirs["antigravity"]
+        == dirs["antigravity-cli"]
+        == dirs["gemini-cli"]
+        == ".agents/skills"
+    )
 
 
 def test_live_table_parses_when_the_submodule_is_populated(tmp_path):
