@@ -1680,7 +1680,8 @@ def stage(tmp_path):
 
         def stage_render(self, **env_url: str) -> None:
             self.render.write_text(json.dumps(_render(self.usr, chat_url=env_url.get("chat", DEFAULT_CHAT_URL),
-                                                      utility_url=env_url.get("utility", DEFAULT_UTILITY_URL))))
+                                                      utility_url=env_url.get("utility", DEFAULT_UTILITY_URL))),
+                                   encoding="utf-8")
 
         def run(self, dry_run: str | None = None, **extra: str) -> subprocess.CompletedProcess:
             env = {**os.environ,
@@ -1694,8 +1695,8 @@ def stage(tmp_path):
                    "A0_TEST_OLLAMA_CID": "deadbeef0000",
                    # Never let a test wait in real time for a connector.
                    "A0_UP_WAIT": "1", "A0_PROVE_POLL": "0.05", **extra}
-            self.log.write_text("")
-            self.acl_log.write_text("")
+            self.log.write_text("", encoding="utf-8")
+            self.acl_log.write_text("", encoding="utf-8")
             return subprocess.run(["bash", str(UP_SCRIPT)], env=env, capture_output=True, text=True,
                                   timeout=180)
 
