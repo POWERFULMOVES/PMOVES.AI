@@ -321,3 +321,66 @@ as gitignored copies** — and land it in `pmoves/scripts/pm-skills-project.sh`,
   5  when #3686 lands, rebase every skill-pairings path onto the root-level submodule scheme
 ```
 
+### Skill-repo inventory — 15 repos, three buckets, and a double-wiring (measured 2026-12-31)
+
+`note.md` is not the inventory of skill repos, and neither is `.gitmodules`. Measured against the
+authoritative GitHub list (697 POWERFULMOVES repos scanned):
+
+**15 repos carry `skill` in the name.** Only five are direct submodules of this repo, and those
+same five are *also* nested as `skills/PMOVES-skills/sources/*` — so the same skill source is wired
+twice, at two depths, with two independent pins:
+
+```
+  direct submodule (.gitmodules)        nested (skills/PMOVES-skills/sources/)      both?
+  ------------------------------------  -----------------------------------------   -----
+  skills/PMOVES-skills                  (is the parent)
+  skills/PMOVES-agent-sandbox-skill     sources/PMOVES-agent-sandbox-skill          YES
+  skills/PMOVES-awesome-agent-skills    sources/PMOVES-awesome-agent-skills         YES
+  skills/Pmoves-claude-d3js-skill       sources/Pmoves-claude-d3js-skill            YES
+  skills/pmoves-fork-repository-skill   sources/pmoves-fork-repository-skill        YES
+                                        sources/Pmoves-Claude-skills                nested only
+                                        sources/Pmoves-Minimax-skills                nested only
+```
+
+Three buckets, and every one of them is a problem of a different kind:
+
+```
+  in note.md, NOT wired anywhere  ->  Pmoves-Claude-skills        (nested only)
+                                      Pmoves-litellm-skills       (nowhere)
+                                      Pmoves-vllm-skills          (nowhere)
+
+  wired, NOT in note.md           ->  PMOVES-skills · PMOVES-awesome-agent-skills
+                                      pmoves-fork-repository-skill · PMOVES-agent-sandbox-skill
+
+  in NEITHER, but referenced      ->  Pmoves-Minimax-skills        487 files
+                                      Pmoves-composio-comm-skills    8 files
+                                      PMOVES-Cipher-skills           3 files
+                                      PMOVES-GLM-skills              3 files
+                                      Pmoves-mike-skills             3 files
+                                      autogenstudio-skills           3 files
+                                      Pmoves-k12-teacher-skills      0 files  (dead?)
+```
+
+**What this means for the parity work.** `skills-parity` compares `.claude/skills` against seven
+harness dirs. It does not know that fourteen other skill repos exist, four of them referenced by
+configuration that expects their content to be present. So "parity" is measured over one curated
+set while the estate references a larger, partly untracked one — and `Pmoves-Minimax-skills`, the
+single most-referenced of them at 487 files, reaches this repo only as a *nested* submodule two
+levels down.
+
+**Recommendations, in dependency order:**
+
+1. **De-duplicate the wiring before bumping anything.** PR #3686 moves the five direct submodules
+   to repo root; that makes the nested `sources/` copies redundant. Decide one depth per skill repo
+   — root-level submodule for sources this repo consumes directly, `sources/` only for content the
+   `skills` CLI installs from — or the next `submodule update` gets to pick a winner silently.
+2. **A registry, not a markdown list.** `pmoves/configs/skill-pairings.yaml` already carries
+   `skill_sources`; that is the natural home for a `skill_repos:` block naming all fifteen with
+   their role (canonical · source · archived). `note.md` is a research scratchpad and will always
+   lag.
+3. **Then re-run `skills-parity`**, because a registry that names fifteen repos will change what
+   "present" means for six of them.
+
+Until step 1 lands, treating any of these numbers as a target is measuring a set whose membership
+is itself in flux (#3686, #3698 both open).
+
