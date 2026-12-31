@@ -24,6 +24,23 @@ version: 1
 # spelling, and a session told "declare your agentId yourself" is better served
 # than one told a wrong id that cipher answers 403 to.
 #
+# hermes on SPARK RESOLVED 2026-12-30, by the same route crush was resolved: NOT by
+# choosing between the two fleet cards (hermes / hermes-agent), which remains a
+# guess, but by declaring a PER-NODE cipher_agent_id -- `spark-keel`, card
+# 00000000-0000-4000-8000-000000000058, registry key keel_spark. The card is the
+# normative spelling because cipher's assertAgentId answers to it.
+#
+# This does NOT resolve the fleet question and does not claim to: `hermes` still has
+# no fleet-wide cipher_agent_id, and codex/kilo remain deliberately absent. It also
+# does not touch the two hermes-harness WEARERS already in identity_vocabulary.yaml --
+# `pmoves-hermes-elder` and `em-flash` are canonical idents bound to node
+# elder-melchor, and they are claim-register identities carrying no cipher_agent_id
+# and no token. A hermes session on SPARK therefore wears `spark-keel`; a session
+# wanting to be Elder Melchor or Em-Flash needs its own cipher_agent_id declaration
+# and its own minted token, and would be running on elder-melchor's terms, not SPARK's.
+#
+# Operator-directed 2026-12-30 (KEEL node-resident lane, approved as items 1-4).
+#
 # kimi RESOLVED 2026-09-19: `kimi` carries a per-node cipher_agent_id starting
 # with knuckles (`knuckles-kimi`, card 00000000-0000-4000-8000-000000000051) —
 # the first harness to leave this absent list. The spelling is <node>-<harness>
@@ -110,10 +127,12 @@ nodes:
     crush: crush_spark
     kimi: kimi_spark
     opencode: opencode_spark
+    hermes: keel_spark
   cipher_agent_id:
     claude-code: spark-claude
     crush: spark-crush
     opencode: spark-opencode
+    hermes: spark-keel
 - canonical: z890
   kind: node
   reach: pmoves-z890

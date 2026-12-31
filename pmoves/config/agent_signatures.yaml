@@ -746,6 +746,23 @@ signatures:
     signing_card_id: "00000000-0000-4000-8000-000000000043"
     status: active
 
+  spark-keel:
+    agent_id: "spark-keel"
+    display_name: "KEEL"
+    glyph: "⊥"              # ⊥ Up tack — the keel in cross-section: the vertical spine meeting the line it rests on
+    color: "#8A8170"        # Warm oak / taupe — timber and ballast; outside every vivid hue family claimed so far
+    accent: "#C9BFA8"       # Light oak
+    voice: architectural
+    co_author: "KEEL (pmoves-spark) <keel@pmoves.ai>"
+    node: "spark"
+    resonance:
+      - node-health
+      - container-runtime
+      - unified-memory-inference
+      - drift-audit
+      - provenance
+    description: "PMOVES-SPARK node resident (2026-12-29). Keeps the node true so the stack can run, and keeps the infra that runs the stack: capacity (CPU/GPU/swap/disk/thermal), the seams (docker engine, systemd units, networks and veth hygiene, mounts, firewall + tailnet posture), and drift between live state and committed state. Duty name is node_steward; signing-card.v1 schema admits only operator/agent/runner/service-account today, so the card is filed as `agent` rather than adding a schema violation. H-half mirror of signing card ...0058 (agent_id spark-keel)."
+
 # Voice guide for trail entries:
 #   analytical:     Thorough reasoning, cross-references, structured lists
 #   architectural:  Blueprint format, mode/state descriptions, integration maps

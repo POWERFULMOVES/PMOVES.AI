@@ -98,9 +98,15 @@ PROBE_TIMEOUT_S = 10
 
 # Which launchers read CIPHER_TOKEN_<AGENT> (pm-cipher-token-bind.sh/.ps1).
 # claude-code and kimi resolve their cipher_agent_id from node-vocabulary.yaml;
-# codex and kilo call the reader but node_identity declares no id for them, so
-# they bind only when PMOVES_CIPHER_AGENT_ID names the agent; crush and hermes
-# launchers never call the reader; Agent Zero has no consumer at all.
+# CORRECTED 2026-12-30: this comment previously claimed "crush and hermes launchers
+# never call the reader". Both do -- scripts/crush-pmoves:49 and
+# scripts/hermes-pmoves:46 each source pm-cipher-token-bind.sh and call
+# pm_cipher_token_bind. The variable was never the launcher: every *-pmoves launcher
+# calls the reader, and pm_node_identity yields an id only when node-vocabulary.yaml
+# declares one for that harness on this node. So a DECLARED agent is read and an
+# undeclared one is not. READS_DECLARED / READS_WITH_OVERRIDE remain for the harnesses
+# whose id comes from the vocabulary's default_identity rather than cipher_agent_id.
+# Agent Zero alone has no consumer at all.
 READS_DECLARED = frozenset({"claude-code", "kimi", "opencode"})
 READS_WITH_OVERRIDE = frozenset({"codex", "kilo"})
 
@@ -153,6 +159,17 @@ def node_cipher_agents() -> tuple[dict[str, str] | None, str]:
     return agents, f"node {node!r} ({how})"
 
 
+# The launcher binary for a harness. claude-code's launcher is claude-pmoves, not
+# claude-code-pmoves; every other harness follows <harness>-pmoves.
+_LAUNCHER_BY_HARNESS = {"claude-code": "claude-pmoves"}
+
+
+def _launcher_name(harness: str | None) -> str:
+    if not harness:
+        return "the PMOVES launcher"
+    return _LAUNCHER_BY_HARNESS.get(harness, f"{harness}-pmoves")
+
+
 def reader_warning(agent: str, harness: str | None, env=None) -> str | None:
     """A minted token nothing reads is a live credential with no holder. Say so."""
     env = os.environ if env is None else env
@@ -165,11 +182,16 @@ def reader_warning(agent: str, harness: str | None, env=None) -> str | None:
         if (env.get("PMOVES_CIPHER_AGENT_ID") or "").strip() == agent:
             return None
         return (f"WARNING: the {harness} launcher reads CIPHER_TOKEN_* only when "
-                f"PMOVES_CIPHER_AGENT_ID={agent} is set at launch (node-vocabulary.yaml "
-                f"declares no cipher_agent_id for {harness}); without it this token is unread")
-    return (f"WARNING: no launcher for harness {harness or 'unknown'!r} reads "
-            "CIPHER_TOKEN_* (crush and hermes never call pm-cipher-token-bind); "
-            "this token will be live and unused until one does")
+                f"PMOVES_CIPHER_AGENT_ID={agent} is set at launch; node-vocabulary.yaml "
+                f"declares no cipher_agent_id for {harness}; without it this token is unread")
+    if harness is not None:
+        # A non-None harness came from node_cipher_agents(), i.e. node-vocabulary.yaml
+        # DOES declare this agent for this harness on this node. pm_node_identity will
+        # resolve it and every *-pmoves launcher binds it, so the token will be read.
+        return None
+    return ("WARNING: node-vocabulary.yaml declares no cipher_agent_id for this agent "
+            "on this node, so no launcher can resolve it; this token will be live "
+            "and unused until one does")
 
 
 def env_key(agent: str) -> str:
@@ -543,8 +565,9 @@ def _locked(args, agent, key, env_file, probe_url, probe, minter, revoker, elk) 
         else:
             print("REPLACED: the previous token's row was revoked by its uuid "
                   "(auth.ts rejects it within its 60s cache)")
-    print("next: relaunch claude-pmoves so pm-cipher-token-bind exports it as "
-          "CIPHER_API_TOKEN, then: make -C pmoves cipher-identity AGENT=" + agent)
+    print(f"next: relaunch {_launcher_name(node_agents.get(agent))} so "
+          "pm-cipher-token-bind exports it as CIPHER_API_TOKEN, then: "
+          "make -C pmoves cipher-identity AGENT=" + agent)
     return rc_out
 
 
