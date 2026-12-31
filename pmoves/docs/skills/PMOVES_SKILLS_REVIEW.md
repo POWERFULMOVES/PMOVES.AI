@@ -192,3 +192,49 @@ Also worth fixing while in here: the four `scripts/` in the lane skill are mode 
 `probe-cipher-mcp.sh` and `probe-embedding-modalities.sh` — the two that would have saved most of
 the 2026-12-31 session — cannot be executed without a `bash` prefix.
 
+### After the migration — same day, measured
+
+The four-step path above was executed for this lane's two skills, and the gap collapsed:
+
+```
+  before:  39 skills canonical · PARITY GAP: 234 missing placements across 6 harnesses
+  after:   41 skills canonical · PARITY GAP:  41 missing placements across 1 harness
+
+  claude-code    present 41  missing 0
+  codex          present 41  missing 0
+  opencode       present 41  missing 0
+  kimi-code-cli  present 41  missing 0
+  crush          present 41  missing 0
+  hermes-agent   present 41  missing 0
+  kilo           present  0  missing 41  harness-only 24     <-- the whole remaining gap
+```
+
+What was done, in the order that mattered:
+
+```
+  1  landed both skills in the canonical dir
+       .claude/skills/pmoves-lane-security-and-pr-review   16 files
+       .claude/skills/pmoves-agint-operations               14 files
+     and made their scripts executable — they shipped mode 644, so the two probes that would
+     have saved the 2026-12-31 session could not run without a `bash` prefix
+  2  skill-pairings.yaml: added `lane-security-and-pr-review` and `agint-operations` under
+     skill_sources (2-space indent, matching the file — a 4-space anchor matches nothing)
+  3  make -C pmoves skills-project   -> "41 skills from .claude/skills -> codex, opencode,
+     kimi-code-cli, kilo, crush, hermes-agent"
+  4  make -C pmoves skills-parity    -> the numbers above
+```
+
+**One discrepancy this exposes, unresolved and recorded rather than papered over.** Step 3 reports
+it projected to `kilo`, but `.kilocode/skills` gains nothing: the directory holds **24 files tracked
+in git** (`kilocode-*`, `minimax-*` — Kilo's own native skills) and nothing there was modified by
+the run. The projector deliberately protects tracked skills from its stale-name sweep (#3594,
+CodeRabbit 2026-12-18), which is correct — but "protected from deletion" appears to have become
+"never written", and the summary line still claims kilo succeeded. So either canonical skills
+should be projected into `.kilocode/skills` as gitignored copies alongside the native ones, or
+kilo is intentionally a native-only surface and the parity tool should say so instead of counting
+41 missing placements. That is a decision about kilo's contract, not a copy to force.
+
+Until it is settled, `make -C pmoves skills-parity --strict` will exit non-zero, which is the
+correct behaviour: the gate should not pass while a harness that the projector claims to serve
+sees none of the canonical set.
+
