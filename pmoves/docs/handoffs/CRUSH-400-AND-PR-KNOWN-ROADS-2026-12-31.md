@@ -160,3 +160,39 @@ Docs and targets agree 1:1 on the four `floos-*` entries. `floos-pr-closeout-aud
 ## Provenance
 
 Operator log pasted 2026-12-31 (cipher 400, 147,995 tokens / 8,192 ctx; crush model change). Measured: `docker inspect pmoves-cipher-api-1` (created 2026-12-22) and `/app/dist/pmoves/embedding.js` (Dec 22); submodule HEAD `6ea2cb7c`; `crush-pmoves:141` → `make crush-bootstrap`; `crush_configurator.py::_fetch_ollama_models` role rules; live `/api/tags` roster (17 models, 10 large, first `glm-5.4:cloud`); `crush.json` vs `crush.json.bak-20260904-214834`; `mk/preflight.mk` for all eight targets; `MERGE_MECHANICS.md`, `PR_CLOSEOUT.md`, `MAKE_TARGETS.md`; `skill-pairings.yaml` `pr-monitor-graphiti-chit`. Two of my own intermediate conclusions (missing closeout targets, missing floos targets) were wrong and are corrected here rather than dropped. Attested by `spark-keel`, card `…0058`.
+
+---
+
+## UPDATE (2026-12-31, later the same day) — the diagnosis in §1 was half wrong
+
+§1 concluded the 400 was a stale image and that rebuilding would fix it. The rebuild was
+necessary and **was not sufficient**, and the real cause is different:
+
+**The 147,995 tokens could not have come from a write at all.** `memory-manager.ts:21`
+(`MAX_CONTENT_LENGTH = 10_000` **characters**, enforced at lines 56/76/93, added `92110661`
+on **2026-01-25**) bounds every write — store and session-save alike — at ~2,500 tokens. That
+cap predates the 2026-12-22 image, so no build could have accepted a bigger write. Proved by
+calling both MCP tools with a large payload: `too_big`, `maximum 10000`, `path ["content"]`.
+
+The uncapped paths were the five **query** embeds — `memory-routes.ts:96` and
+`mcp-sse.ts:740/787/833/866`. Fixed in `f80a9032` (`embedQuery` + `truncateToTokens`), and
+verified against the running service: a 300,030-char query (~75,007 est. tokens, 9.2× the 8,192
+window) returns **HTTP 200** with results and logs
+`pmoves-embed: query truncated to ~3000 tokens (was ~75008); queries are bounded, not chunked`.
+
+Also corrected here: crush's cipher MCP is `{"type":"http","url":"http://localhost:8105/mcp"}` —
+HTTP to the container, so the stale repo `dist/src/app/index.cjs` was a red herring and no stdio
+MCP restart was needed.
+
+§2's model findings stand, and the repair landed: `PMOVES_CRUSH_LARGE` / `PMOVES_CRUSH_SMALL`
+(`provider:model`) now win over every heuristic, and `_pick_for_role()` replaces `models[0].id`
+with role-aware, id-sorted selection (the old code could put a *small* model in the "large" slot).
+6 new tests + 15 existing crush tests green.
+
+§3's PR Known Roads stand. One addition that changes the push order — see
+`pmoves/docs/operations/` and `validate_submodule_gitlinks.sh:114`: a gitlink that is **ahead** of
+the tracked branch (`PMOVES.AI-Edition-Hardened`) fails as *"commits not merged to the tracked
+branch (off-strategy)"*. So the `Pmoves-cipher` PR must **merge** before the lane gitlink can
+pass the gate — pushing the branch is necessary but not sufficient. Related: `Pmoves-cipher` no
+longer has a `main`; the default is `PMOVES.AI-Edition-Hardened`, and a stale local `origin/main`
+ref made the branch look 3,153 commits ahead until `git fetch --prune` deleted it.

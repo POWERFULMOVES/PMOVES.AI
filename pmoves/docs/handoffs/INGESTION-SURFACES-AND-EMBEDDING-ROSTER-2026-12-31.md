@@ -132,3 +132,33 @@ That is the same discipline as the chunk contract: read what exists before build
 ## Provenance
 
 Operator directive 2026-12-31. Measured: `docker ps` for all seven ingest-path containers; `docker port`; real HTTP probes at `/healthz` (200) and `/embed/{image,audio,text}` (500) with ffmpeg-generated PNG (751 B) and WAV (288,078 B); container logs quoting both `OSError` model-load failures; `docker-compose.yml:2173-2181` for clap-embed env and the absence of a weights volume; HF cache listing (2 repos, both chat); `note.md` 37 review-adjacent repos, 1 present locally. Prior: `MODEL-FABRIC-DEPENDENCY-PUZZLE-2026-12-31.md`, `REFRESH-context-limits-generated-and-hf-datasets-2026-12-31.md`. Attested by `spark-keel`, card `…0058`.
+
+---
+
+## UPDATE (2026-12-31, later the same day) — the roster is filled
+
+§2 listed CLIP and CLAP as `healthy` + every call 500. Both are fixed and **verified with real
+payloads**, not with `/healthz`:
+
+```
+  text   qwen3_embedding_4b_local   2560-d   HTTP 200
+  image  clip-vit-large-patch14      768-d   HTTP 200   (was 500)
+  audio  larger_clap_general         512-d   HTTP 200   (was 500)
+```
+
+Four defects, in the order they had to be fixed (each one masked the next):
+
+1. no weights in the cache — pulled host-side (7.2 GB) and seeded into the pinned volume
+2. no persistent mount — `multimodal-hf-cache` added to both services, `HF_HOME` + `HF_HUB_OFFLINE=1`
+3. **no CA bundle in either image** — `SSL: CERTIFICATE_VERIFY_FAILED`, so `from_pretrained` could
+   never have downloaded even with a mount and open egress
+4. transformers 5.27.1: `get_*_features()` returns `BaseModelOutputWithPooling` (not a tensor),
+   `self.model(**inputs)` with one modality raises `You have to specify input_ids`, `audios=` →
+   `audio=` raises, and `pooler_output` is already the projected embedding
+
+Plus the trap that looked like defect 1 and was not: `docker compose -p pmoves` prefixes named
+volumes (`pmoves_multimodal-hf-cache`), so a hand-seeded `pmoves-multimodal-hf-cache` sat next to
+the **empty** one compose actually mounted. Pinned with `name:`.
+
+**Still open from §3:** `ca-certificates` in both Dockerfiles, and `/healthz` still cannot tell
+"process running" from "model loaded".

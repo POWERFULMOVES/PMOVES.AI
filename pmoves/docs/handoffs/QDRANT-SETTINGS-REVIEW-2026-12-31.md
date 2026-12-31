@@ -128,3 +128,16 @@ Second run is a no-op (`matches`, exit 0), which is the property that makes it s
 ## Provenance
 
 Operator directive 2026-12-31. Measured: `gh repo list --limit 700` (700 repos, 12 private, 0 qdrant); `.gitmodules`; `note.md`; the 540-line fold-in plan; `docker inspect pmoves-qdrant-1`; `GET /collections` and `GET /collections/{c}` for all four collections (payload_schema, hnsw_config, optimizer_config, quantization_config, params); `du -sh /qdrant/storage` = 61 MB; `df` on root and archive; `CIPHER_NODE_CAPACITY_PROFILES_2026-10-11.md:62` for the "fork" wording. Provisioner run live inside `pmoves-extract-worker-1` (python3 + `pmoves_data`) — created both collections, round-tripped both probes, second run a no-op. Attested by `spark-keel`, card `…0058`.
+
+---
+
+## UPDATE (2026-12-31, later the same day)
+
+§6 recorded the provisioner and the two collections. Confirmed live and idempotent: the store
+holds four collections (`pmoves_cipher_memory` 2560, `pmoves_chunks_qwen3` 2560,
+`pmoves_images_clip` 768, `pmoves_audio_clap` 512), both multimodal ones created and round-tripped
+by `provision_qdrant_multimodal.py`, and a second run is a clean no-op.
+
+§3's ordering is unchanged and none of it is done yet — the payload indexes remain the one
+**defect** rather than tuning choice, followed by the digest pin, explicit telemetry, and a
+snapshots volume that does not share a device with the live data.

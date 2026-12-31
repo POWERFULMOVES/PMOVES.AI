@@ -82,9 +82,26 @@ The find-skills skill, when used by a PMOVES agent, should default to `--owner P
 - **The `skills` CLI source** — no PMOVES-side patches. If we ever need a fork-specific behavior, add it as a wrapper in `pmoves/tools/`, not as a submodule edit.
 - **`POWERFULMOVES/Pmoves-Minimax-skills`** — NOT deprecated (see the correction above). It is the fork of `MiniMax-AI/skills`, a live MIT library of 17 skills plus a pptx-plugin, and it is a *source* the package installs from. Tracked as a submodule under `PMOVES-skills/sources/`.
 
-## Skill-pairing manifest delta (proposed, not applied)
+## Skill-pairing manifest delta (APPLIED — reconciled 2026-12-31)
 
-For visibility, here's the full proposed delta to `pmoves/configs/skill-pairings.yaml` if the operator wants to land it in a follow-up:
+This section was written as a proposal and said *"if the operator wants to land it in a follow-up"*. The follow-up happened: both deltas are in the tree, and the proposal wording is retained below as the record of what was asked for.
+
+**Verified 2026-12-31:**
+
+```
+  pmoves/configs/skill-pairings.yaml:472   cli-host-skills: "skills (host binary - open skills ecosystem CLI, backs find-skills)"
+  pmoves/configs/skill-pairings.yaml:473   find-skills: "skills/PMOVES-skills/skills/find-skills/SKILL.md"
+  pmoves/configs/cli_tools.yaml:163-167    skills:  purpose "Open skills ecosystem package manager (vercel-labs/skills CLI, via npx) — backs the find-skills ..."
+```
+
+Re-check with:
+
+```bash
+grep -c find-skills pmoves/configs/skill-pairings.yaml      # expect 2
+grep -A4 '^  skills:' pmoves/configs/cli_tools.yaml          # expect the purpose + install lines
+```
+
+The delta as originally proposed:
 
 ```yaml
 # Existing entries preserved verbatim; this is the addition only.
@@ -121,3 +138,57 @@ These are both additive and don't conflict with anything in the current manifest
 - Fold-in PR: PR #2586 (Mavis, 2026-08-17)
 - Upstream repo: https://github.com/vercel-labs/skills
 - Skills leaderboard: https://skills.sh/
+
+---
+
+## Projection status — measured 2026-12-31
+
+`make -C pmoves skills-parity` is the authoritative answer to "are skills properly migrated",
+and it says no:
+
+```
+canonical: .claude/skills (39 skills)
+  claude-code    .claude/skills     present  39  missing  0  harness-only  0
+  codex          .agents/skills     present   0  missing 39  (dir absent)
+  opencode       .agents/skills     present   0  missing 39  (dir absent)
+  kimi-code-cli  .agents/skills     present   0  missing 39  (dir absent)
+  kilo           .kilocode/skills   present   0  missing 39  harness-only 24
+  crush          .crush/skills      present   0  missing 39  (dir absent)
+  hermes-agent   .hermes/skills     present   0  missing 39  (dir absent)
+
+PARITY GAP: 234 missing placements across 6 harnesses
+warn: skills/PMOVES-skills/src/agents.ts not present; using the pinned table
+```
+
+Only `claude-code` sees the canonical set. The projection mechanism is
+`make -C pmoves skills-project` (*"Project the PMOVES-skills catalog and `.claude/skills` into
+every harness's skills dir (copies, gitignored; `FORCE=1` ignores the freshness stamp). Launchers
+call this fragment themselves."*), so a harness that was never launched on this node has never
+been projected — and `kilo` simultaneously carries **24 harness-only** skills, i.e. drift in both
+directions.
+
+**One coverage gap this exposes, which the parity tool cannot see.** The projection target for
+Hermes is `.hermes/skills` (repo-relative). This session runs under a *profile* —
+`~/.hermes/profiles/pmoves-hermes-keel/skills/` — which is outside the tool's scan. A profiled
+agent therefore reports `present 0, missing 39` no matter how well the projection ran, and the
+skills it actually loads are not counted at all. Any claim that "Hermes has the PMOVES skills"
+has to say *which* Hermes: the profile, or the repo projection.
+
+### Where the lane's own skills live
+
+Two skills authored in this lane exist **only** in that profile — `pmoves-lane-security-and-pr-review`
+(42,860 bytes, 10 references, 4 scripts) and `pmoves-agint-operations` (25,589 bytes, 9 references,
+4 scripts). Nothing in `pmoves/docs/skills/` or `pmoves/configs/skill-pairings.yaml` references
+either, so no other node inherits them and the parity tool cannot see them.
+
+Migration path, in order:
+
+1. land them in the fork's canonical dir (`.claude/skills/`) so they become part of the 39
+2. add `skill-pairings.yaml` entries so they are addressable by pairing name
+3. `make -C pmoves skills-project` to fan them out to every harness dir
+4. re-run `skills-parity` and require the gap to shrink rather than trusting step 3
+
+Also worth fixing while in here: the four `scripts/` in the lane skill are mode 644, so
+`probe-cipher-mcp.sh` and `probe-embedding-modalities.sh` — the two that would have saved most of
+the 2026-12-31 session — cannot be executed without a `bash` prefix.
+

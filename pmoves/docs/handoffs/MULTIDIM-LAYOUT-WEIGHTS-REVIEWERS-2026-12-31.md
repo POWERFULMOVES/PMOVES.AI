@@ -166,3 +166,26 @@ That last line is worth its own note: `pmoves/data/a0-elder-usr` exists and the 
 ## Provenance
 
 Operator directive 2026-12-31. Measured: `GET /collections` against `127.0.0.1:6333` with the key resolved from `pmoves-cipher-api-1`'s env (43 chars, never printed) → exactly 2 collections; `provision_qdrant_cipher_memory.py` header and `_describe()` docstring; `docker-compose.yml:2173-2181` and `docker-compose.agents.yml:867`; `PAIR_REVIEW_RECIPROCITY.md` § reviewer table and local-pass list; `MERGE_MECHANICS.md:106`, `PR_CLOSEOUT.md:20,45`; `geometry-bus/nats-subjects.md`; CHIT tool docstrings; `TF_MASTERPLAN_AND_PLAYLIST_MAP_2026-10-21.md` for AgentJev-0.6B; `docker ps` for 12 healthy AGInTZ containers; `beats_to_cgp.py:124,281,312` and `analyze_beats.py:695` for `clap_embedding` as a CGP field. Attested by `spark-keel`, card `…0058`.
+
+---
+
+## UPDATE (2026-12-31, later the same day) — the collections exist
+
+§1 said `pmoves_images_clip` (768) and `pmoves_audio_clap` (512) "were never provisioned".
+They now exist, created by `pmoves/scripts/provision_qdrant_multimodal.py` and verified
+end-to-end:
+
+```
+  [ok] created pmoves_images_clip (dense 768d, Cosine)
+  [self-test] ok — upsert, query and delete all worked
+  [ok] created pmoves_audio_clap (dense 512d, Cosine)
+  [self-test] ok — upsert, query and delete all worked
+  second run -> "matches", exit 0        (the property that makes it init-container safe)
+```
+
+Wired as Known Roads, because the sibling script's own post-mortem is that a script with no
+target never runs: `make -C pmoves qdrant-provision-multimodal` and `qdrant-verify-multimodal`.
+
+**Still open:** payload indexes (0 on all four collections while `embedding.ts` filters on
+`agentId`/`memoryId` on every search), digest pin, `telemetry_disabled`, and a snapshots volume
+off the 88%-full root disk.
