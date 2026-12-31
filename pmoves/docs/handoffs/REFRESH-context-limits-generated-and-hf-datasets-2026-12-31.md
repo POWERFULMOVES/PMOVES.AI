@@ -77,7 +77,20 @@ The framework doc also states its own gap, honestly:
 
 > `:25` *"Runtime loading via `model_nexus.py` currently reads only the central `pmoves/config/model_nexus.yaml` registry. A future integration step will add suit discovery/merge logic."*
 
-And measured today: `pmoves/config/model_nexus.yaml` exists (8,969 bytes), but **`tools/model_nexus.py` and `tools/models_sync.py` do not exist in this worktree**, although `tensorzero.toml` already tells readers to *"reconcile via `models_sync.py` registry-snapshot"*. That is a doc→code dangling reference: the instruction points at a tool nobody can run.
+**RETRACTION, second one, same session.** An earlier draft of this doc claimed `tools/models_sync.py` did not exist and called the `tensorzero.toml` citation a dangling reference. Wrong — I looked at `pmoves/tools/models_sync.py` and did not look at `pmoves/tools/models/`:
+
+```
+pmoves/tools/models/models_sync.py      exists — and already SELECTs context_length:
+    select=model_id,model_type,provider_name,provider_type,context_length,vram_mb,capabilities
+    row["context_length"] = _safe_int(block.get("ctx_length"), 32768)
+  header: "registry = config authority; TensorZero is one optional lane, not a hard dependency"
+pmoves/tools/tz_registry_sync.py        exists — splices registry rows into tensorzero.toml
+pmoves/scripts/hf_update_tensorzero.py  exists — generates TZ config from the HF catalog
+pmoves/scripts/hf_model_setup.py        exists — hardware-aware HF model setup
+Makefile: models-sync · models-sync-dynamic · models-registry-snapshot · model-swap
+```
+
+So the machinery is not missing; **what is missing is that the limit stops at a sort key.** `context_length` is carried from the registry and used to order lanes (`models_sync.py:401`) and to fill preset `ctx_length`, but no consumer asks "may I embed this much text?" before sending it. The gap is a reader, not a generator.
 
 So the answer to *"should live where it needs to ... not hard coded"* is not a new registry. It is: **fill the suit field from the artifact, and give the three consumers one loader.**
 
@@ -91,27 +104,26 @@ So the answer to *"should live where it needs to ... not hard coded"* is not a n
   HF config.json    │  max_position_embeddings                 ← what the model was trained for   │
   TZ config         │  provider routing + declared overrides   ← what our gateway actually sends  │
                     └────────────────────────────────────────────────────────────────────────────┘
-                                    ↓  pmoves/tools/model_context_sync.py   (new)
-        pmoves/configs/model-suits/<model>.yaml      pmoves/config/model_nexus.yaml
-              context_window: 8192                        (generated block only)
-              embedding:
-                max_input_tokens: 8192
-                recommended_chunk_chars: 16000
-                overlap_chars: 400
-                                    ↓  one loader  pmoves/tools/model_limits.py   (new, thin)
+        ↓  pmoves_core.models.context_length   <- THE RECORD (authority)
+                │
+                ├─ tools/models/models_sync.py      -> registry.snapshot.json + preset ctx_length   [exists]
+                └─ tools/tz_registry_sync.py        -> tensorzero.toml, marker-spliced              [exists]
+                        ↓  ONE reader  (the only new thing: pmoves/tools/model_limits.py, thin)
         cipher embedding · Hi-RAG ingest · langextract · ingest_docs
-                                    ↓  mirror for querying
-                         Supabase model_registry (migration 20260115 already exists)
+
+   pmoves/configs/model-suits/*.yaml   = authored per-model config (context_window hand-copied in 14/24)
+   pmoves/config/model_nexus.yaml      = parity contract (registry_owner: supabase_model_registry)
+   both are consumers/artifacts; neither is the runtime record
 ```
 
-**Precedence, stated so it can be argued with rather than discovered:**
+**Precedence, restated against what the repo already declares** (`model_nexus.yaml:16-31`: `default_execution_lane: tensorzero`, `execution_order: [tensorzero, native_sdk, openai_compatible]`, `registry_owner: supabase_model_registry`, and exemption rules requiring explicit owner + validation evidence + parity for any other lane):
 
-1. `model_info.<arch>.context_length` from the **actually loaded runner** wins for anything we execute — it is the only number that reflects the box as configured.
-2. `max_position_embeddings` from the **HF config** is the fallback and the sanity bound: if the runner claims more than the architecture supports, the smaller one wins and the generator warns.
-3. A declared `override:` in the suit wins over both, but the generator **must** print what it overrode and why. An override that cannot state its reason is a bug.
+1. **The record is `pmoves_core.models.context_length`** — the migration's own purpose line is *"Dynamic model configuration without hardcoded values"*, and `model_nexus.yaml` names Supabase as `registry_owner`. Nothing downstream should hold the number independently.
+2. **Where the record's value comes from, in order:** `model_info.<arch>.context_length` from the **actually loaded runner** (the only figure describing the box as configured) → `max_position_embeddings` from **HF `config.json`** as bound and fallback (if the runner claims more than the architecture allows, the smaller wins and the sync warns) → a declared override, which must print what it overrode and why.
+3. **Generated artifacts are marked, not merged.** TOML carries `# BEGIN REGISTRY-MANAGED MODELS (generated — do not hand-edit)` … `# END REGISTRY-MANAGED MODELS` today (`tensorzero.toml:1886` / `:1934`, written by `tz_registry_sync.py`). Suits should follow that same convention, not a new one — this doc originally proposed inventing a marker, and that was needless.
 4. No consumer may hold a literal. If a consumer needs a fallback, it asks the loader and the loader says `unknown`, which is a loud state rather than a quiet 2000.
 
-**Generated vs authored:** the generator owns only a marked block inside each suit (`# BEGIN GENERATED: context` … `# END GENERATED: context`). Prose, resonance, prompt style and every human-authored field is never rewritten — the same reason `AGENTS.md` rule-sections use `<!-- BEGIN/END BYTEROVER RULES -->` markers in this estate already.
+**Generated vs authored:** the repo already settled this — `tz_registry_sync.py`'s docstring: *"The static file owns everything outside the marker pair; the registry owns everything inside."* The 14-of-24 `context_window` literals in `model-suits/` are exactly what that discipline exists to prevent: a hand-copied value that drifts from the registry with nothing to detect it.
 
 **Why `recommended_chunk_chars` and not tokens:** tokens are model-specific and no consumer can count them without the model's own tokenizer. `chars` is computable everywhere and only has to be *derived* from the token budget conservatively. The generator emits both, and states the ratio it used.
 
@@ -190,12 +202,18 @@ Two honesty notes on the numbers themselves:
 1. The `9` is a **name-substring match** against `.gitmodules`, not a fold-state audit — a repo can be folded under a different directory name, and a submodule path can exist while unpopulated. It is an upper bound on "unfolded", not a measurement.
 2. A verdict table is still owed. What this section provides is the *delta and its families*, not the verdicts — those need the plan's §13 checklist applied family by family, which is a separate pass, not a table I can generate honestly from a name list.
 
-## 7. Decisions this needs from the operator
+## 7. Decisions — three are answered by the docs, one is genuinely open
 
-1. **Generator home** — `pmoves/tools/model_context_sync.py` (new) vs extending the `models_sync.py` that `tensorzero.toml` already cites but which does not exist. Creating the cited name fixes a dangling reference; creating a new name adds a second one.
-2. **Suit vs nexus as the write target** — suits are the documented schema, `model_nexus.yaml` is what currently loads. Writing both is safest and needs a stated precedence; writing one leaves the other stale.
-3. **Which backend is the authority for embeddings on this node** — `host.docker.internal:11434` truncates silently, TensorZero is the declared backend. If TZ is authoritative, the Ollama fallback should carry the same guard or be removed.
-4. **HF org/visibility for the three datasets** — public (a contribution) vs private (a dataset of your personas). This one changes the design, not just a flag.
+**ANSWERED BY THE REPO (do not re-decide):**
+
+1. **Generator home — neither new file.** Extend the pair that exists: `models_sync.py` (registry → snapshot/presets, already SELECTs `context_length`) and `tz_registry_sync.py` (registry → TOML, marker-spliced). The only new component is a thin **reader** (`model_limits.py`) because the number currently stops at a sort key. `model_nexus.py` remains genuinely absent, and nothing needs it: `model_nexus.yaml` is a parity contract, not a loader.
+2. **Write target — the database.** `model_nexus.yaml:18` `registry_owner: supabase_model_registry`; migration `20260115_model_registry.sql` exists to remove hardcoded values and already defines `pmoves_core.models.context_length INTEGER` commented *"Maximum context window in tokens"*. Suits and `model_nexus.yaml` are artifacts and contracts. Writing both is right; writing either as the authority is drift.
+3. **Embedding authority — TensorZero.** `default_execution_lane: tensorzero`; `execution_order` puts native SDK / OpenAI-compatible lanes *after* it; `exemption_rules` demand an explicit owner, validation evidence and observability parity for any lane that bypasses it. And `LLM_GATEWAY_ENTRY_POINT_DECISION_2026-12-30.md §6` records the operator decision: *"Keep the current topology. TensorZero is the entry point."*
+   **Consequence for cipher:** `embedOllama()` is an **undeclared exemption** — no owner, no parity evidence — and it is precisely the path that truncates silently. It must either carry the same size guard and be declared in `model_nexus.yaml` as an exempted lane, or be removed in favour of TensorZero only. That is a code decision with a documented basis, not a preference.
+
+**STILL OPEN (needs the operator):**
+
+4. **HF org/visibility for the three datasets** — public contribution vs private. No doc states a policy. What the docs *do* establish is that HF has so far been a **catalog source** (`hf_update_tensorzero.py`, `hf_model_setup.py`, and the registry's `POST /api/models/{id}/enrich-hf` which pulls `config.json` for dimensions) — nothing in this tree has ever **published** to the Hub except `hf_model_onboard.py`'s card fragment and `persona_framework` upsert. Recommendation, argued from MOF P2 (*"selective permeability is a feature — not everything should be visible to everything"*) rather than invented policy: private org datasets by default, with an explicit public subset only where the artifact is a contribution rather than identity material. Persona shapes and anchors are identity material.
 
 ## Provenance
 
