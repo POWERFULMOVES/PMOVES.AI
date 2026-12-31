@@ -238,3 +238,86 @@ Until it is settled, `make -C pmoves skills-parity --strict` will exit non-zero,
 correct behaviour: the gate should not pass while a harness that the projector claims to serve
 sees none of the canonical set.
 
+### Governance review, 2026-12-31 — the fork's AGENTS.md, the submodule age, and two in-flight PRs
+
+The kilo question above was framed as a local a/b choice. It is not: the repo has already opened
+PRs that govern it, and the submodule's AGENTS.md has never conformed. Measured, in order of how
+much it changes the plan.
+
+**1. `skills/PMOVES-skills/AGENTS.md` does not follow the PMOVES spec — and neither does upstream.**
+
+```
+  spec, from pmoves/AGENTS.md:1-8
+    agents.md open format + three canonical sections —
+      ## Dev environment tips · ## Testing instructions · ## PR instructions
+    PMOVES extensions marked inline as  <!-- PMOVES-EXT: <name> -->
+
+  skills/PMOVES-skills/AGENTS.md:1-3
+    "# AGENTS.md / This file provides guidance to AI coding agents working on the `skills` CLI codebase."
+    canonical sections present:  0 / 3
+
+  origin/HEAD (ef72eec, 2026-12-16):  canonical sections present:  0 / 3
+```
+
+So this is **not a local regression** — the fork inherited vercel-labs' own AGENTS.md and never
+adopted the PMOVES format. The fix belongs in `PMOVES-skills`, as a PR against that repo, and it is
+the thing that makes the submodule's doc legible to a cold-start agent at all.
+
+**2. The submodule is 51 commits behind, and carries 3 local commits upstream does not have.**
+
+```
+  checkout   988999b  2026-09-17
+  origin/HEAD ef72eec 2026-12-16      behind 51 · ahead 3
+
+  the 3 local commits are the Comfy fork work:
+    65dfaba feat(skills): fork the Comfy agent skills for PMOVES customization
+    0fd0db0 docs(readme): vendored-upstream boundary for comfy fork
+    988999b Merge pull request #1 from POWERFULMOVES/feat/fork-comfy-skills
+```
+
+Which means a `git submodule update --remote` is **wrong** here — it is a merge, not a fast-forward,
+or the Comfy fork work is lost. And upstream has since gained the skill the operator asked about:
+`skills/devops/floo-pr-review/SKILL.md`. Periodic upstream review is therefore not housekeeping; it
+is how `floo-pr-review` reaches this node at all.
+
+**3. Two open PRs govern the kilo decision.**
+
+```
+  #3686  chore(submodules): move the five skill submodules from skills/ to repo root   MERGEABLE
+         rewrites: .gitmodules · pmoves/configs/skill-pairings.yaml · submodule_skill_registry.json
+         -> the path I used, `skills/PMOVES-skills/skills/find-skills/SKILL.md`, becomes
+            `PMOVES-skills/skills/find-skills/SKILL.md`. Every skill-pairings entry touching a
+            skill submodule must be rebased onto that scheme in the same pass.
+
+  #3698  feat(identity): register Antigravity IDE/CLI harnesses, ACP bridge, and skills parity   MERGEABLE  (2026-12-31)
+         rewrites: pmoves/tools/skills_parity.py · pmoves/tests/test_skills_parity.py
+                   agent_registry.yaml · identity_vocabulary.yaml · acp_registry_map.json
+                   agent-teams.yaml · TAC_HARNESS_OVERLAY_MAP.md
+         -> registers three more harnesses (antigravity, antigravity-cli, gemini-cli), so the
+            parity denominator grows and the 41 above is measured against a base this PR moves.
+            It also owns skills_parity.py, so ANY kilo change there conflicts with it today.
+```
+
+**Resolved answer to the a/b question:** pick **a — project canonical skills into `.kilocode/skills`
+as gitignored copies** — and land it in `pmoves/scripts/pm-skills-project.sh`, **not** in
+`skills_parity.py`. Two reasons, one architectural and one procedural:
+
+- Architectural, and it is the operator's own rule: a thin client should not have to know which
+  harness owns which skill. Native-only kilo means every ESP32-class caller has to reason about
+  harness ownership before it can address a skill, which is exactly the harness-gating the MOF
+  framing rejects.
+- Procedural: the projector is not in #3698's file list, so this change is conflict-free today;
+  `skills_parity.py` is, so option b must wait for that PR to land or be folded into it.
+
+**Sequence this implies:**
+
+```
+  1  land the projection fix in pm-skills-project.sh (conflict-free now), re-run parity
+  2  fold the kilo contract note into #3698's review thread rather than editing skills_parity.py
+  3  open the AGENTS.md conformance PR against POWERFULMOVES/PMOVES-skills (3 canonical sections
+     + PMOVES-EXT markers), because upstream has not adopted the format
+  4  merge-bump the submodule 51 commits forward, preserving the 3 Comfy-fork commits — a merge,
+     not `--remote` — which is also how floo-pr-review arrives
+  5  when #3686 lands, rebase every skill-pairings path onto the root-level submodule scheme
+```
+
