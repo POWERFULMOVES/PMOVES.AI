@@ -54,6 +54,27 @@ Two names in that list are **routing or observing layers**, which is exactly Ten
 
 So the honest statement is: **TensorZero is one of at least three routing candidates, and one of at least two verification candidates, and none of the alternatives has been read.** That is the puzzle.
 
+### 1.1 A fourth metadata source nobody listed: LiteLLM's own model_info
+
+Found in `PMOVES-transcribe-and-fetch/backend/app/utils/llm_registry_service.py:176-178` while chasing the chunking contract:
+
+```python
+context_window = model_info.get("max_input_tokens")
+if context_window is None:
+    context_window = model_info.get("max_tokens")   # Common fallback field name
+```
+
+`model_info` there is LiteLLM's model metadata. So the estate already has **four** places a context window can come from, and three of them are machine-readable catalogs rather than hand-written YAML:
+
+| source | shape | written by hand? |
+|---|---|---|
+| `pmoves_core.models.context_length` (Supabase) | INTEGER column + `metadata` JSONB | no — registry row |
+| Ollama `/api/show` → `model_info.<arch>.context_length` | JSON | no — the loaded runner |
+| HF `config.json` → `max_position_embeddings` | JSON | no — the model itself |
+| **LiteLLM `model_info.max_input_tokens`** | Python dict via the provider catalog | no — provider catalog |
+
+Consequence for the puzzle: "who owns the number" is not a choice between TensorZero and Ollama. It is a *reconciliation* across four catalogs that already disagree silently. Whatever the route layer turns out to be, it will be the place those four get compared — which is a stronger argument for keeping a gateway in the route layer than any vendor preference.
+
 ---
 
 ## 2. The layer map — seven capabilities, named candidates, exploration status
@@ -63,7 +84,7 @@ This is the untangling frame: a tool supersedes another only if it occupies the 
 | layer | what it must own | candidates | status |
 |---|---|---|---|
 | **Serve** | tokens out of weights onto a socket | Ollama (host, `-c 8192`) · vLLM (`pmoves-vllm`, exited 137) · `PMOVES-vllm-production-stack` · `PMOVES-vllm-daily` | Ollama **live and measured**; vLLM **code fix landed** (`4496f91e8`) but container dead on this host |
-| **Route** | pick a provider per request; alias resolution | TensorZero (`:3000`, configured) · LiteLLM (in-process lib) · `Pmoves-vllm-router` · `Pmoves-vllm-projects-guidellm` | TZ **configured and running**; the other three **unread** |
+| **Route** | pick a provider per request; alias resolution; **and reconcile the four context-window catalogs** (§1.1) | TensorZero (`:3000`, configured) · LiteLLM (in-process lib, already supplies `model_info`) · `Pmoves-vllm-router` · `Pmoves-vllm-projects-guidellm` | TZ **configured and running**; LiteLLM **in use as a metadata source** at `llm_registry_service.py:176`; the other two **unread** |
 | **Verify** | prove a provider behaves as declared | MiniMax provider verifier · TZ observability/metrics | verifier **unread**; TZ claims the lane in `model_nexus.yaml` |
 | **Embed** | text/image → vector, with a size contract | Ollama `qwen3-embedding:4b` (truncating at 8192) · TZ `qwen3_embedding_4b_local` · CLIP/CONCH multimodal (235/41 files) · agentjev/deberta/needle | one dense model live; **the size contract does not exist anywhere** |
 | **Fine-tune** | produce or adapt weights | Unsloth (43 files) · DeepSeek recipes (`recipe`, `smallpond`, `Engram`, `EPLB`, `DeepSpec`) · `Pmoves-vllm-llm-compressor` | **entirely unread** as a layer |

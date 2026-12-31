@@ -125,13 +125,33 @@ So the answer to *"should live where it needs to ... not hard coded"* is not a n
 
 **Generated vs authored:** the repo already settled this — `tz_registry_sync.py`'s docstring: *"The static file owns everything outside the marker pair; the registry owns everything inside."* The 14-of-24 `context_window` literals in `model-suits/` are exactly what that discipline exists to prevent: a hand-copied value that drifts from the registry with nothing to detect it.
 
-**Why `recommended_chunk_chars` and not tokens:** tokens are model-specific and no consumer can count them without the model's own tokenizer. `chars` is computable everywhere and only has to be *derived* from the token budget conservatively. The generator emits both, and states the ratio it used.
+**THIRD CORRECTION — the chunk contract already exists, and it is tokens, not characters.** An earlier draft of this doc proposed a character budget (8000 chars / 400 overlap) on the reasoning that "no consumer can count tokens without the model's tokenizer". The estate already answered that, in `PMOVES-transcribe-and-fetch`:
+
+```
+backend/app/crawl4ai_fetcherback.py:430-433
+    LLMExtractionStrategy(..., apply_chunking=True, chunk_token_threshold=3000)
+backend/app/tests/test_crawl4ai_fetcher_llmconfig.py:397-399
+    asserts the defaults: extraction_type='block', apply_chunking=True, chunk_token_threshold=3000
+backend/app/utils/llm_logging.py:178-179
+    "chunk_token_threshold_setting": 1000, "chunk_overlap_rate_setting": 0.1
+backend/app/main.py:242-266, 547-560
+    tiktoken cl100k_base; when tiktoken is absent the code logs
+    "Token counting will be estimated" and proceeds — the fallback is DECLARED, not hidden
+backend/app/transcribe1.py:733
+    media side chunks by TIME (5 min / 300 000 ms), not tokens — a different axis, kept separate
+backend/app/pmoves_upserter.py:165,252
+    transcript text chunks by SEGMENT/SECTION, not by window — a third axis
+```
+
+So the vocabulary is **tokens + an overlap RATE**, the budget is **3000**, the rate is **0.1**, and the tokenizer has an explicit *estimated* mode. Cipher should speak that language rather than invent a charset: 3000 tokens also sits comfortably inside the 8192 window of the embedding model actually running here, with ~5k of headroom for estimate error. `countTokens()` therefore ships with the chars/4 estimate as its default and a documented swap point for a real tokenizer — the same posture as `main.py:266`.
+
+What remains genuinely open is only the *transport* (source artifact vs env vs HTTP), not the contract.
 
 ### 4.2 Consumers
 
 | consumer | change |
 |---|---|
-| cipher `src/pmoves/embedding.ts` | split per `max_input_tokens`, embed each piece, mean-pool, L2-normalise, record chunk count + backend in the Qdrant payload |
+| cipher `src/pmoves/embedding.ts` | split by `chunk_token_threshold` (3000) with `chunk_overlap_rate` (0.1) — the transcribe-and-fetch contract — embed each piece, mean-pool, L2-normalise, record chunk count + backend in the Qdrant payload |
 | Hi-RAG ingest | same budget, same helper — one number, not two |
 | `langextract/providers/rule.py` | `LANGEXTRACT_MAX_CHUNK_CHARS` default becomes the loader value; env var becomes an override, not the source |
 | `tools/ingest_docs.py` | reads the loader; its 2000 stays as the fallback only if the model is unknown |
