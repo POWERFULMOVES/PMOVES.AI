@@ -2196,7 +2196,14 @@ services:
     - CLAP_MODEL_REVISION=${CLAP_MODEL_REVISION:-main}
     - CLAP_DEVICE=${CLAP_DEVICE:-cpu}
     - CLAP_EMBED_PORT=8108
-    - NATS_URL=${NATS_URL:-}
+    # NOT ${NATS_URL:-}: the shared NATS_URL in the applied tier env is a HOST-side value
+    # (nats://…@localhost:4222). Inside this container localhost is the container itself, so
+    # the NATS responder blocked on ConnectionRefused at startup and the service never bound
+    # :8108 — /healthz answered 000 while the container reported 'health: starting'. Measured
+    # 2026-12-31; the working extract-worker gets nats://…@nats:4222 from the WORKER tier.
+    # Empty disables NATS (see config.py) so embedding works standalone; set CLAP_NATS_URL to
+    # the in-network broker with credentials to enable the geometry-bus responder.
+    - NATS_URL=${CLAP_NATS_URL:-}
     - MODEL_REGISTRY_URL=${MODEL_REGISTRY_URL:-http://model-registry:8110}
     - PMOVES_NETWORKS=pmoves_api,pmoves_bus,pmoves_external
     - HF_HOME=/cache/huggingface
@@ -6588,8 +6595,14 @@ volumes:
   agent-zero-playwright-tmp: {}  # Playwright browser cache for agent-zero (/a0/tmp/playwright)
   pmoves-ollama-models: {}
   hi-rag-gpu-hf-cache: {}  # HuggingFace model cache for Qwen3-Reranker-4B (persists across restarts)
-  multimodal-hf-cache: {}  # CLIP (768) + CLAP (512) weights, pre-pulled host-side because the
-                           # clip/clap images carry no CA bundle — see the clip-embed block
+  multimodal-hf-cache:
+    # Pinned, and not decorative: without `name:` compose prefixes the project
+    # ("pmoves_multimodal-hf-cache"), so a correctly seeded volume sat next to an EMPTY
+    # one that was the one actually mounted. Measured 2026-12-31: container had
+    # HF_HOME=/cache/huggingface with nothing under it, and transformers reported
+    # "Can't load image processor ... containing a preprocessor_config.json" while the
+    # weights were present in a sibling volume.
+    name: pmoves-multimodal-hf-cache
   comfy-watcher-output: {}
   comfy-watcher-state: {}
   llama-results: {}
