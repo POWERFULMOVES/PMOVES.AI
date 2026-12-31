@@ -4315,6 +4315,41 @@ qdrant-provision-cipher: ## Provision the Qdrant collection Cipher Memory writes
 		python:3.11-slim@sha256:a3ab0b966bc4e91546a033e22093cb840908979487a9fc0e6e38295747e49ac0 \
 		python3 -u /scripts/provision_qdrant_cipher_memory.py
 
+.PHONY: qdrant-provision-multimodal
+qdrant-provision-multimodal: ## Provision the CLIP (768d) + CLAP (512d) Qdrant collections (idempotent)
+	@# clip-embed and clap-embed serve embeddings but had nowhere to persist them: the store
+	@# held only 2560-d collections, and Qdrant fixes a collection's dense size at creation, so
+	@# 768 and 512 could never land in either. Created eagerly rather than on first write,
+	@# because the sibling provision_qdrant_pmoves_chunks_qwen3.py has NO Make target and, by
+	@# its own post-mortem, has therefore never run.
+	@echo "🖼  🔊 Provisioning Qdrant collections for CLIP + CLAP..."
+	@export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'; $(LOAD_ENV_SHARED); docker run --rm --network pmoves_data \
+		-v "$(CURDIR)/scripts:/scripts:ro" \
+		-e PYTHONDONTWRITEBYTECODE=1 \
+		-e QDRANT_URL=$${QDRANT_URL:-http://qdrant:6333} \
+		-e QDRANT_API_KEY=$${QDRANT_API_KEY:-} \
+		-e CLIP_EMBED_DIM=$${CLIP_EMBED_DIM:-768} \
+		-e CLAP_EMBED_DIM=$${CLAP_EMBED_DIM:-512} \
+		-e QDRANT_WAIT_SECONDS=$${QDRANT_WAIT_SECONDS:-60} \
+		-e QDRANT_RECREATE_ON_MISMATCH=$${QDRANT_RECREATE_ON_MISMATCH:-false} \
+		python:3.11-slim@sha256:a3ab0b966bc4e91546a033e22093cb840908979487a9fc0e6e38295747e49ac0 \
+		python3 -u /scripts/provision_qdrant_multimodal.py
+
+.PHONY: qdrant-verify-multimodal
+qdrant-verify-multimodal: ## Provision + round-trip a probe through both multimodal collections
+	@# Answers "can these collections serve what the embedders send?" with a synthetic unit
+	@# vector, so it works on a node whose CLIP/CLAP weights are absent.
+	@export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'; $(LOAD_ENV_SHARED); docker run --rm --network pmoves_data \
+		-v "$(CURDIR)/scripts:/scripts:ro" \
+		-e PYTHONDONTWRITEBYTECODE=1 \
+		-e QDRANT_URL=$${QDRANT_URL:-http://qdrant:6333} \
+		-e QDRANT_API_KEY=$${QDRANT_API_KEY:-} \
+		-e CLIP_EMBED_DIM=$${CLIP_EMBED_DIM:-768} \
+		-e CLAP_EMBED_DIM=$${CLAP_EMBED_DIM:-512} \
+		-e QDRANT_WAIT_SECONDS=$${QDRANT_WAIT_SECONDS:-60} \
+		python:3.11-slim@sha256:a3ab0b966bc4e91546a033e22093cb840908979487a9fc0e6e38295747e49ac0 \
+		python3 -u /scripts/provision_qdrant_multimodal.py --self-test
+
 .PHONY: qdrant-verify-cipher
 qdrant-verify-cipher: ## Provision + round-trip a probe through the Cipher collection (dense + BM25 + RRF)
 	@# Answers "can this collection serve what embedding.ts asks of it?" without
