@@ -143,5 +143,26 @@ Consequences:
 ## Provenance
 
 Operator correction, 2026-12-30T20:56:08Z. Supporting measurements: `chit-tour/index.html` (1,001 lines, Poincaré ×14);
-`PMOVESCHIT.md` line citations above; `THIRD_ANCHOR_DOCTRINE.md` opening. Unsigned pending Cipher
-attestation.
+`PMOVESCHIT.md` line citations above; `THIRD_ANCHOR_DOCTRINE.md` opening.
+
+**Attested** 2026-12-31T12:58:39Z as `spark-keel`, signing card `00000000-0000-4000-8000-000000000058`:
+
+```
+agent_id       spark-keel
+display_name   KEEL
+glyph / colour ⊥ / #8A8170        <- registry loaded, NOT the ◆ / #7C3AED fallback
+signature      HMAC-SHA256  X2ZNr20HbBX50kXu48UDWfIfSQ0+n2FKPf4EjWGHSmY=
+trail log      pmoves/docs/logs/graphiti_signed_latest.json (gitignored; regenerate with
+               make -C pmoves sign-trail AGENT=spark-keel SUMMARY="...")
+cipher record  elgk0W4GE9PX       (category=decision, agentId=spark-keel, embedded=true)
+lane commit    5273b837d          keel/node-resident-memory-mirror
+```
+
+The glyph and colour are the load-bearing part of this record, not decoration. `tools/sign_trail.py`
+documents that under a bare `uv run` its yaml import failed inside a `try/except: pass`, so signatures
+were emitted with the default presentation (◆ / #7C3AED) while the HMAC remained perfectly valid —
+provenance misattributing at the presentation layer with no warning. `⊥ / #8A8170` is therefore
+evidence that the registry actually loaded for this signature; a default glyph would not have been.
+
+Under §8 this row is a presence record, not an access-control artefact: KEEL was here, at this
+timestamp, and made these particular choices.
