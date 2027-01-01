@@ -5,6 +5,29 @@ description: Move uncommitted PMOVES.AI lane work off a shared/foreign branch on
 
 # PMOVES.AI — lane security, register discipline, PR review gate
 
+## Session start — before anything else
+
+```bash
+make -C pmoves cipher-identity AGENT=<your-agent-id>
+# expect:  signing card yes · cipher mode per-agent · writes land as <agent-id>
+```
+
+Run this **first**, not last. On 2026-12-31 a full session of embedding, Qdrant, skills and provider
+work ran with no `agent_checkpoint` because this check was never made at the top — and it would have
+passed: the card was live the whole time. The capability was there; the habit was not.
+
+Two failure modes it catches:
+
+- `signing card: no` — the token outlives the authority that issued it. Stop and mint before writing,
+  because nothing this lane produces is durable until it is signed.
+- `cipher mode` not `per-agent` — writes are landing under the wrong identity, and every memory row
+  you create will need a re-home later.
+
+Close the session with a checkpoint through the same path. Remember the real ceiling: cipher bounds
+**every write at 10,000 characters** (`memory-manager.ts:21`), ~2,500 tokens, so a checkpoint is a
+dense summary — what was done, decided, blocked, next — plus paths to the handoffs, never a
+transcript.
+
 ## When to use
 
 - Your lane's uncommitted edits are sitting in a working tree whose branch belongs to another lane.
