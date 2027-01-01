@@ -14,7 +14,7 @@ def orin_load() -> int | None:
     """Orin integrated GPU load in per mille; no counter means unknown, not idle."""
     for path in GPU_LOAD:
         try:
-            value = int(Path(path).read_text())
+            value = int(Path(path).read_text(encoding='utf-8'))
             if 0 <= value <= 1000:
                 return value
         except (OSError, ValueError):
@@ -25,7 +25,7 @@ def orin_load() -> int | None:
 def sample() -> dict:
     """Use live kernel counters, never the hardware detector's fallback profile."""
     mem = dict(re.findall(r'^(MemTotal|MemAvailable):\s+(\d+) kB',
-                          Path('/proc/meminfo').read_text(), re.M))
+                          Path('/proc/meminfo').read_text(encoding='utf-8'), re.M))
     total = int(mem['MemTotal']) // 1024
     available = int(mem['MemAvailable']) // 1024
     cpus = len(os.sched_getaffinity(0))

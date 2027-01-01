@@ -93,7 +93,7 @@ def preview(request: WorkRequest | None = None) -> list[str]:
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
             raise ValueError('invalid node list')
         vocab = load_vocabulary()
-        policy = yaml.safe_load((ROOT / 'pmoves/config/operator_nodes.yaml').read_text())['nodes']
+        policy = yaml.safe_load((ROOT / 'pmoves/config/operator_nodes.yaml').read_text(encoding='utf-8'))['nodes']
         ids = [canonical_node(r.get('node_id'), vocab) for r in rows]
         counts = Counter(ids)
         lines = []
