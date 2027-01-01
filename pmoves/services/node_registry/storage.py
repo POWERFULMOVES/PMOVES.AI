@@ -29,13 +29,16 @@ def naive_utc(value: datetime) -> datetime:
     already in the store's convention, and rewriting it would move a value
     the publisher meant literally.
 
-    The store's own clock (`datetime.now()`) is naive LOCAL time. On the
-    fleet's UTC containers the two agree; on a developer host in another
-    zone the staleness window shifts by that zone's UTC offset.
+    The store clock also uses naive UTC, even on non-UTC hosts.
     """
     if value.tzinfo is None:
         return value
     return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def utc_now() -> datetime:
+    """Use the same naive UTC clock for register, heartbeat expiry and cleanup."""
+    return naive_utc(datetime.now(timezone.utc))
 
 
 # Constants
@@ -152,16 +155,17 @@ class NodeRecord:
     last_heartbeat: datetime
     heartbeat_count: int = 0
     status: str = "online"  # online, busy, draining, offline
+    capacity_preview: Optional[dict] = None  # ephemeral observation, never allocation
 
     @property
     def is_stale(self) -> bool:
         """Check if node record is stale (no recent heartbeat)."""
-        return datetime.now() - self.last_heartbeat > timedelta(seconds=STALE_HEARTBEAT_SECONDS)
+        return utc_now() - self.last_heartbeat > timedelta(seconds=STALE_HEARTBEAT_SECONDS)
 
     @property
     def is_offline(self) -> bool:
         """Check if node should be considered offline."""
-        return datetime.now() - self.last_heartbeat > timedelta(seconds=OFFLINE_HEARTBEAT_SECONDS)
+        return utc_now() - self.last_heartbeat > timedelta(seconds=OFFLINE_HEARTBEAT_SECONDS)
 
 
 class InMemoryNodeStore:
@@ -190,7 +194,7 @@ class InMemoryNodeStore:
         Returns:
             Created or updated NodeRecord
         """
-        now = datetime.now()
+        now = utc_now()
         node_id = capabilities.node_id
 
         if node_id in self._nodes:
@@ -198,7 +202,9 @@ class InMemoryNodeStore:
             record = self._nodes[node_id]
             record.capabilities = capabilities
             record.last_heartbeat = now
-            record.status = "online"
+            if record.status not in ('draining', 'busy'):
+                record.status = "online"
+            record.capacity_preview = None
         else:
             # New node registration
             record = NodeRecord(
@@ -256,7 +262,7 @@ class InMemoryNodeStore:
         Returns:
             List of online NodeRecords
         """
-        now = datetime.now()
+        now = utc_now()
         return [
             record
             for record in self._nodes.values()
@@ -278,7 +284,8 @@ class InMemoryNodeStore:
 
         record.last_heartbeat = heartbeat.timestamp
         record.heartbeat_count += 1
-        record.status = heartbeat.status
+        if record.status != 'draining':
+            record.status = heartbeat.status
 
         # Update dynamic capability fields
         record.capabilities.available_cpu_slots = (
@@ -336,7 +343,7 @@ class InMemoryNodeStore:
         Returns:
             Number of nodes removed
         """
-        now = datetime.now()
+        now = utc_now()
         stale_ids = [
             node_id
             for node_id, record in self._nodes.items()
@@ -373,6 +380,10 @@ class InMemoryNodeStore:
         """
         records = await self.list_online() if online_only else await self.list_all()
 
+        if online_only:
+            records = [r for r in records if r.status == 'online' and r.capabilities.is_online
+                       and not r.capabilities.is_draining]
+
         if tier:
             records = [r for r in records if r.capabilities.tier.value == tier]
 
@@ -393,7 +404,7 @@ class InMemoryNodeStore:
         Returns:
             Dictionary with stats
         """
-        now = datetime.now()
+        now = utc_now()
         total = len(self._nodes)
         online = sum(
             1 for r in self._nodes.values() if now - r.last_heartbeat <= self._stale_threshold
@@ -535,8 +546,8 @@ class SupabaseNodeStore(InMemoryNodeStore):
 
                     record = NodeRecord(
                         capabilities=capabilities,
-                        registered_at=registered_at or datetime.now(),
-                        last_heartbeat=last_heartbeat or datetime.now(),
+                        registered_at=registered_at or utc_now(),
+                        last_heartbeat=last_heartbeat or utc_now(),
                         heartbeat_count=row.get("heartbeat_count", 0),
                         status=row.get("status", "online"),
                     )
@@ -801,13 +812,17 @@ class SupabaseNodeStore(InMemoryNodeStore):
                     if capabilities.node_id not in self._nodes:
                         self._nodes[capabilities.node_id] = NodeRecord(
                             capabilities=capabilities,
-                            registered_at=self._parse_datetime(row.get("registered_at")) or datetime.now(),
-                            last_heartbeat=self._parse_datetime(row.get("last_heartbeat")) or datetime.now(),
+                            registered_at=self._parse_datetime(row.get("registered_at")) or utc_now(),
+                            last_heartbeat=self._parse_datetime(row.get("last_heartbeat")) or utc_now(),
                             heartbeat_count=row.get("heartbeat_count", 0),
                             status=row.get("status", "online"),
                         )
 
-                    records.append(self._nodes[capabilities.node_id])
+                    cached = self._nodes[capabilities.node_id]
+                    if online_only and (cached.status != 'online' or not cached.capabilities.is_online
+                                        or cached.capabilities.is_draining):
+                        continue
+                    records.append(cached)
                 except Exception as e:
                     logger.warning(f"Failed to parse node {row.get('node_id')}: {e}")
 

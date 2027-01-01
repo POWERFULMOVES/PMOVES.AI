@@ -132,6 +132,17 @@ async def register_with_service_registry(port: int = 0, health_url: Optional[str
     return False
 
 
+def capacity_observation() -> dict:
+    """Opt in to preview telemetry only; failure leaves a normal presence announcement."""
+    if os.environ.get('PMOVES_MESH_TELEMETRY') != '1' or not os.environ.get('NODE_NAME'):
+        return {}
+    try:
+        from resource_detector.telemetry import sample
+        return {'capacity_preview': sample()}
+    except (ImportError, OSError, AttributeError, ValueError, KeyError, OverflowError):
+        return {}
+
+
 async def announce_loop(nc):
     """Main announcement loop - announces via NATS and Service Registry."""
     while True:
@@ -183,6 +194,7 @@ async def announce_loop(nc):
             "peers": [p for p in peer_raw.split(",") if p],
             "health": {"status": "announcing"},
         }
+        msg_v2.update(capacity_observation())
         await nc.publish(MESH_ANNOUNCE_SUBJECT_V2, json.dumps(msg_v2).encode())
 
         # Service Registry registration for multi-host discovery

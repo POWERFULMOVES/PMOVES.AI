@@ -1,0 +1,4 @@
+# Add to requirements-lite.txt for local mesh and CHIT readiness, not model serving.
+httpx>=0.27,<1.0
+nats-py>=2.12.0
+cryptography>=46.0.6

@@ -64,3 +64,40 @@ node-registry-down: ## Stop and remove node-registry
 up-model-management: up-node-registry
 
 down-model-management: node-registry-down
+
+.PHONY: mesh-preview
+mesh-preview: ## Preview fresh per-node capacity; REQUEST=1 reads a WorkRequest from stdin
+	@cd .. && $(PYTHON) -B -m pmoves.tools.mesh_preview $(if $(filter 1,$(REQUEST)),--request,)
+
+.PHONY: mesh-profile mesh-workflows
+mesh-profile: ## Local counters only; optional WORKFLOW=id WINDOW=seconds labels an observation
+	@cd .. && $(PYTHON) -B -m pmoves.tools.mesh_profile $${WORKFLOW:+--workflow="$$WORKFLOW"} --seconds="$${WINDOW:-0}"
+
+mesh-workflows: ## Inventory HEAD Creator workflow and Flute provider IDs without executing them
+	@cd .. && $(PYTHON) -B -m pmoves.tools.mesh_profile --inventory
+
+.PHONY: mesh-verify-local
+mesh-verify-local: ## Check this host's counters and offline mesh tests without fleet access
+	@cd .. && $(PYTHON) -B -m pmoves.tools.mesh_verify_local
+
+# Separate project and network namespace, never the fleet DC/STACK_FILES overlays.
+override EDGE_SANDBOX_DC := docker --host unix:///var/run/docker.sock compose --env-file /dev/null -p pmoves-edge-sandbox -f docker-compose.edge-sandbox.yml
+.PHONY: edge-sandbox-up edge-sandbox-check edge-sandbox-down edge-fleet-check
+edge-sandbox-up: ## Run only isolated NATS and node registry on a local Linux engine
+	@$(EDGE_SANDBOX_DC) config --quiet
+	@$(EDGE_SANDBOX_DC) up --build --wait --wait-timeout 90 bus registry
+
+edge-sandbox-check: ## Verify isolated announcement delivery via the registry HTTP API
+	@$(EDGE_SANDBOX_DC) exec -T registry python -B - < tools/edge_sandbox_probe.py
+
+edge-sandbox-down: ## Stop sandbox containers and discard transient state
+	@$(EDGE_SANDBOX_DC) down
+
+edge-fleet-check: env-bootstrap-edge-check ## Verify preinstalled fleet credentials offline; no download or launch
+	@test -s env.shared || { echo 'Fleet held: env.shared not provisioned'; exit 1; }
+	@$(MAKE) --no-print-directory chit-provenance-check ARGS='--offline --strict'
+	@$(MAKE) --no-print-directory secrets-ensure-check secrets-nats-check secrets-jwt-check auth-alignment-strict
+
+.PHONY: edge-sandbox-status
+edge-sandbox-status: ## Report sandbox container state without inspecting fleet services
+	@$(EDGE_SANDBOX_DC) ps --all --format '{{.Service}} {{.State}} {{.Health}}'

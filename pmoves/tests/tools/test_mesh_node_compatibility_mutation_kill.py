@@ -191,11 +191,11 @@ M11_NEW = '            return datetime.fromisoformat(raw.replace("Z", "+00:00"))
 # M12 -- the HTTP heartbeat endpoint stops normalising its timestamp.
 M12_OLD = """                timestamp=naive_utc(
                     datetime.fromisoformat(
-                        payload.get("timestamp", datetime.now().isoformat())
+                        payload.get("timestamp", utc_now().isoformat())
                     )
                 ),"""
 M12_NEW = """                timestamp=datetime.fromisoformat(
-                    payload.get("timestamp", datetime.now().isoformat())
+                    payload.get("timestamp", utc_now().isoformat())
                 ),"""
 
 # M13 -- the validator reads only the FIRST JSON object of the capture.

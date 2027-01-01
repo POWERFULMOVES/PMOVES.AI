@@ -4009,3 +4009,19 @@ VILLAGE RULE: delivery delegated to a delivery-agent body; control and memory ar
 - `2026-12-27T08:18:45Z` CLAIM `pmoves-hermes-elder` branch: `docs/register-wave-zero-1106` · **TTL 48h (expires `2026-12-29T08:18:45Z`)** · scope: WAVE-ZERO lane renewal - merge campaign in progress (board #409-#419); automated renewal via cron
 - `2026-12-29T09:02:01Z` CLAIM `pmoves-hermes-elder` branch: `docs/register-wave-zero-1106` · **TTL 48h (expires `2026-12-31T09:02:01Z`)** · scope: WAVE-ZERO lane renewal - merge campaign in progress (board #409-#419); automated renewal via cron
 - `2026-12-31T09:38:24Z` CLAIM `pmoves-hermes-elder` branch: `docs/register-wave-zero-1106` · **TTL 48h (expires `2027-01-02T09:38:24Z`)** · scope: WAVE-ZERO lane renewal - merge campaign in progress (board #409-#419); automated renewal via cron
+
+- `2027-01-01T02:51:51Z` CLAIM `agent-zero-codex` branch: `feat/edge-mesh-telemetry` · TTL 2h · isolate mesh preview, edge bootstrap and sandbox infrastructure for draft review.
+
+- `2027-01-01T02:52:41Z` RELEASE `agent-zero-codex` branch: `feat/edge-mesh-telemetry` · [ACK: delivery] Mesh preview and isolated sandbox: 10 tests and live zero-lease check passed; trail unsigned. — agent-zero-codex
+
+- `2027-01-01T02:57:28Z` CLAIM `agent-zero-codex` branch: `feat/edge-mesh-telemetry` · TTL 2h · address PR encoding ratchet findings for this branch only.
+
+- `2027-01-01T02:57:56Z` RELEASE `agent-zero-codex` branch: `feat/edge-mesh-telemetry` · [ACK: delivery] Explicit UTF-8 for all new mesh reads; 10 tests passed, unrelated test_a0_instances.py ratchet gap remains; trail unsigned. — agent-zero-codex
+
+- `2027-01-01T14:46:21Z` CLAIM `agent-zero-codex` branch: `feat/edge-mesh-telemetry` · TTL 2h · CI ratchet remediation, FlOO$ draft review and validation.
+
+- `2027-01-01T14:51:18Z` RELEASE `agent-zero-codex` branch: `feat/edge-mesh-telemetry` · [ACK: delivery] CI recovery: 298 passed and one skipped across affected suites; effective UID, ACL and mesh checks passed; no baseline relaxation; trail unsigned. — agent-zero-codex
+
+- `2027-01-01T15:35:37Z` CLAIM `agent-zero-codex` branch: `feat/edge-mesh-telemetry` · TTL 2h · #3700 Codex P2 discrete GPU headroom.
+
+- `2027-01-01T15:35:43Z` RELEASE `agent-zero-codex` branch: `feat/edge-mesh-telemetry` · [ACK: delivery] Codex P2 #3700 reproduced, held aggregate discrete GPU offers, 11 mesh checks passed; trail unsigned. — agent-zero-codex

@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any, Optional
 
 from .registry import NodeRegistry
-from .storage import naive_utc
+from .storage import naive_utc, utc_now
 from ..resource_detector.models import NodeCapabilities, NodeHeartbeat
 
 logger = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ class NodeRegistryAPI:
             return
 
         app = web.Application()
-        self._setup_routes(app)
+        self._setup_routes(app.router)
 
         self._runner = web.AppRunner(app)
         await self._runner.setup()
@@ -194,7 +194,7 @@ class NodeRegistryAPI:
                 node_id=payload["node_id"],
                 timestamp=naive_utc(
                     datetime.fromisoformat(
-                        payload.get("timestamp", datetime.now().isoformat())
+                        payload.get("timestamp", utc_now().isoformat())
                     )
                 ),
                 cpu_utilization=payload.get("cpu_utilization", 0.0),
@@ -258,11 +258,18 @@ class NodeRegistryAPI:
                     "hostname": r.capabilities.hostname,
                     "tier": r.capabilities.tier.value,
                     "status": r.status,
-                    "cpu_cores": r.capabilities.cpu_cores,
+                    "cpu_cores": r.capabilities.cpu.cores,
                     "available_cpu_slots": r.capabilities.available_cpu_slots,
                     "available_memory_mb": r.capabilities.available_memory_mb,
                     "gpu_count": len(r.capabilities.gpus),
-                    "total_gpu_vram_mb": r.capabilities.total_gpu_vram_mb,
+                    "total_gpu_vram_mb": int(r.capabilities.total_gpu_vram_gb * 1024),
+                    "available_gpu_slots": r.capabilities.available_gpu_slots,
+                    "available_vram_mb": r.capabilities.available_vram_mb,
+                    "is_draining": r.capabilities.is_draining,
+                    "is_online": r.capabilities.is_online,
+                    "capacity_preview": r.capacity_preview,
+                    "capacity_timestamp": (r.capabilities.last_heartbeat.isoformat()
+                                           if r.capabilities.last_heartbeat else None),
                     "last_heartbeat": r.last_heartbeat.isoformat() if r.last_heartbeat else None,
                     "utilization_score": r.capabilities.utilization_score,
                 }
@@ -272,7 +279,7 @@ class NodeRegistryAPI:
             return web.json_response({
                 "nodes": nodes,
                 "count": len(nodes),
-                "timestamp": datetime.now().isoformat(),
+                "timestamp": utc_now().isoformat(),
             })
 
         except Exception as e:
@@ -399,7 +406,7 @@ class NodeRegistryAPI:
 
             return web.json_response({
                 **stats,
-                "timestamp": datetime.now().isoformat(),
+                "timestamp": utc_now().isoformat(),
             })
 
         except Exception as e:
@@ -423,14 +430,7 @@ class NodeRegistryAPI:
         is_running = self.registry._running
 
         # Check NATS connection
-        nats_connected = self.registry._nc is not None
-        if self.registry._nc:
-            try:
-                # Try to get current status
-                nats_status = self.registry._nc.status
-                nats_connected = nats_status.connected
-            except Exception:
-                nats_connected = False
+        nats_connected = bool(getattr(self.registry._nc, "is_connected", False))
 
         # Check storage backend
         storage_healthy = True
@@ -452,7 +452,7 @@ class NodeRegistryAPI:
         return web.json_response({
             "status": "healthy" if is_healthy else "unhealthy",
             "service": "node-registry",
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": utc_now().isoformat(),
             "checks": {
                 "running": is_running,
                 "nats_connected": nats_connected,
@@ -509,7 +509,7 @@ class NodeRegistryAPI:
             return web.json_response({
                 "nodes": nodes,
                 "count": len(nodes),
-                "timestamp": datetime.now().isoformat(),
+                "timestamp": utc_now().isoformat(),
             })
 
         except Exception as e:
