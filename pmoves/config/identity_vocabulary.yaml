@@ -269,6 +269,14 @@ identities:
       (LEDGE) split it the same way -- a top-level signature with no active
       card behind it signs a trail with no `signing_card_id` stamp.
 
+  - canonical: agent-zero-codex
+    aliases: ["agent-zero-codex"]
+    note: External contributor in agent_registry.yaml; edge sandbox delivery lane.
+
+  - canonical: a0-cartographer
+    aliases: ["A0-CARTOGRAPHER"]
+    note: Historical register spelling from 2026-12-24. No node or signing authority inferred.
+
   - canonical: codex-gpt5
     aliases: ["CODEX-GPT5"]
     note: 30 entries, no drift. The cleanest lane in the register.

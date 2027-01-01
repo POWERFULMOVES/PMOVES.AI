@@ -38,6 +38,8 @@ from urllib.parse import urlparse
 import pytest
 import yaml
 
+from pmoves.tools.bash_resolver import resolve_bash
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PMOVES = REPO_ROOT / "pmoves"
 BASE = PMOVES / "docker-compose.base.yml"
@@ -740,7 +742,7 @@ def test_up_script_checks_the_lane_before_anything_and_starts_last():
     if shutil.which("bash") is None:
         pytest.skip("bash not available")
     text = UP_SCRIPT.read_text(encoding="utf-8")
-    assert subprocess.run(["bash", "-n", str(UP_SCRIPT)], capture_output=True, text=True).returncode == 0
+    assert subprocess.run([resolve_bash(), "-n", str(UP_SCRIPT)], capture_output=True, text=True).returncode == 0
     body = _script_body()
 
     def at(pattern: str) -> list[int]:
@@ -978,7 +980,7 @@ def test_tool_output_evals_in_strict_bash_including_an_empty_list(capsys, monkey
         monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(doc)))
         assert tool.main(["fields", "a0-spark"]) == 0
         script = probe.replace("__FIELDS__", capsys.readouterr().out)
-        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+        return subprocess.run([resolve_bash(), "-c", script], capture_output=True, text=True, timeout=60)
 
     ok = run(RENDER)
     assert ok.returncode == 0, ok.stderr
@@ -1288,19 +1290,33 @@ def test_grant_reports_a_root_owned_entry_inside_an_operator_dir_without_failing
 def test_grant_failure_shows_setfacls_own_stderr(tmp_path):
     """The informational finding: `2>/dev/null` on setfacl hid the real reason."""
     tool = _load_tool("a0_instances_grant_stderr")
-    usr, _owners = _populated(tmp_path)
-    plan = tool.grant_plan([str(usr)], OPERATOR_UID, RUNTIME_UID)
+    usr, owners = _populated(tmp_path)
+    plan = tool.grant_plan([str(usr)], OPERATOR_UID, RUNTIME_UID, lstat=_lstat_with_owners(owners))
     with pytest.raises(tool.ToolError, match="Operation not permitted") as caught:
         tool.apply_grant(plan, RUNTIME_UID, setfacl=_fake_setfacl([], fail="setfacl: x: Operation not permitted"))
     assert caught.value.code == 1
 
 
+def test_grant_without_effective_uid_fails_closed(tmp_path, monkeypatch):
+    """Non-POSIX hosts may import the tool, but cannot apply an ACL grant."""
+    usr, _ = _populated(tmp_path)
+    monkeypatch.delattr(os, "geteuid", raising=False)
+    tool = _load_tool("a0_instances_no_geteuid")
+    with pytest.raises(tool.ToolError, match="POSIX effective user ID"):
+        tool.cmd_grant(_render(usr), "a0-spark", True, RUNTIME_UID)
+
+
 def test_cmd_grant_applies_only_with_the_flag_and_needs_setfacl(tmp_path, monkeypatch, capsys):
     tool = _load_tool("a0_instances_grant_cmd")
-    usr, _owners = _populated(tmp_path)
+    usr, owners = _populated(tmp_path)
     render = _render(usr)
     calls: list[tuple[list[str], list[str]]] = []
-    common = dict(geteuid=lambda: OPERATOR_UID, setfacl=_fake_setfacl(calls))
+    # Exercise both discovery paths regardless of the runner's UID and ACL packages.
+    binary = tmp_path / "setfacl"
+    binary.touch(mode=0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    common = dict(geteuid=lambda: OPERATOR_UID, lstat=_lstat_with_owners(owners),
+                  setfacl=_fake_setfacl(calls))
 
     assert tool.cmd_grant(render, "a0-spark", False, RUNTIME_UID, **common) == 0
     assert calls == [] and "plan only: nothing changed" in capsys.readouterr().out
@@ -1382,7 +1398,7 @@ def test_lane_request_shapes_are_one_token_and_provider_aware():
 def test_the_probe_discards_the_completion_and_reads_the_key_inside_the_container():
     tool = _load_tool("a0_instances_probe_script")
     script = tool.LANE_PROBE_SCRIPT
-    assert subprocess.run(["bash", "-n"], input=script, capture_output=True, text=True).returncode == 0
+    assert subprocess.run([resolve_bash(), "-n"], input=script, capture_output=True, text=True).returncode == 0
     assert '-o /dev/null -w "%{http_code}"' in script
     assert "${!keyvar" in script, "the provider key is expanded in the container, never passed in"
 
@@ -1680,7 +1696,7 @@ def stage(tmp_path):
 
         def stage_render(self, **env_url: str) -> None:
             self.render.write_text(json.dumps(_render(self.usr, chat_url=env_url.get("chat", DEFAULT_CHAT_URL),
-                                                      utility_url=env_url.get("utility", DEFAULT_UTILITY_URL))))
+                                                      utility_url=env_url.get("utility", DEFAULT_UTILITY_URL))), encoding="utf-8")
 
         def run(self, dry_run: str | None = None, **extra: str) -> subprocess.CompletedProcess:
             env = {**os.environ,
@@ -1694,9 +1710,9 @@ def stage(tmp_path):
                    "A0_TEST_OLLAMA_CID": "deadbeef0000",
                    # Never let a test wait in real time for a connector.
                    "A0_UP_WAIT": "1", "A0_PROVE_POLL": "0.05", **extra}
-            self.log.write_text("")
-            self.acl_log.write_text("")
-            return subprocess.run(["bash", str(UP_SCRIPT)], env=env, capture_output=True, text=True,
+            self.log.write_text("", encoding="utf-8")
+            self.acl_log.write_text("", encoding="utf-8")
+            return subprocess.run([resolve_bash(), str(UP_SCRIPT)], env=env, capture_output=True, text=True,
                                   timeout=180)
 
         def calls(self) -> str:
