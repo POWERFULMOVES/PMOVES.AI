@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from getpass import getpass
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 import yaml
 
@@ -183,47 +183,96 @@ def _remove_env_key(env_var: str) -> bool:
 
 
 REGISTRY_MARKER = "REGISTRY-MANAGED"
+BEGIN_MARKER = "BEGIN REGISTRY-MANAGED MODELS"
+END_MARKER = "END REGISTRY-MANAGED MODELS"
+
+
+def _toml_str(value: Any) -> str:
+    text = str(value).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{text}"'
+
+
+def _render_models_toml(models: Dict[str, Any]) -> str:
+    """Render model blocks as TOML text, deterministically, without the `toml` package.
+
+    Only the shape the provider catalog produces is supported: `routing` (list of strings) and a
+    `providers` sub-table of scalar string fields. That restriction is deliberate — a general TOML
+    writer is what forced the whole-file dump in the first place.
+    """
+    out: List[str] = []
+    for key in sorted(models):
+        config = models[key]
+        out.append(f"[models.{key}]")
+        routing = config.get("routing") or []
+        out.append("routing = [" + ", ".join(_toml_str(r) for r in routing) + "]")
+        providers = config.get("providers") or {}
+        for name in sorted(providers):
+            provider = providers[name]
+            out.append("")
+            out.append(f"[models.{key}.providers.{name}]")
+            for field in ("type", "model_name", "api_key_location", "api_base"):
+                if provider.get(field) is not None:
+                    out.append(f"{field} = {_toml_str(provider[field])}")
+        out.append("")
+    return "\n".join(out)
+
+
+def _splice_models_text(text: str, models: Dict[str, Any]) -> Tuple[str, List[str]]:
+    """Insert model blocks inside the REGISTRY-MANAGED region. Returns (new_text, added_keys).
+
+    Everything outside the marker pair stays byte-identical — comments included — because this is a
+    line splice, not a re-serialisation. A model whose `[models.<key>]` table already appears
+    anywhere in the file is left alone, which makes a second run a no-op.
+    """
+    lines = text.splitlines()
+    begin = next((i for i, line in enumerate(lines) if BEGIN_MARKER in line), -1)
+    end = next((i for i, line in enumerate(lines) if END_MARKER in line), -1)
+    if begin < 0 or end < 0 or end < begin:
+        raise RuntimeError(
+            "REGISTRY-MANAGED MODELS markers missing or malformed — refusing to splice. "
+            "Run pmoves/tools/tz_registry_sync.py to repair the region."
+        )
+
+    missing = {k: v for k, v in models.items() if f"[models.{k}]" not in text}
+    if not missing:
+        return text, []
+
+    block = _render_models_toml(missing).rstrip("\n").splitlines()
+    merged = lines[:end] + block + [""] + lines[end:]
+    return "\n".join(merged) + ("\n" if text.endswith("\n") else ""), sorted(missing)
 
 
 def _save_tz_config(config: Dict[str, Any]) -> None:
-    """Persist the TensorZero config atomically — refusing to destroy the registry markers.
+    """Persist the TensorZero config, respecting the REGISTRY-MANAGED marker contract.
 
-    MEASURED 2026-12-31, before running `make provider-activate PROVIDER=zai`: this wrote with a
-    whole-file `toml.dump(config, handle)`. TOML has no comments, so a re-serialisation from a
-    parsed dict discards every comment in the target. The target carries 2,048 lines of which
-    399 are comments, plus the pair
+    MEASURED 2027-01-01. This used to be a whole-file `toml.dump(config, handle)`, and TOML carries no
+    comments — so every write discarded all 399 comment lines plus both marker lines in
+    pmoves/tensorzero/config/tensorzero.toml, and `tz_registry_sync.py` ("the static file owns
+    everything outside the marker pair; the registry owns everything inside") then failed with
+    "markers missing or malformed".
 
-        # BEGIN REGISTRY-MANAGED MODELS (generated — do not hand-edit)
-        # END   REGISTRY-MANAGED MODELS
+    Two behaviours now, chosen by the file itself:
 
-    `pmoves/tools/tz_registry_sync.py` states the contract — "the static file owns everything
-    outside the marker pair; the registry owns everything inside" — and fails with "markers
-    missing or malformed" once they are gone. This module mentioned the convention zero times, so
-    one activation would have caused a drift whose symptom appears two tools later.
-
-    Today the run cannot reach the write (`toml` is not importable and the check below raises
-    first). That is luck: the obvious unblock is `pip install toml`, which would arm the
-    destructive path. So the guard is fail-closed, and the correct fix when the road is really
-    needed is to splice the model blocks between the markers the way tz_registry_sync.py does.
+      markers present  ->  splice the new model blocks inside the region, leave the rest byte-identical
+      markers absent   ->  the original whole-file dump (no comments to lose)
     """
-    if toml is None:
-        raise RuntimeError("python package 'toml' is required for provider activation writes")
-
     try:
         existing = TZ_CONFIG.read_text(encoding="utf-8")
     except FileNotFoundError:
         existing = ""
 
     if REGISTRY_MARKER in existing:
-        raise RuntimeError(
-            f"refusing to rewrite {TZ_CONFIG}: it carries the '# BEGIN/END {REGISTRY_MARKER} "
-            "MODELS' marker pair. toml.dump() re-serialises the whole file and TOML has no "
-            "comments, so this write would delete the markers and all "
-            "~399 comment lines around them, and tz_registry_sync.py would then fail with "
-            "'REGISTRY-MANAGED MODELS markers missing or malformed'. Splice the model blocks "
-            "between the markers instead (see pmoves/tools/tz_registry_sync.py), or point the "
-            "cascade at a config that has no marker pair."
-        )
+        models = config.get("models") or {}
+        new_text, added = _splice_models_text(existing, models)
+        if not added:
+            return
+        temp_path = TZ_CONFIG.with_suffix(".toml.tmp")
+        temp_path.write_text(new_text, encoding="utf-8")
+        temp_path.replace(TZ_CONFIG)
+        return
+
+    if toml is None:
+        raise RuntimeError("python package 'toml' is required for provider activation writes")
 
     temp_path = TZ_CONFIG.with_suffix(".toml.tmp")
     with open(temp_path, "w", encoding="utf-8") as handle:
