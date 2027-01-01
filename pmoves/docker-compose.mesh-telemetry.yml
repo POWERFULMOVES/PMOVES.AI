@@ -1,0 +1,15 @@
+# Optional layer for the existing mesh-agent. Declare the node explicitly; do not
+# substitute the container hostname or infer a Jetson unit from the board model.
+services:
+  mesh-agent:
+    environment:
+      NODE_NAME: ${PMOVES_TELEMETRY_NODE:?Declare the local registered node name}
+      SERVICE_SLUG: ${PMOVES_TELEMETRY_NODE:?Declare the local registered node name}
+      PMOVES_MESH_TELEMETRY: '1'
+    volumes:
+      - type: bind
+        source: ./services/resource_detector
+        target: /app/resource_detector
+        read_only: true
+        bind:
+          create_host_path: false

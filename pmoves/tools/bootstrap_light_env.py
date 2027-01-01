@@ -244,6 +244,7 @@ def _precheck_only(venv_path: Path, req_files: list[Path]) -> int:
     # import name mapping for the lite requirement files
     _IMPORT = {
         "pyyaml": "yaml",
+        "nats-py": "nats",
         "scikit-learn": "sklearn",
         "sentence-transformers": "sentence_transformers",
     }
@@ -254,10 +255,11 @@ def _precheck_only(venv_path: Path, req_files: list[Path]) -> int:
     _MIN_MAJOR = {"pydantic": 2}
 
     venv_python = venv_path / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    target = "env-bootstrap-edge" if any(p.name == "requirements-edge.txt" for p in req_files) else "env-bootstrap-lite"
     if not venv_python.exists():
         print(
             f"precheck FAIL: lite venv missing at {venv_path}\n"
-            "  remediation: make -C pmoves env-bootstrap-lite",
+            f"  remediation: make -C pmoves {target}",
             file=sys.stderr,
         )
         return 3
@@ -295,7 +297,7 @@ def _precheck_only(venv_path: Path, req_files: list[Path]) -> int:
         print(
             "precheck FAIL: lite venv present but requirements unsatisfied:\n  "
             + "\n  ".join(missing)
-            + f"\n  remediation: make -C pmoves env-bootstrap-lite",
+            + f"\n  remediation: make -C pmoves {target}",
             file=sys.stderr,
         )
         return 3

@@ -1,0 +1,44 @@
+# Standalone, never an overlay. Both services share only the broker's loopback.
+x-edge-limits: &edge-limits
+  user: '65532:65532'
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  pids_limit: 64
+  cpus: 0.5
+  restart: 'no'
+
+services:
+  bus:
+    <<: *edge-limits
+    image: nats:2.11.8-alpine
+    network_mode: none
+    command: ['-a', '127.0.0.1', '-p', '4222', '-js', '-sd', '/tmp/js']
+    mem_limit: 64m
+    tmpfs: ['/tmp:size=16m,mode=1777']
+    healthcheck:
+      test: ['CMD', 'nc', '-z', '127.0.0.1', '4222']
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  registry:
+    <<: *edge-limits
+    build:
+      context: .
+      dockerfile: services/node_registry/Dockerfile
+    network_mode: service:bus
+    depends_on:
+      bus:
+        condition: service_healthy
+    environment:
+      NATS_URL: nats://127.0.0.1:4222
+      NODE_REGISTRY_HOST: 127.0.0.1
+      PYTHONDONTWRITEBYTECODE: '1'
+    mem_limit: 128m
+    tmpfs: ['/tmp:size=8m,mode=1777']
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:8115/healthz']
+      interval: 5s
+      timeout: 3s
+      retries: 10

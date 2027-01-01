@@ -8,12 +8,13 @@ import asyncio
 import json
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from .storage import InMemoryNodeStore, NodeRecord, SupabaseNodeStore, naive_utc
+from .storage import InMemoryNodeStore, NodeRecord, SupabaseNodeStore, naive_utc, utc_now
 from ..resource_detector.hardware import CpuInfo, GpuInfo, NodeTier, SystemMemory
 from ..resource_detector.models import NodeCapabilities
+from ..resource_detector.telemetry import validated
 
 logger = logging.getLogger(__name__)
 
@@ -104,8 +105,8 @@ def timestamp_from_announcement(payload: Dict[str, Any]) -> datetime:
             pass
     epoch = payload.get("ts")
     if isinstance(epoch, (int, float)):
-        return naive_utc(datetime.fromtimestamp(epoch))
-    return datetime.now()
+        return naive_utc(datetime.fromtimestamp(epoch, timezone.utc))
+    return utc_now()
 
 
 def _tier_from_announcement(payload: Dict[str, Any]) -> NodeTier:
@@ -343,7 +344,13 @@ class NodeRegistry:
                 return
 
             try:
-                await self.storage.register(capabilities)
+                record = await self.storage.register(capabilities)
+                # Presence and consent are distinct from a measured observation.
+                if record is not None and msg.subject == SUBJECTS["announce_v2"]:
+                    record.capacity_preview = validated(
+                        payload.get('capacity_preview'), int(datetime.now(timezone.utc).timestamp()),
+                        self.stale_threshold,
+                    )
                 logger.debug(
                     f"Node announcement: {capabilities.node_id} ({capabilities.tier.value})"
                 )
@@ -389,7 +396,7 @@ class NodeRegistry:
                         "error_id": error_id,
                         "nodes": [],
                         "count": 0,
-                        "timestamp": datetime.now().isoformat(),
+                        "timestamp": utc_now().isoformat(),
                     }
                     await self._nc.publish(reply_subject, json.dumps(error_response).encode())
 
@@ -423,7 +430,7 @@ class NodeRegistry:
                     "query_id": query_id,
                     "nodes": nodes,
                     "count": len(nodes),
-                    "timestamp": datetime.now().isoformat(),
+                    "timestamp": utc_now().isoformat(),
                 }
 
                 # Send response
