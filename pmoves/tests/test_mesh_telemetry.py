@@ -104,7 +104,7 @@ class MeshTelemetryTests(unittest.IsolatedAsyncioTestCase):
 
     def test_overlay(self):
         """Telemetry is an explicit overlay, not a privileged host mount."""
-        doc = yaml.safe_load((ROOT / 'pmoves/docker-compose.mesh-telemetry.yml').read_text())
+        doc = yaml.safe_load((ROOT / 'pmoves/docker-compose.mesh-telemetry.yml').read_text(encoding='utf-8'))
         agent = doc['services']['mesh-agent']
         self.assertIn(':?', agent['environment']['NODE_NAME'])
         self.assertTrue(agent['volumes'][0]['read_only'])
