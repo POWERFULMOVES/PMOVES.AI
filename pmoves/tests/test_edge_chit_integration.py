@@ -20,7 +20,7 @@ def test_reset_lock(tmp_path):
 
     out = tmp_path / 'out'
     (out / 'edge-chit').mkdir(parents=True)
-    with (out / 'edge-chit.lock').open('w') as lock:
+    with (out / 'edge-chit.lock').open('w', encoding='utf-8') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         result = subprocess.run(
             ['bash', ROOT / 'tools/edge-chit.sh', 'reset', 'false'], cwd=tmp_path,
@@ -38,16 +38,16 @@ def test_history_export(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(edge.socket, 'if_nameindex', lambda: [(1, 'lo')])
     source, observer = edge.Ed25519PrivateKey.generate(), edge.Ed25519PrivateKey.generate()
     for role, key in [('source', source), ('observer', observer)]:
-        (tmp_path / role).write_text(key.public_key().public_bytes_raw().hex())
+        (tmp_path / role).write_text(key.public_key().public_bytes_raw().hex(), encoding='utf-8')
     event = 'a' * 32
     with closing(edge.journal(tmp_path / 'journal.db')) as db:
         for name in (event, 'b' * 32):
             packet = edge.signed(edge.packet(name), source)
-            edge.accept(db, packet, name, (tmp_path / 'source').read_text(), observer)
+            edge.accept(db, packet, name, (tmp_path / 'source').read_text(encoding='utf-8'), observer)
     edge.main('export', event)
     bundle = tmp_path / 'bundle.json'
-    bundle.write_text(capsys.readouterr().out)
+    bundle.write_text(capsys.readouterr().out, encoding='utf-8')
     edge.main('explore', str(tmp_path), str(bundle))
-    body = json.loads(bundle.read_text())['receipt']['body']
+    body = json.loads(bundle.read_text(encoding='utf-8'))['receipt']['body']
     assert body['links'] == [{'pair': ['click', 'flash'], 'distance': 5, 'overlap': 1}]
-    assert event in (tmp_path / 'evidence.html').read_text()
+    assert event in (tmp_path / 'evidence.html').read_text(encoding='utf-8')

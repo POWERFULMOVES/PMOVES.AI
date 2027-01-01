@@ -19,7 +19,7 @@ def test_packet_contract_and_replay(tmp_path):
     key = secrets.token_hex(32)
     packet = sign_cgp(probe.fixture(SUBJECT, 'test'), passphrase=key, kid=probe.SENDER)
     schema = Path(__file__).parents[1] / 'contracts/schemas/geometry/cgp.v1.schema.json'
-    Draft202012Validator(json.loads(schema.read_text()), format_checker=FormatChecker()).validate(packet)
+    Draft202012Validator(json.loads(schema.read_text(encoding='utf-8')), format_checker=FormatChecker()).validate(packet)
     path = tmp_path / 'events.db'
     assert probe.record(path, packet, SUBJECT, 'test', key) == 'accepted'
     changed = sign_cgp(dict(packet, summary='edited'), passphrase=key, kid=probe.SENDER)

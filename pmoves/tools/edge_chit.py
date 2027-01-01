@@ -196,13 +196,13 @@ def main(action: str, *args: str) -> None:
         directory = Path(args[0])
         bundle = json.loads(Path(args[1]).read_bytes())
         event = bundle['packet']['body']['meta']['event']
-        pins = [(directory / role).read_text().strip() for role in ('source', 'observer')]
+        pins = [(directory / role).read_text(encoding='utf-8').strip() for role in ('source', 'observer')]
         verify(bundle, event, *pins)
         print('Offline signatures, evidence and links verified:', event)
         if action == 'explore':
             from html import escape
             from string import Template
-            template = Path(__file__).with_name('edge_chit.html').read_text()
+            template = Path(__file__).with_name('edge_chit.html').read_text(encoding='utf-8')
             body = bundle['receipt']['body']
             points = bundle['packet']['body']['super_nodes'][0]['constellations'][0]['points']
             rows = ''.join(f'<tr><th>{p["id"]}</th><td>{p["modality"]}</td>'
@@ -213,7 +213,7 @@ def main(action: str, *args: str) -> None:
             page = Template(template).substitute(event=event, rows=rows, links=links,
                                                 source=body['source'], group=body['constellation'],
                                                 bundle=escape(json.dumps(bundle, indent=2)))
-            (directory / 'evidence.html').write_text(page)
+            (directory / 'evidence.html').write_text(page, encoding='utf-8')
             print((directory / 'evidence.html').resolve())
         return
     if {name for _, name in socket.if_nameindex()} != {'lo'}:

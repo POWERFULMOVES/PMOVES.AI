@@ -25,7 +25,7 @@ def test_journal_reopen_and_verify(tmp_path):
     source, observer = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
     body = edge.packet(EVENT)
     schema = Path(__file__).parents[1] / 'contracts/schemas/geometry/cgp.v1.schema.json'
-    Draft202012Validator(json.loads(schema.read_text())).validate(body)
+    Draft202012Validator(json.loads(schema.read_text(encoding='utf-8'))).validate(body)
     envelope = edge.signed(body, source)
     args = (EVENT, pin(source), observer)
     path = tmp_path / 'history.db'

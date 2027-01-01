@@ -4017,3 +4017,7 @@ VILLAGE RULE: delivery delegated to a delivery-agent body; control and memory ar
 - `2027-01-01T02:52:57Z` CLAIM `agent-zero-codex` branch: `feat/edge-chit-evidence` · TTL 2h · isolate persistent sandbox evidence, verification, recovery, locks and explorer for draft review.
 
 - `2027-01-01T02:55:44Z` RELEASE `agent-zero-codex` branch: `feat/edge-chit-evidence` · [ACK: delivery] Persistent sandbox evidence and reset locking: 33 tests, recovery, export, offline verification and registry probe passed; trail unsigned. — agent-zero-codex
+
+- `2027-01-01T02:57:28Z` CLAIM `agent-zero-codex` branch: `feat/edge-chit-evidence` · TTL 2h · address PR encoding ratchet findings for this branch only.
+
+- `2027-01-01T02:58:07Z` RELEASE `agent-zero-codex` branch: `feat/edge-chit-evidence` · [ACK: delivery] Explicit UTF-8 in offline verifier and tests; 7 tests and offline rendering passed; trail unsigned. — agent-zero-codex
