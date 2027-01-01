@@ -2535,6 +2535,15 @@ unmapped_compose_keys:
   - overlay: darkxside-sidecar
     compose_key: security_opt
     path: pmoves/docker-compose.darkxside-sidecar.yml
+  - overlay: edge-sandbox
+    compose_key: observer
+    path: pmoves/docker-compose.edge-sandbox.yml
+  - overlay: edge-sandbox
+    compose_key: prepare
+    path: pmoves/docker-compose.edge-sandbox.yml
+  - overlay: edge-sandbox
+    compose_key: source
+    path: pmoves/docker-compose.edge-sandbox.yml
   - overlay: elder-melchor
     compose_key: nats
     path: pmoves/docker-compose.elder-melchor.yml
