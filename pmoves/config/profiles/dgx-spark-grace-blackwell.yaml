@@ -74,6 +74,15 @@ coding_stacks:
     cloud_model: kimi-k2.7-code
     local_fallback: qwen3.5:35b-a3b-q4_K_M
     tz_function: coding_kimi
+  # Added 2027-01-01. Kilo was running without this stack, so stage 4 skipped it and the cascade
+  # still reported the plan as activated — the harness fell through to pay-per-token API instead of
+  # the Kilo coding plan. cloud_model is kilo's own plan-routed lane per the provider catalog
+  # (kilo-auto/balanced, api.kilocode.ai — the api. prefix is required; bare kilocode.ai 308s).
+  kilocode_plan:
+    cloud_primary: kilocode
+    cloud_model: kilo-auto/balanced
+    local_fallback: qwen3.5:35b-a3b-q4_K_M
+    tz_function: coding_kilocode
 
 # VRAM budget (128 GB unified, 8 GB system reserve = 120 GB usable)
 vram_budget:

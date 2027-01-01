@@ -549,6 +549,7 @@ def _stage_4_coding_stacks(
         return StageResult(
             stage=4, name="Coding Stacks", success=True,
             message="No coding stack associated with this provider",
+            details={"activated": False},
         )
 
     profile_stacks = node_profile.get("coding_stacks", {})
@@ -556,7 +557,8 @@ def _stage_4_coding_stacks(
         return StageResult(
             stage=4, name="Coding Stacks", success=True,
             message=f"Stack '{coding_stack}' not in node profile — skipping",
-            details={"stack": coding_stack, "available": list(profile_stacks.keys())},
+            details={"stack": coding_stack, "activated": False,
+                     "available": list(profile_stacks.keys())},
         )
 
     stack_config = profile_stacks[coding_stack]
@@ -583,6 +585,7 @@ def _stage_4_coding_stacks(
         message=f"{coding_stack} ACTIVATED (fn: {tz_function}, fallback: {local_fallback})",
         details={
             "stack": coding_stack,
+            "activated": True,
             "tz_function": tz_function,
             "local_fallback": local_fallback,
             "vram_warnings": vram_warnings,
@@ -751,7 +754,11 @@ def activate_provider(
     # Stage 4: Coding Stacks
     s4 = _stage_4_coding_stacks(provider, provider_config, profile, dry_run)
     result.stages.append(s4)
-    if s4.details.get("stack"):
+    # Only a stack that stage 4 actually activated may be reported as activated. This used to key
+    # on the presence of a "stack" key, so a stack the node profile did not declare was skipped and
+    # still printed as "Stacks: kilocode_plan" — which is how Kilo came to run on pay-per-token API
+    # while the operator was told the coding plan was in place.
+    if s4.details.get("activated"):
         result.coding_stacks_activated = [s4.details["stack"]]
     result.vram_warnings = s4.details.get("vram_warnings", [])
 
