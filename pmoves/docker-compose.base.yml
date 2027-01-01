@@ -545,6 +545,14 @@ volumes:
   agent-zero-playwright-tmp: {}  # Playwright browser cache for agent-zero (/a0/tmp/playwright)
   pmoves-ollama-models: {}
   hi-rag-gpu-hf-cache: {}  # HuggingFace model cache for Qwen3-Reranker-4B (persists across restarts)
+  multimodal-hf-cache:
+    # Pinned, and not decorative: without `name:` compose prefixes the project
+    # ("pmoves_multimodal-hf-cache"), so a correctly seeded volume sat next to an EMPTY
+    # one that was the one actually mounted. Measured 2026-12-31: container had
+    # HF_HOME=/cache/huggingface with nothing under it, and transformers reported
+    # "Can't load image processor ... containing a preprocessor_config.json" while the
+    # weights were present in a sibling volume.
+    name: pmoves-multimodal-hf-cache
   comfy-watcher-output: {}
   comfy-watcher-state: {}
   llama-results: {}
