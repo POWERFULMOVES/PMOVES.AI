@@ -120,7 +120,7 @@ local ref made the branch look 3,153 commits ahead until `git fetch --prune` rem
 The lane skill now opens with a cipher-availability check, so the next session cannot leave its
 memory unused:
 
-```make
+```bash
 make -C pmoves cipher-identity AGENT=<agent-id>     # expect: signing card yes · mode per-agent
 ```
 

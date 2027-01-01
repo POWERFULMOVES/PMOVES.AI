@@ -33,7 +33,7 @@ Hi-RAG-v2 assumes 2560d unless overridden.
 The same file records two open gaps in its own words — quote them rather than rediscovering them:
 
 - *"there's no incremental reindex tool yet — full pipeline replay required (TODO: add a
-  `make -C pmoves reindex SERVICE=hirag` target)"*
+  `reindex` target — not written yet, which is why this is a TODO and not a command)"*
 - *"Embedded chunks should be CHIT-signed before persistence"* (CHIT status: Partial)
 
 ## 3. The roster as measured — and why /healthz is not evidence

@@ -33,7 +33,7 @@ So ingestion is **three parallel paths**, not one: media→text→extract-worker
 qwen3_embedding_4b_local -> 2560d       qwen3_embedding_8b_local -> 4096d
 Hi-RAG-v2 assumes 2560d unless overridden.
 It also states: "there's no incremental reindex tool yet — full pipeline replay required
-(TODO: add a `make -C pmoves reindex SERVICE=hirag` target)" and "Embedded chunks should be
+(TODO: add a reindex target — it does not exist yet, so it must not be written as a runnable command)" and "Embedded chunks should be
 CHIT-signed before persistence" (CHIT status: Partial).
 ```
 

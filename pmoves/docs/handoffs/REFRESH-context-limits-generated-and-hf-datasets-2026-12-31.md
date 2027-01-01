@@ -163,7 +163,7 @@ The cipher side is already test-first: `Pmoves-cipher/test/unit/pmoves/embedding
 
 `pmoves/tools/hf_model_onboard.py` is the precedent and it already does the shape we need:
 
-> *"Fetches model card from HF Hub, extracts metadata, generates CGP-compatible agent-card fragment, and optionally upserts to Supabase persona_framework."* — `make -C pmoves hf-onboard MODEL=org/model-name`
+> *"Fetches model card from HF Hub, extracts metadata, generates CGP-compatible agent-card fragment, and optionally upserts to Supabase persona_framework."* — the HF onboarding flow (no target exists yet)
 
 So HF is already a **hub in the loop**, not a new dependency. Extending it to datasets is the same motion in the other direction:
 

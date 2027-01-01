@@ -137,7 +137,7 @@ the backend's context with `ps aux | grep llama-server` — Ollama's child proce
 ## Where HF already sits (for dataset work)
 
 - `pmoves/tools/hf_model_onboard.py` — fetches a model card, builds a CGP agent-card fragment,
-  optionally upserts `persona_framework`. `make -C pmoves hf-onboard MODEL=org/model`.
+  optionally upserts `persona_framework`. the HF onboarding flow (a proposed entry point; no `hf-onboard` target exists in this tree).
 - registry API `POST /api/models/{id}/enrich-hf` — pulls `config.json` for dimensions, tags, CUDA.
 - `pmoves/scripts/hf_update_tensorzero.py`, `hf_model_setup.py` — HF as a catalog source.
 - Nothing in the tree **publishes datasets**; `HF_TOKEN` is in the env contract (names only).
