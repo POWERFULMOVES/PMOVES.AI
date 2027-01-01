@@ -26,3 +26,6 @@ supabase>=2.0.0
 
 # Logging
 structlog>=23.1.0
+
+# The isolated CHIT roles reuse this image for Ed25519 signatures.
+cryptography>=46.0.6

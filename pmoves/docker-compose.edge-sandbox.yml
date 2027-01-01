@@ -13,7 +13,8 @@ services:
     <<: *edge-limits
     image: nats:2.11.8-alpine
     network_mode: none
-    command: ['-a', '127.0.0.1', '-p', '4222', '-js', '-sd', '/tmp/js']
+    command: ['-a', '127.0.0.1', '-p', '4222', '-js', '-sd', '/data/js']
+    volumes: ['broker:/data']
     mem_limit: 64m
     tmpfs: ['/tmp:size=16m,mode=1777']
     healthcheck:
@@ -42,3 +43,38 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # One-shot roles use the existing registry image, never the registry's filesystem.
+  source:
+    <<: *edge-limits
+    profiles: [chit]
+    image: pmoves-edge-sandbox-registry
+    network_mode: service:bus
+    mem_limit: 80m
+    healthcheck: {disable: true}
+    volumes: ['source:/data']
+
+  observer:
+    <<: *edge-limits
+    profiles: [chit]
+    image: pmoves-edge-sandbox-registry
+    network_mode: service:bus
+    mem_limit: 80m
+    healthcheck: {disable: true}
+    volumes: ['observer:/data']
+
+  prepare:
+    <<: *edge-limits
+    profiles: [chit]
+    image: nats:2.11.8-alpine
+    user: '0:0'
+    cap_add: [CHOWN]
+    network_mode: none
+    mem_limit: 16m
+    entrypoint: ['chown', '65532:65532', '/broker', '/source', '/observer']
+    volumes: ['broker:/broker', 'source:/source', 'observer:/observer']
+
+volumes:
+  broker: {}
+  source: {}
+  observer: {}

@@ -85,12 +85,13 @@ override EDGE_SANDBOX_DC := docker --host unix:///var/run/docker.sock compose --
 .PHONY: edge-sandbox-up edge-sandbox-check edge-sandbox-down edge-fleet-check
 edge-sandbox-up: ## Run only isolated NATS and node registry on a local Linux engine
 	@$(EDGE_SANDBOX_DC) config --quiet
+	@$(EDGE_SANDBOX_DC) run --rm --no-deps -T prepare
 	@$(EDGE_SANDBOX_DC) up --build --wait --wait-timeout 90 bus registry
 
 edge-sandbox-check: ## Verify isolated announcement delivery via the registry HTTP API
 	@$(EDGE_SANDBOX_DC) exec -T registry python -B - < tools/edge_sandbox_probe.py
 
-edge-sandbox-down: ## Stop sandbox containers and discard transient state
+edge-sandbox-down: ## Stop sandbox containers, retaining CHIT volumes
 	@$(EDGE_SANDBOX_DC) down
 
 edge-fleet-check: env-bootstrap-edge-check ## Verify preinstalled fleet credentials offline; no download or launch
@@ -101,3 +102,37 @@ edge-fleet-check: env-bootstrap-edge-check ## Verify preinstalled fleet credenti
 .PHONY: edge-sandbox-status
 edge-sandbox-status: ## Report sandbox container state without inspecting fleet services
 	@$(EDGE_SANDBOX_DC) ps --all --format '{{.Service}} {{.State}} {{.Health}}'
+
+.PHONY: edge-sandbox-chit-check
+edge-sandbox-chit-check: ## Verify synthetic CHIT delivery, replay handling and receipt on isolated JetStream
+	@$(EDGE_SANDBOX_DC) exec -T registry python -B - < tools/edge_chit_probe.py
+
+.PHONY: edge-chit-up edge-chit-reset
+edge-chit-up: ## Enable persistent sandbox volumes using already-built local images
+	@$(EDGE_SANDBOX_DC) run --rm --no-deps -T prepare
+	@$(EDGE_SANDBOX_DC) up --no-build --pull never --wait --wait-timeout 90 bus registry
+
+edge-chit-reset: ## Explicitly destroy sandbox history and synthetic identities
+	@test "$(CONFIRM)" = RESET-SANDBOX || { echo 'Requires CONFIRM=RESET-SANDBOX'; exit 1; }
+	@bash tools/edge-chit.sh reset $(EDGE_SANDBOX_DC)
+
+.PHONY: edge-chit-check edge-chit-recovery-check edge-chit-status edge-chit-export edge-chit-verify edge-chit-lookup
+override EDGE_PYTHON := $(if $(wildcard .venv-pmoves/bin/python),.venv-pmoves/bin/python,$(PYTHON))
+edge-chit-check edge-chit-recovery-check edge-chit-status edge-chit-export edge-chit-lookup: export EDGE_QUERY := $(value QUERY)
+edge-chit-check edge-chit-recovery-check edge-chit-status edge-chit-export edge-chit-lookup:
+	@EDGE_PYTHON="$(EDGE_PYTHON)" bash tools/edge-chit.sh $(@:edge-chit-%=%) $(EDGE_SANDBOX_DC)
+
+edge-chit-verify: ## Verify the public export offline, without contacting the sandbox
+	@PYTHONPATH=.. $(EDGE_PYTHON) -B tools/edge_chit.py verify out/edge-chit out/edge-chit/bundle.json
+
+.PHONY: edge-chit-resources
+edge-chit-resources: ## Inspect current sandbox container memory and CPU
+	@$(EDGE_SANDBOX_DC) stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}'
+
+.PHONY: edge-chit-explore
+edge-chit-explore: ## Render a verified offline snapshot of the exported evidence
+	@PYTHONPATH=.. $(EDGE_PYTHON) -B tools/edge_chit.py explore out/edge-chit out/edge-chit/bundle.json
+
+.PHONY: edge-chit-integration
+edge-chit-integration: ## Recreate sandbox only, verify retained evidence, export and check registry
+	@$(MAKE) --no-print-directory -j1 edge-chit-recovery-check edge-chit-export edge-chit-verify edge-chit-explore edge-sandbox-check

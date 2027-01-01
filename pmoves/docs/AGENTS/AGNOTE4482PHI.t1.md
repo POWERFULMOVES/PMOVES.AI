@@ -4013,3 +4013,7 @@ VILLAGE RULE: delivery delegated to a delivery-agent body; control and memory ar
 - `2027-01-01T02:51:51Z` CLAIM `agent-zero-codex` branch: `feat/edge-mesh-telemetry` · TTL 2h · isolate mesh preview, edge bootstrap and sandbox infrastructure for draft review.
 
 - `2027-01-01T02:52:41Z` RELEASE `agent-zero-codex` branch: `feat/edge-mesh-telemetry` · [ACK: delivery] Mesh preview and isolated sandbox: 10 tests and live zero-lease check passed; trail unsigned. — agent-zero-codex
+
+- `2027-01-01T02:52:57Z` CLAIM `agent-zero-codex` branch: `feat/edge-chit-evidence` · TTL 2h · isolate persistent sandbox evidence, verification, recovery, locks and explorer for draft review.
+
+- `2027-01-01T02:55:44Z` RELEASE `agent-zero-codex` branch: `feat/edge-chit-evidence` · [ACK: delivery] Persistent sandbox evidence and reset locking: 33 tests, recovery, export, offline verification and registry probe passed; trail unsigned. — agent-zero-codex
