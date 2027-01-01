@@ -81,6 +81,13 @@ def assess(row: dict, request: WorkRequest | None, now: datetime) -> str:
     required = (request.required_cpu_slots, ram, request.required_gpu_slots, request.required_vram_mb)
     if any(have < need for have, need in zip(amounts, required)):
         return 'held: insufficient headroom'
+    if request.required_vram_mb:
+        # /nodes reports only aggregate free VRAM. Even one free slot on a
+        # multi-GPU host cannot tell us which device owns that headroom.
+        count, total = row.get('gpu_count'), row.get('total_gpu_vram_mb')
+        if (type(count) is not int or count != 1 or amounts[2] != 1
+                or type(total) is not int or amounts[3] > total):
+            return 'held: per-device VRAM not verified'
     return 'budget fit only: verify memory layout, workflow, runtime and local consent'
 
 

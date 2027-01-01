@@ -56,6 +56,18 @@ class MeshPreviewTests(unittest.IsolatedAsyncioTestCase):
         self.request.required_vram_mb = 100
         self.assertIn('insufficient', mesh.assess(self.row, self.request, self.now))
 
+    def test_discrete_requires_per_device_budget(self):
+        """Two 16 GiB devices cannot prove a 24 GiB single-device fit."""
+        self.request.metadata['memory_layout'] = 'discrete'
+        self.request.required_vram_mb = 24576
+        card = self.row | {'available_vram_mb': 32768, 'total_gpu_vram_mb': 32768}
+        self.assertIn('budget fit only', mesh.assess(card, self.request, self.now))
+        for update in ({'gpu_count': 2, 'available_gpu_slots': 2}, {'gpu_count': 2},
+                       {'gpu_count': None}, {'gpu_count': True}, {'available_gpu_slots': 2},
+                       {'total_gpu_vram_mb': 16384}):
+            with self.subTest(update=update):
+                self.assertIn('held:', mesh.assess(card | update, self.request, self.now))
+
     def test_mesh(self):
         """Duplicate offers, vetoes and unbound nodes do not inflate available supply."""
         rows = [self.row, self.row, self.row | {'node_id': 'pmoves-nano-1'},
