@@ -169,3 +169,77 @@ def test_malformed_markers_still_refuse(cascade):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+# ---------------------------------------------------------------------------------------------
+# P1 on #3704: "Preserve non-additive changes when saving TensorZero config". The first version of
+# the splice persisted only NEW models, so stage 3's variant edits and deactivate's removals both
+# reported success while changing nothing. These pin the three cases the reviewer named.
+# ---------------------------------------------------------------------------------------------
+
+IN_REGION_MODEL = """[models.chat_worker]
+routing = ["p_old"]
+
+[models.chat_worker.providers.p_old]
+type = "openai"
+model_name = "old-model"
+"""
+
+MARKED_WITH_WORKER = MARKED.replace(
+    "[models.chat_generated]\nrouting = [\"local\"]\n",
+    "[models.chat_generated]\nrouting = [\"local\"]\n\n" + IN_REGION_MODEL,
+)
+
+
+def test_updates_a_model_already_inside_the_region(cascade):
+    module, target, _stub = cascade
+    target.write_text(MARKED_WITH_WORKER, encoding="utf-8")
+    desired = {"models": {"chat_worker": NEW_MODEL["models"]["chat_zai_glm52"]["providers"] and {
+        "routing": ["p_new"],
+        "providers": {"p_new": {"type": "openai", "model_name": "new-model"}},
+    }}}
+
+    module._save_tz_config(desired)
+
+    text = target.read_text(encoding="utf-8")
+    assert "p_new" in text and "new-model" in text, "the update must be written"
+    assert "old-model" not in text, "the superseded block must not linger"
+    assert text.count("[models.chat_worker]") == 1, "no duplicate block"
+
+
+def test_removes_only_when_removal_is_explicit(cascade):
+    module, target, _stub = cascade
+    target.write_text(MARKED_WITH_WORKER, encoding="utf-8")
+
+    # absence alone must NOT delete
+    module._save_tz_config({"models": {}})
+    assert "[models.chat_worker]" in target.read_text(encoding="utf-8")
+
+    # an explicit removal does
+    module._save_tz_config({"models": {}}, removed=["chat_worker"])
+    assert "[models.chat_worker]" not in target.read_text(encoding="utf-8")
+
+
+def test_refuses_to_edit_a_model_declared_outside_the_region(cascade):
+    """Editing a static declaration from the cascade would break the contract the other way."""
+    module, target, _stub = cascade
+    target.write_text(MARKED, encoding="utf-8")
+
+    with pytest.raises(RuntimeError) as excinfo:
+        module._save_tz_config({"models": {"chat_static": {"routing": ["changed"]}}})
+
+    assert "OUTSIDE the registry region" in str(excinfo.value)
+    assert target.read_text(encoding="utf-8") == MARKED
+
+
+def test_refuses_a_structural_edit_it_cannot_express(cascade):
+    """stage 3 writes functions.*.variants; model-block surgery cannot, so say so loudly."""
+    module, target, _stub = cascade
+    target.write_text(MARKED, encoding="utf-8")
+
+    with pytest.raises(RuntimeError) as excinfo:
+        module._save_tz_config({"models": {}, "functions": {"coding_glm": {"variants": {"w": 1.0}}}})
+
+    message = str(excinfo.value)
+    assert "functions" in message and "tz_registry_sync" in message
+    assert target.read_text(encoding="utf-8") == MARKED
+

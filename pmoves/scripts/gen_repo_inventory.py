@@ -33,6 +33,7 @@ import os
 import re
 import subprocess
 import sys
+from urllib.parse import urlsplit
 from pathlib import Path
 
 NOTE = Path.home() / "agent-zero/PMOVES.AI/note.md"
@@ -105,7 +106,10 @@ def fingerprint(path: Path) -> dict:
     raw = path.read_bytes()
     text = raw.decode("utf-8", errors="replace")
     urls = re.findall(r"https?://[^\s)]+", text)
-    gh = [u for u in urls if "github.com" in u]
+    # CodeQL flagged the previous `"github.com" in u` as incomplete URL substring sanitization: the
+    # substring can appear anywhere in a URL (path, query, userinfo), so "https://evil.test/github.com/x"
+    # counted as GitHub. Compare the parsed host instead.
+    gh = [u for u in urls if (urlsplit(u).hostname or "").lower() in {"github.com", "www.github.com"}]
     return {
         "path": str(path),
         "tracked": False,

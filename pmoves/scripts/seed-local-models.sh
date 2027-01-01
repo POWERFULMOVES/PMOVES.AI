@@ -51,6 +51,29 @@ pull_model() {
     fi
 }
 
+# The shared TensorZero config selects `qwen3-embedding:4b-pmoves`, not the bare tag. That derived
+# alias exists to pin PARAMETER num_gpu 999 so the embedding server keeps the whole model resident
+# instead of splitting it across host and GPU. Nothing in this repo created it — it had been made by
+# hand on one node — so any other node satisfied the base pull and still failed embedding requests,
+# including extract-worker ingestion (review finding P1 on #3704).
+#
+# Derive it idempotently after the base pull: `ollama create` from the base with the parameter set,
+# skipped when the derived tag already resolves.
+ensure_pmoves_embedding_tag() {
+    local base="qwen3-embedding:4b"
+    local derived="qwen3-embedding:4b-pmoves"
+    if docker exec "$OLLAMA_CONTAINER" ollama show "$derived" >/dev/null 2>&1; then
+        log_info "  -> $derived already present"
+        return 0
+    fi
+    if printf 'FROM %s\nPARAMETER num_gpu 999\n' "$base" \
+        | docker exec -i "$OLLAMA_CONTAINER" ollama create "$derived" -f - >/dev/null 2>&1; then
+        log_info "  -> derived $derived from $base (num_gpu 999)"
+    else
+        log_warn "  -> could not derive $derived; TensorZero's shared embedding default expects it"
+    fi
+}
+
 # Check if Ollama container is running
 if ! docker ps --format '{{.Names}}' | grep -q "$OLLAMA_CONTAINER"; then
     log_error "Ollama container '$OLLAMA_CONTAINER' is not running"
@@ -99,10 +122,12 @@ case "$PMOVES_PROFILE" in
     desktop-9950xd|intel-265kf-3090ti)
         # Best quality - Qwen3-Embedding (MTEB #1)
         pull_model "qwen3-embedding:4b" "Hi-RAG primary, MTEB #1, 32K ctx"
+        ensure_pmoves_embedding_tag
         pull_model "snowflake-arctic-embed2:568m" "Extract Worker, fast, 1024d"
         ;;
     laptop-4090)
         pull_model "qwen3-embedding:4b" "Hi-RAG primary, 32K ctx"
+        ensure_pmoves_embedding_tag
         pull_model "snowflake-arctic-embed2:568m" "Extract Worker, fast"
         ;;
     jetson-orin-nano)
