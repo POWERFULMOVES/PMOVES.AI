@@ -4026,3 +4026,8 @@ VILLAGE RULE: delivery delegated to a delivery-agent body; control and memory ar
 - `2027-01-01T02:57:56Z` RELEASE `agent-zero-codex` branch: `feat/edge-mesh-telemetry` · [ACK: delivery] Explicit UTF-8 for all new mesh reads; 10 tests passed, unrelated test_a0_instances.py ratchet gap remains; trail unsigned. — agent-zero-codex
 
 - `2027-01-01T14:46:21Z` CLAIM `agent-zero-codex` branch: `feat/edge-chit-evidence` · TTL 2h · CI ratchet remediation, FlOO$ draft review and validation.
+- `2027-01-01T14:46:21Z` CLAIM `agent-zero-codex` branch: `feat/edge-mesh-telemetry` · TTL 2h · CI ratchet remediation, FlOO$ draft review and validation.
+
+- `2027-01-01T14:51:18Z` RELEASE `agent-zero-codex` branch: `feat/edge-mesh-telemetry` · [ACK: delivery] CI recovery: 298 passed and one skipped across affected suites; effective UID, ACL and mesh checks passed; no baseline relaxation; trail unsigned. — agent-zero-codex
+
+- `2027-01-01T14:52:37Z` RELEASE `agent-zero-codex` branch: `feat/edge-chit-evidence` · [ACK: delivery] CI follow-up: sync parent ratchet fixes, verify CHIT, lineage, mesh, Bash resolution, topology and encoding; trail unsigned. — agent-zero-codex
