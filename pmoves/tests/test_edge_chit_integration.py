@@ -9,6 +9,7 @@ import sys
 import pytest
 
 from pmoves.tools import edge_chit as edge
+from pmoves.tools.bash_resolver import resolve_bash
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -23,7 +24,7 @@ def test_reset_lock(tmp_path):
     with (out / 'edge-chit.lock').open('w', encoding='utf-8') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         result = subprocess.run(
-            ['bash', ROOT / 'tools/edge-chit.sh', 'reset', 'false'], cwd=tmp_path,
+            [resolve_bash(), ROOT / 'tools/edge-chit.sh', 'reset', 'false'], cwd=tmp_path,
             env={**os.environ, 'CONFIRM': 'RESET-SANDBOX'}, capture_output=True,
         )
     assert result.returncode and b'already running' in result.stderr
