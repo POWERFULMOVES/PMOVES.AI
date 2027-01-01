@@ -182,10 +182,48 @@ def _remove_env_key(env_var: str) -> bool:
     return True
 
 
+REGISTRY_MARKER = "REGISTRY-MANAGED"
+
+
 def _save_tz_config(config: Dict[str, Any]) -> None:
-    """Persist the TensorZero config atomically."""
+    """Persist the TensorZero config atomically — refusing to destroy the registry markers.
+
+    MEASURED 2026-12-31, before running `make provider-activate PROVIDER=zai`: this wrote with a
+    whole-file `toml.dump(config, handle)`. TOML has no comments, so a re-serialisation from a
+    parsed dict discards every comment in the target. The target carries 2,048 lines of which
+    399 are comments, plus the pair
+
+        # BEGIN REGISTRY-MANAGED MODELS (generated — do not hand-edit)
+        # END   REGISTRY-MANAGED MODELS
+
+    `pmoves/tools/tz_registry_sync.py` states the contract — "the static file owns everything
+    outside the marker pair; the registry owns everything inside" — and fails with "markers
+    missing or malformed" once they are gone. This module mentioned the convention zero times, so
+    one activation would have caused a drift whose symptom appears two tools later.
+
+    Today the run cannot reach the write (`toml` is not importable and the check below raises
+    first). That is luck: the obvious unblock is `pip install toml`, which would arm the
+    destructive path. So the guard is fail-closed, and the correct fix when the road is really
+    needed is to splice the model blocks between the markers the way tz_registry_sync.py does.
+    """
     if toml is None:
         raise RuntimeError("python package 'toml' is required for provider activation writes")
+
+    try:
+        existing = TZ_CONFIG.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        existing = ""
+
+    if REGISTRY_MARKER in existing:
+        raise RuntimeError(
+            f"refusing to rewrite {TZ_CONFIG}: it carries the '# BEGIN/END {REGISTRY_MARKER} "
+            "MODELS' marker pair. toml.dump() re-serialises the whole file and TOML has no "
+            "comments, so this write would delete the markers and all "
+            "~399 comment lines around them, and tz_registry_sync.py would then fail with "
+            "'REGISTRY-MANAGED MODELS markers missing or malformed'. Splice the model blocks "
+            "between the markers instead (see pmoves/tools/tz_registry_sync.py), or point the "
+            "cascade at a config that has no marker pair."
+        )
 
     temp_path = TZ_CONFIG.with_suffix(".toml.tmp")
     with open(temp_path, "w", encoding="utf-8") as handle:
