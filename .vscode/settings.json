@@ -49,16 +49,22 @@
     "pmoves-*/": true
   },
   "terminal.integrated.env.windows": {
-    "NATS_URL": "nats://nats:pmoves@localhost:4222",
     "CLAUDE_PROJECT_DIR": "${workspaceFolder}",
     "PMOVES_ENV": "dev",
-    "PMOVES_REPO_ROOT": "${workspaceFolder}"
+    "PMOVES_REPO_ROOT": "${workspaceFolder}",
+    "PMOVES_AGY_PROVIDER": "ollama"
   },
   "terminal.integrated.env.linux": {
-    "NATS_URL": "nats://nats:pmoves@localhost:4222",
     "CLAUDE_PROJECT_DIR": "${workspaceFolder}",
     "PMOVES_ENV": "dev",
-    "PMOVES_REPO_ROOT": "${workspaceFolder}"
+    "PMOVES_REPO_ROOT": "${workspaceFolder}",
+    "PMOVES_AGY_PROVIDER": "ollama"
+  },
+  "terminal.integrated.env.osx": {
+    "CLAUDE_PROJECT_DIR": "${workspaceFolder}",
+    "PMOVES_ENV": "dev",
+    "PMOVES_REPO_ROOT": "${workspaceFolder}",
+    "PMOVES_AGY_PROVIDER": "ollama"
   },
   "terminal.integrated.defaultProfile.windows": "PowerShell",
   "yaml.schemas": {

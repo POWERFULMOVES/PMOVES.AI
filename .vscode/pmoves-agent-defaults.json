@@ -40,6 +40,12 @@
       "role": "Kimi Code harness on Knuckles (B850, AMD 9850X3D, CPU-heavy, no discrete GPU) — batch/overflow, ACP registry surface, cipher-first session discipline",
       "auto_load": ["health:check-all"],
       "on_demand": ["cipher:preflight", "register:status", "chit:sign-trail", "fleet:status", "kimi:session", "clawz:logs", "pinokio:bridge-smoke"]
+    },
+    "antigravity-mesh": {
+      "role": "Mesh-portable Antigravity IDE / CLI (agy + agy-local via PMOVES-AnTiGRaViTTi-CliZeli) deployable across SPARK, 5090, 4090, Z890, Knuckles, and Jetsons",
+      "auto_load": ["health:check-all"],
+      "on_demand": ["gpu:status", "model:load", "register:status", "chit:sign-trail", "fleet:status", "pinokio:bridge-smoke"],
+      "local_backends": ["ollama", "vllm", "tensorzero", "litert"]
     }
   }
 }

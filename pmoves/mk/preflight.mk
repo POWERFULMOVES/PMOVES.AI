@@ -572,6 +572,11 @@ sign-trail: ## Sign a Graphiti trail entry with CHIT HMAC
 		--phase "$${PHASE:-Phase H}" \
 		$(ARGS)
 
+ide-mesh-sync: ## Deploy mesh-portable Antigravity IDE/CLI & Pinokio plugin settings (pass ARGS=--apply to write)
+	@PYTHONPATH="$(CURDIR)/.." $(PRECHECK_PY) tools/ide_mesh_sync.py \
+		--repo-root "$(CURDIR)/.." \
+		$(ARGS)
+
 naming-drift-check: ## Audit naming drift across registries/compose/schemas/cards (warn-only)
 	@$(PRECHECK_PY) scripts/audit_naming_drift.py $(ARGS)
 
