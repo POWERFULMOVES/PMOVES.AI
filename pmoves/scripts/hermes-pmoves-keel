@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# hermes-pmoves-keel — launch the Hermes suit wearing the KEEL identity.
+#
+# WHY THIS EXISTS: PMOVES_HERMES_PROFILE and the identity are two separate axes, and
+# `hermes --profile X` only moves the first. A separate Hermes agent gives KEEL its own
+# home (own memory, sessions, skills) instead of sharing pmoves-hermes-elder's — but on
+# its own it binds no node identity and no cipher token, so writes would fall back to
+# the shared `bootstrap` corpus. This launcher closes both gaps and then delegates to
+# hermes-pmoves, which is where the repo-root discovery and the three identity fragments
+# live (pm-node-identity.sh, pm-cipher-token-bind.sh, pm-cipher-identity.sh).
+#
+# A DELEGATE, never a copy. Per the four install rules recorded in hermes-pmoves' own
+# header: the ~/.local/bin entry must be a delegate (a copy resolves repo root to $HOME
+# and silently degrades), the installer must unlink before writing, `exec bash` rather
+# than a bare exec (tracked sources ship 100644), and verification is `command -v` plus
+# target existence — never the installer's exit code.
+#
+# The profile `pmoves-hermes-keel` is created with:
+#   hermes profile create pmoves-hermes-keel --clone-from pmoves-hermes-elder --no-alias \
+#     --description "KEEL — PMOVES-SPARK node resident: ..."
+# which copies config.yaml, .env, SOUL.md and skills (capability), deliberately NOT the
+# source node's session history. Its .env carries no keys; ollama-launch authenticates
+# from model.api_key in config.yaml (a local placeholder), so no key is needed here.
+set -euo pipefail
+
+REPO_ROOT="${PMOVES_REPO_ROOT:-/home/powerfulmoves/agent-zero/PMOVES.AI}"
+
+# profile: which config bundle (memory dir, MCP roster, skills)
+export PMOVES_HERMES_PROFILE="pmoves-hermes-keel"
+# ident: overrides what node-vocabulary.yaml resolves for the hermes harness on this node.
+# Set explicitly so this launcher is unambiguous even if the vocabulary changes; it must
+# match spark's declared cipher_agent_id, or the bind fails OPEN to advisory.
+export PMOVES_CIPHER_AGENT_ID="${PMOVES_CIPHER_AGENT_ID:-spark-keel}"
+
+echo "◇ hermes-pmoves-keel → profile=$PMOVES_HERMES_PROFILE ident=$PMOVES_CIPHER_AGENT_ID" >&2
+
+exec bash "$REPO_ROOT/pmoves/scripts/hermes-pmoves" "$@"

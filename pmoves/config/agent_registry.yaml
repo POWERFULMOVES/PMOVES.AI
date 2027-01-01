@@ -472,6 +472,40 @@ agents:
       compose_profile: null
     description: "SPARK (DGX Spark, GB10, ARM64) Crush identity -- the terminal companion harness on this node, working alongside claude_spark"
 
+  keel_spark:
+    name: "KEEL (SPARK)"
+    class: standard
+    # The hermes-harness twin of crush_spark: node-vocabulary.yaml
+    # spark.default_identity.hermes binds here, and without this entry the resolver
+    # reports ok:false / identity:null for a plain `hermes-pmoves` launch on this node
+    # -- "identity 'keel_spark' is declared ... but is not in agent_registry.yaml. It is
+    # declared and not wired -- register it before it can bind." Declaring a default in
+    # the vocabulary without wiring it here is the same failure shape as a health check
+    # that never touches the model.
+    primary_type: ui
+    secondary_type: agent
+    # No listening socket. A CLI session, not a service.
+    port: null
+    health: null
+    layers:
+      - L0
+      - L2
+      - L4
+    evolution_stage: stage_1
+    # Signs as its own identity: agent_signatures.yaml `spark-keel`, card
+    # 00000000-0000-4000-8000-000000000058, cipher agentId declared in
+    # node-vocabulary.yaml spark.cipher_agent_id.hermes.
+    signature: spark-keel
+    nats:
+      publishes: []
+      subscribes: []
+    topology:
+      node_affinity: [spark]
+      team: orchestration
+      ci_runner: null
+      compose_profile: null
+    description: "SPARK (DGX Spark, GB10, ARM64) Hermes/KEEL node-resident identity -- the gateway + skill orchestrator harness on this node"
+
   kilocode_glm:
     name: "KiloCode GLM"
     class: standard

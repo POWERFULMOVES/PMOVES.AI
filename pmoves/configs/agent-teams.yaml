@@ -20,6 +20,8 @@ teams:
     - claude_z890       # Claude Code CLI identity on the Z890 (infra coordinator)
     - claude_spark      # Claude Code CLI identity on the SPARK (DGX Spark, GB10)
     - crush_spark       # Crush CLI identity on the SPARK (cipher card spark-crush)
+    - keel_spark        # Hermes/KEEL node-resident identity on the SPARK (cipher card spark-keel);
+                        # registry↔teams coupling gate requires every registered agent to sit in a team
     - agent_zero
     - archon
     - supaserch

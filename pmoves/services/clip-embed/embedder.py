@@ -65,7 +65,23 @@ class ClipHFModel:
                     pil_images.append(img)
             inputs = self.processor(images=pil_images, return_tensors="pt")
             inputs = {k: v.to(self.device) for k, v in inputs.items()}
+            # MEASURED 2026-12-31 against transformers 5.27.1:
+            #   * `self.model(**inputs)` with images only is NOT safe — forward() reaches
+            #     get_text_features and raises "You have to specify input_ids", so every
+            #     /embed/image call 500'd. Use the modality-specific helper.
+            #   * `get_image_features()` returns a BaseModelOutputWithPooling, not a tensor
+            #     (hence the earlier "'BaseModelOutputWithPooling' object has no attribute
+            #     'detach'"), and its `pooler_output` is ALREADY the projected CLIP embedding
+            #     — (1, 768) here, because projection_dim=768 while hidden=1024. Projecting it
+            #     again raises "mat1 and mat2 shapes cannot be multiplied (1x768 and 1024x768)",
+            #     which is the useful tell that the space is already right.
             feats = self.model.get_image_features(**inputs)
+            if hasattr(feats, "pooler_output"):
+                if feats.pooler_output is None:
+                    raise RuntimeError("CLIP returned no pooler_output for images")
+                feats = feats.pooler_output
+            if feats is None:
+                raise RuntimeError("CLIP returned no image embeddings")
             return feats.detach().cpu().float().numpy()
 
     def embed_text(self, texts):
@@ -74,4 +90,10 @@ class ClipHFModel:
             inputs = self.processor(text=list(texts), return_tensors="pt", padding=True, truncation=True)
             inputs = {k: v.to(self.device) for k, v in inputs.items()}
             feats = self.model.get_text_features(**inputs)
+            if hasattr(feats, "pooler_output"):
+                if feats.pooler_output is None:
+                    raise RuntimeError("CLIP returned no pooler_output for text")
+                feats = feats.pooler_output
+            if feats is None:
+                raise RuntimeError("CLIP returned no text embeddings")
             return feats.detach().cpu().float().numpy()

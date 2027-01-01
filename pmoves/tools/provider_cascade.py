@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from getpass import getpass
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
@@ -182,8 +182,227 @@ def _remove_env_key(env_var: str) -> bool:
     return True
 
 
-def _save_tz_config(config: Dict[str, Any]) -> None:
-    """Persist the TensorZero config atomically."""
+REGISTRY_MARKER = "REGISTRY-MANAGED"
+BEGIN_MARKER = "BEGIN REGISTRY-MANAGED MODELS"
+END_MARKER = "END REGISTRY-MANAGED MODELS"
+
+
+def _toml_str(value: Any) -> str:
+    text = str(value).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{text}"'
+
+
+def _render_models_toml(models: Dict[str, Any]) -> str:
+    """Render model blocks as TOML text, deterministically, without the `toml` package.
+
+    Only the shape the provider catalog produces is supported: `routing` (list of strings) and a
+    `providers` sub-table of scalar string fields. That restriction is deliberate — a general TOML
+    writer is what forced the whole-file dump in the first place.
+    """
+    out: List[str] = []
+    for key in sorted(models):
+        config = models[key]
+        out.append(f"[models.{key}]")
+        routing = config.get("routing") or []
+        out.append("routing = [" + ", ".join(_toml_str(r) for r in routing) + "]")
+        providers = config.get("providers") or {}
+        for name in sorted(providers):
+            provider = providers[name]
+            out.append("")
+            out.append(f"[models.{key}.providers.{name}]")
+            for field in ("type", "model_name", "api_key_location", "api_base"):
+                if provider.get(field) is not None:
+                    out.append(f"{field} = {_toml_str(provider[field])}")
+        out.append("")
+    return "\n".join(out)
+
+
+def _assert_only_models_changed(existing_text: str, desired: Dict[str, Any]) -> None:
+    """Refuse when the caller changed something the marker region cannot express.
+
+    `_stage_3_lane_assignment()` shares this saver and persists `functions.*.variants`, and the old
+    whole-file dump applied that. Model-block surgery cannot, so the change must FAIL LOUDLY rather
+    than report success and drop it (review finding P1 on #3704: a routing weight stayed 0.0 after
+    saving 1.0, and the caller was told it worked).
+    """
+    try:
+        current = tomllib.loads(existing_text)
+    except Exception:  # noqa: BLE001 - a config we cannot parse is a reason to stop, not to guess
+        raise RuntimeError("cannot parse the existing TensorZero config; refusing to write")
+
+    for key in sorted(set(current) | set(desired)):
+        if key == "models":
+            continue
+        if current.get(key) != desired.get(key):
+            raise RuntimeError(
+                f"refusing to write: this change touches '{key}', which lives outside the "
+                f"'# BEGIN/END {REGISTRY_MARKER} MODELS' region and is owned by the static file. "
+                "The marker region can only be edited as model blocks. Route structural edits "
+                "through pmoves/tools/tz_registry_sync.py, or make the change in the static file. "
+                "Reporting success while dropping the edit is what this check exists to prevent."
+            )
+
+
+def _model_block_span(lines: List[str], begin: int, end: int, key: str) -> Tuple[int, int]:
+    """Line span of `[models.<key>]` and its sub-tables, searched inside [begin, end)."""
+    head = f"[models.{key}]"
+    prefix = f"[models.{key}."
+    start = -1
+    i = begin
+    while i < end:
+        stripped = lines[i].strip()
+        if stripped == head:
+            start = i
+            break
+        i += 1
+    if start < 0:
+        return (-1, -1)
+    stop = start + 1
+    while stop < end:
+        stripped = lines[stop].strip()
+        if stripped.startswith("[") and not stripped.startswith(prefix):
+            break
+        stop += 1
+    while stop > start + 1 and not lines[stop - 1].strip():
+        stop -= 1
+    return (start, stop)
+
+
+def _apply_region_changes(
+    text: str, models: Dict[str, Any], removed: Optional[List[str]] = None
+) -> Tuple[str, Dict[str, List[str]]]:
+    """Apply add / update / remove to the registry region only. Returns (text, summary).
+
+    A model that already exists OUTSIDE the region is a static-file declaration, and editing it
+    from here would break the contract in the other direction — so that is refused rather than
+    silently skipped.
+    """
+    lines = text.splitlines()
+    begin = next((i for i, line in enumerate(lines) if BEGIN_MARKER in line), -1)
+    end = next((i for i, line in enumerate(lines) if END_MARKER in line), -1)
+    if begin < 0 or end < 0 or end < begin:
+        raise RuntimeError(
+            "REGISTRY-MANAGED MODELS markers missing or malformed — refusing to splice. "
+            "Run pmoves/tools/tz_registry_sync.py to repair the region."
+        )
+
+    try:
+        parsed_models = (tomllib.loads(text).get("models") or {})
+    except Exception:  # noqa: BLE001
+        raise RuntimeError("cannot parse the existing TensorZero config; refusing to write")
+
+    in_region = set()
+    i = begin + 1
+    while i < end:
+        stripped = lines[i].strip()
+        if stripped.startswith("[models.") and stripped.endswith("]"):
+            in_region.add(stripped[len("[models."):-1].split(".")[0])
+        i += 1
+
+    added = [k for k in models if k not in parsed_models]
+    # Removal is EXPLICIT. Inferring it from absence would let any caller that passes a partial
+    # dict silently delete models it never mentioned — the fixture for these very tests did exactly
+    # that on the first attempt.
+    removed = [k for k in (removed or []) if k in parsed_models]
+    changed = [k for k in models if k in parsed_models and models[k] != parsed_models[k]]
+
+    static_edits = [k for k in removed + changed if k not in in_region]
+    if static_edits:
+        raise RuntimeError(
+            "refusing to write: "
+            + ", ".join(sorted(static_edits))
+            + " is declared OUTSIDE the registry region (static file owns it). Edit the static "
+            "file or route the change through pmoves/tools/tz_registry_sync.py."
+        )
+
+    summary = {"added": added, "updated": changed, "removed": removed}
+    if not (added or changed or removed):
+        return text, summary
+
+    # removals first, deepest span first so earlier indices stay valid
+    for key in sorted(removed, key=lambda k: _model_block_span(lines, begin, end, k)[0], reverse=True):
+        start, stop = _model_block_span(lines, begin, end, key)
+        if start >= 0:
+            del lines[start:stop]
+            end -= stop - start
+
+    # replacements
+    for key in changed:
+        start, stop = _model_block_span(lines, begin, end, key)
+        if start < 0:
+            continue
+        block = _render_models_toml({key: models[key]}).rstrip("\n").splitlines()
+        lines[start:stop] = block
+        end += len(block) - (stop - start)
+
+    # additions, inside the region
+    if added:
+        block = _render_models_toml({k: models[k] for k in added}).rstrip("\n").splitlines()
+        lines[end:end] = block + [""]
+        end += len(block) + 1
+
+    return "\n".join(lines) + ("\n" if text.endswith("\n") else ""), summary
+
+
+def _splice_models_text(text: str, models: Dict[str, Any]) -> Tuple[str, List[str]]:
+    """Insert model blocks inside the REGISTRY-MANAGED region. Returns (new_text, added_keys).
+
+    Everything outside the marker pair stays byte-identical — comments included — because this is a
+    line splice, not a re-serialisation. A model whose `[models.<key>]` table already appears
+    anywhere in the file is left alone, which makes a second run a no-op.
+    """
+    lines = text.splitlines()
+    begin = next((i for i, line in enumerate(lines) if BEGIN_MARKER in line), -1)
+    end = next((i for i, line in enumerate(lines) if END_MARKER in line), -1)
+    if begin < 0 or end < 0 or end < begin:
+        raise RuntimeError(
+            "REGISTRY-MANAGED MODELS markers missing or malformed — refusing to splice. "
+            "Run pmoves/tools/tz_registry_sync.py to repair the region."
+        )
+
+    missing = {k: v for k, v in models.items() if f"[models.{k}]" not in text}
+    if not missing:
+        return text, []
+
+    block = _render_models_toml(missing).rstrip("\n").splitlines()
+    merged = lines[:end] + block + [""] + lines[end:]
+    return "\n".join(merged) + ("\n" if text.endswith("\n") else ""), sorted(missing)
+
+
+def _save_tz_config(config: Dict[str, Any], removed: Optional[List[str]] = None) -> None:
+    """Persist the TensorZero config, respecting the REGISTRY-MANAGED marker contract.
+
+    MEASURED 2027-01-01. This used to be a whole-file `toml.dump(config, handle)`, and TOML carries no
+    comments — so every write discarded all 399 comment lines plus both marker lines in
+    pmoves/tensorzero/config/tensorzero.toml, and `tz_registry_sync.py` ("the static file owns
+    everything outside the marker pair; the registry owns everything inside") then failed with
+    "markers missing or malformed".
+
+    Two behaviours now, chosen by the file itself:
+
+      markers present  ->  splice the new model blocks inside the region, leave the rest byte-identical
+      markers absent   ->  the original whole-file dump (no comments to lose)
+    """
+    try:
+        existing = TZ_CONFIG.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        existing = ""
+
+    if REGISTRY_MARKER in existing:
+        # Structural edits (functions/variants) cannot be expressed as model-block surgery, and a
+        # silent success on them is what the review caught: stage 3 saved a routing weight and the
+        # file kept the old one.
+        _assert_only_models_changed(existing, config)
+        new_text, _summary = _apply_region_changes(
+            existing, config.get("models") or {}, removed=removed
+        )
+        if new_text == existing:
+            return
+        temp_path = TZ_CONFIG.with_suffix(".toml.tmp")
+        temp_path.write_text(new_text, encoding="utf-8")
+        temp_path.replace(TZ_CONFIG)
+        return
+
     if toml is None:
         raise RuntimeError("python package 'toml' is required for provider activation writes")
 
@@ -511,6 +730,7 @@ def _stage_4_coding_stacks(
         return StageResult(
             stage=4, name="Coding Stacks", success=True,
             message="No coding stack associated with this provider",
+            details={"activated": False},
         )
 
     profile_stacks = node_profile.get("coding_stacks", {})
@@ -518,7 +738,8 @@ def _stage_4_coding_stacks(
         return StageResult(
             stage=4, name="Coding Stacks", success=True,
             message=f"Stack '{coding_stack}' not in node profile — skipping",
-            details={"stack": coding_stack, "available": list(profile_stacks.keys())},
+            details={"stack": coding_stack, "activated": False,
+                     "available": list(profile_stacks.keys())},
         )
 
     stack_config = profile_stacks[coding_stack]
@@ -545,6 +766,7 @@ def _stage_4_coding_stacks(
         message=f"{coding_stack} ACTIVATED (fn: {tz_function}, fallback: {local_fallback})",
         details={
             "stack": coding_stack,
+            "activated": True,
             "tz_function": tz_function,
             "local_fallback": local_fallback,
             "vram_warnings": vram_warnings,
@@ -713,7 +935,11 @@ def activate_provider(
     # Stage 4: Coding Stacks
     s4 = _stage_4_coding_stacks(provider, provider_config, profile, dry_run)
     result.stages.append(s4)
-    if s4.details.get("stack"):
+    # Only a stack that stage 4 actually activated may be reported as activated. This used to key
+    # on the presence of a "stack" key, so a stack the node profile did not declare was skipped and
+    # still printed as "Stacks: kilocode_plan" — which is how Kilo came to run on pay-per-token API
+    # while the operator was told the coding plan was in place.
+    if s4.details.get("activated"):
         result.coding_stacks_activated = [s4.details["stack"]]
     result.vram_warnings = s4.details.get("vram_warnings", [])
 

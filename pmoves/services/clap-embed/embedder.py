@@ -76,9 +76,22 @@ class ClapHFModel:
     def embed_windows(self, windows):
         torch = self._torch
         with torch.no_grad():
-            inputs = self.processor(audios=[w for w in windows], sampling_rate=self.sr, return_tensors="pt")
+            # transformers 5.x renamed the processor kwarg `audios` -> `audio` and raises
+            # ValueError ("You passed keyword argument `audios` which is deprecated") rather
+            # than warning. Measured 2026-12-31 against the image's pinned transformers, where
+            # /embed/audio 500'd after spending 8.9s loading the model first.
+            payload = [w for w in windows]
+            try:
+                inputs = self.processor(audio=payload, sampling_rate=self.sr, return_tensors="pt")
+            except (TypeError, ValueError):
+                inputs = self.processor(audios=payload, sampling_rate=self.sr, return_tensors="pt")
             inputs = {k: v.to(self.device) for k, v in inputs.items()}
             feats = self.model.get_audio_features(**inputs)   # (n, 512)
+            # Same shape trap as CLIP: a ModelOutput is not a tensor.
+            if hasattr(feats, "pooler_output") and feats.pooler_output is not None:
+                feats = feats.pooler_output
+            if feats is None:
+                raise RuntimeError("CLAP returned no audio embeddings")
             return feats.detach().cpu().float().numpy()
 
     def embed_text(self, texts):
@@ -87,4 +100,8 @@ class ClapHFModel:
             inputs = self.processor(text=list(texts), return_tensors="pt", padding=True)
             inputs = {k: v.to(self.device) for k, v in inputs.items()}
             feats = self.model.get_text_features(**inputs)
+            if hasattr(feats, "pooler_output") and feats.pooler_output is not None:
+                feats = feats.pooler_output
+            if feats is None:
+                raise RuntimeError("CLAP returned no text embeddings")
             return feats.detach().cpu().float().numpy()

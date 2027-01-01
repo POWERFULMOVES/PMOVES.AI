@@ -78,6 +78,39 @@ api_base = "http://host.docker.internal:11434/v1"
 model_name = "qwen3.5:0.8b"
 api_key_location = "none"
 
+# --- A0 model defaults (2026-12-26): A0_SET_chat_model / A0_SET_utility_model
+# reference tensorzero::model_name::chat_default / util_default; these models
+# were missing and TZ returned 404, leaving A0's LLM calls unroutable. Mapped
+# to tags live-pulled on this node (see ollama list; reconcile via
+# models_sync.py registry-snapshot when the tag inventory changes).
+
+[models.chat_default]
+routing = ["ollama_local"]
+
+[models.chat_default.providers.ollama_local]
+type = "openai"
+api_base = "http://host.docker.internal:11434/v1"
+model_name = "qwen3:30b-a3b-gpu"
+api_key_location = "none"
+
+[models.util_default]
+routing = ["ollama_local"]
+
+[models.util_default.providers.ollama_local]
+type = "openai"
+api_base = "http://host.docker.internal:11434/v1"
+model_name = "glm4:9b"
+api_key_location = "none"
+
+[models.qwen3_35b_a3b_local]
+routing = ["ollama_local"]
+
+[models.qwen3_35b_a3b_local.providers.ollama_local]
+type = "openai"
+api_base = "http://host.docker.internal:11434/v1"
+model_name = "qwen3.5:35b-a3b-q8_0"
+api_key_location = "none"
+
 [models.lfm2_24b_a2b]
 routing = ["ollama_local"]
 
@@ -845,7 +878,17 @@ routing = ["ollama_local_embedding"]
 [embedding_models.qwen3_embedding_4b_local.providers.ollama_local_embedding]
 type = "openai"
 api_base = "http://host.docker.internal:11434/v1"
-model_name = "qwen3-embedding:4b"
+# Use the -pmoves tag, NOT the bare qwen3-embedding:4b. Measured on DGX Spark
+# (GB10, Ollama 0.30.0, 2026-12-29): the bare tag lets Ollama's scheduler decide
+# placement, and it computes gpu memory available="3.4 GiB" from a device whose
+# nvidia-smi memory.total reads N/A. That is wrong by ~114 GiB — llama.cpp's own
+# breakdown in the same run showed 117.5 GiB free. Result: 16/37 layers offloaded,
+# "44%/56% CPU/GPU", and llama-server pinned at 810-840% CPU continuously because
+# extract-worker drives one embedding per /ingest with no idle gap.
+# qwen3-embedding:4b-pmoves carries `PARAMETER num_gpu 999`, which bypasses the
+# bad estimate and loads 100% on GPU: same workload measured 840% -> 90% CPU,
+# full 4,981 MiB resident, GPU ~82%. Do not "simplify" this back to the bare tag.
+model_name = "qwen3-embedding:4b-pmoves"
 api_key_location = "none"
 
 # 8B model for 4096-dimension high-quality embeddings (RTX 5090)

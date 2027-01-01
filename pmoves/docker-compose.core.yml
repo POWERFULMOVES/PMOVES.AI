@@ -1615,8 +1615,20 @@ services:
     - CLIP_EMBED_PORT=8109
     - MODEL_REGISTRY_URL=${MODEL_REGISTRY_URL:-http://model-registry:8110}
     - PMOVES_NETWORKS=pmoves_api,pmoves_bus,pmoves_external
+    - HF_HOME=/cache/huggingface
+    # Offline at runtime on purpose. Weights are pulled host-side into the
+    # multimodal-hf-cache volume because this image ships no working CA bundle
+    # (measured 2026-12-31: "SSL: CERTIFICATE_VERIFY_FAILED: unable to get local
+    # issuer certificate"). With HF_HUB_OFFLINE=1 a missing weight fails loudly at
+    # load instead of turning the first real request into a 500 seconds later.
+    - HF_HUB_OFFLINE=1
     ports:
     - "${CLIP_EMBED_BIND:-0.0.0.0}:${CLIP_EMBED_PORT:-8109}:8109"
+    volumes:
+    # Without a persistent cache the weights live in the container layer and die on
+    # the next --force-recreate, which is why this service read "healthy" for days
+    # while every embed call returned 500. Same pattern as hi-rag-gpu-hf-cache.
+    - multimodal-hf-cache:/cache/huggingface
     # networks: clip-embed carried PMOVES_NETWORKS but NO networks: key, so it
     # landed on the compose DEFAULT network while self-reporting api+bus.
     # Not cosmetic: MODEL_REGISTRY_URL is the SERVICE NAME model-registry:8110,
@@ -1645,15 +1657,31 @@ services:
       dockerfile: Dockerfile
     image: pmoves/clap-embed:latest
     environment:
-    - CLAP_MODEL_ID=${CLAP_MODEL_ID:-laion/larger_clap_music}
+    # larger_clap_general, not the music checkpoint: this node embeds media audio and
+    # video-derived audio, not music corpora. Operator decision 2026-12-31. Re-embedding
+    # an audio corpus after the fact is the expensive half, so the default matters.
+    - CLAP_MODEL_ID=${CLAP_MODEL_ID:-laion/larger_clap_general}
     - CLAP_MODEL_REVISION=${CLAP_MODEL_REVISION:-main}
     - CLAP_DEVICE=${CLAP_DEVICE:-cpu}
     - CLAP_EMBED_PORT=8108
-    - NATS_URL=${NATS_URL:-}
+    # NOT ${NATS_URL:-}: the shared NATS_URL in the applied tier env is a HOST-side value
+    # (nats://…@localhost:4222). Inside this container localhost is the container itself, so
+    # the NATS responder blocked on ConnectionRefused at startup and the service never bound
+    # :8108 — /healthz answered 000 while the container reported 'health: starting'. Measured
+    # 2026-12-31; the working extract-worker gets nats://…@nats:4222 from the WORKER tier.
+    # Empty disables NATS (see config.py) so embedding works standalone; set CLAP_NATS_URL to
+    # the in-network broker with credentials to enable the geometry-bus responder.
+    - NATS_URL=${CLAP_NATS_URL:-}
     - MODEL_REGISTRY_URL=${MODEL_REGISTRY_URL:-http://model-registry:8110}
     - PMOVES_NETWORKS=pmoves_api,pmoves_bus,pmoves_external
+    - HF_HOME=/cache/huggingface
+    # Same reason as clip-embed: no CA bundle in the image, so weights are pre-pulled
+    # host-side and runtime never reaches the network.
+    - HF_HUB_OFFLINE=1
     ports:
     - "${CLAP_EMBED_BIND:-0.0.0.0}:${CLAP_EMBED_PORT:-8108}:8108"
+    volumes:
+    - multimodal-hf-cache:/cache/huggingface
     restart: unless-stopped
     depends_on:
       nats:

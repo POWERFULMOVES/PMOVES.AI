@@ -1,6 +1,6 @@
 # PMOVES.AI Documentation Map
 
-**Living Document** | **CHIT Layer Taxonomy** | **Last Updated:** 2026-04-25
+**Living Document** | **CHIT Layer Taxonomy** | **Last Updated:** 2026-12-31
 
 > Master crosslinked index organized by CHIT's 5-layer taxonomy. Each entry is classified, crosslinked, and tracked for freshness. This document is the entry point for navigating the entire PMOVES.AI documentation corpus.
 
@@ -158,6 +158,45 @@ Audit trails, evidence artifacts, CI configuration, security hardening, and oper
 | CODEX Claude Parity Map | `pmoves/docs/AGENTS/CODEX_CLAUDE_PARITY_MAP.md` | Current | L5:Ops |
 | Tooling Script Audit | `pmoves/docs/AGENTS/TOOLING_SCRIPT_AUDIT.md` | Current | L5:Ops |
 | Evidence Directory | `pmoves/docs/evidence/` | Current | L5:All audits |
+
+---
+
+## Handoffs — the working record
+
+`pmoves/docs/handoffs/` is the largest document corpus in the repo (**125 files** as of
+2026-12-31) and, until this revision, was indexed **nowhere** in this map. A living index that
+omits the handoffs indexes the stable half of the corpus and hides the operational half.
+
+Convention: handoffs are named `<TOPIC>-<YYYY-MM-DD>.md`, are working documents rather than
+doctrine, and are indexed here **by month**. Older months are reachable by directory listing;
+nobody re-reads them without a specific reason.
+
+### 2026-12 (current)
+
+| Handoff | Subject | Feeds |
+|---------|---------|-------|
+| `SECRETS_SEAL_CHAIN_ROAD_2026-12-21.md` | secrets seal chain Known Road | L5:Secrets |
+| `DOCTRINE-chit-flattening-and-resonance-2026-12-30.md` | CHIT flattening, anchors-not-hierarchy, tier-as-storage — **attested** (card `…0058`) | L1:CGP, L2:Doctrine |
+| `HANDOFF-keel-cipher-relaunch-2026-12-30.md` | KEEL lane relaunch, cipher identity on SPARK | L5:Ops |
+| `HANDOFF-juicesync-superseded-by-juicefs-sync-2026-12-30.md` | juicesync → juicefs sync | L3:Storage |
+| `KEEL_BYTEROVER_PERSONA_SHAPE_SUBSTRATE_2026-12-30.md` | persona shape substrate | L3:Agents |
+| `REFRESH-context-limits-generated-and-hf-datasets-2026-12-31.md` | context limits are generated, not hardcoded; 118 unclassified repos | L3:Model fabric |
+| `MODEL-FABRIC-DEPENDENCY-PUZZLE-2026-12-31.md` | 7-layer model map; TensorZero owns *route* only; 4 disagreeing context-window catalogs | L3:Model fabric |
+| `INGESTION-SURFACES-AND-EMBEDDING-ROSTER-2026-12-31.md` | 3 parallel ingest paths; text 2560 / CLIP 768 / CLAP 512; the "healthy but 500" defect class | L3:Ingest, L5:Evidence |
+| `MULTIDIM-LAYOUT-WEIGHTS-REVIEWERS-2026-12-31.md` | per-model collections vs named vectors; weights volume; the documented review topology | L3:Qdrant, L5:Review |
+| `QDRANT-SETTINGS-REVIEW-2026-12-31.md` | what Qdrant actually runs (no fork exists); zero payload indexes as the one defect | L3:Qdrant |
+| `CRUSH-400-AND-PR-KNOWN-ROADS-2026-12-31.md` | the 147,995-token 400 → query embeds uncapped; launcher model re-derivation; PR Known Roads | L3:Harness, L5:Ops |
+
+Each entry above carries a dated `## UPDATE` block where the same-day work moved past what the
+document first claimed — the retraction is part of the record, not a footnote.
+
+### Skills
+
+| Document | Path | What it answers |
+|---|---|---|
+| Skills review | `pmoves/docs/skills/PMOVES_SKILLS_REVIEW.md` | the PMOVES-skills fork, the two applied manifest deltas, and the measured projection gap |
+| Service skills | `pmoves/docs/skills/PMOVES_SERVICE_SKILLS.md` | fleet-critical service skills and the facts each encodes |
+| Projection at launch | `pmoves/docs/handoffs/SKILLS_PROJECTION_AT_LAUNCH.md` | how skills reach every harness (`make -C pmoves skills-project`) |
 
 ---
 

@@ -732,3 +732,24 @@ cards:
     accent: "#A78BFA"
     voice: dimensional
     role: agent
+- card_id: "00000000-0000-4000-8000-000000000058"
+  issued_at: "2026-12-29T14:10:00Z"
+  active: true
+  # h-half mirrors pmoves/config/agent_signatures.yaml `keel` — keep in sync.
+  # ml-half unissued: Cipher minting is card-gated (scripts/cipher_token_provision.py),
+  # so this card must exist before a token can be minted for KEEL. No key is issued
+  # yet, so the naming audit reports it as "h-only / pending-ml" (advisory, not fatal —
+  # the same shape as the other unissued cards). The operator fills ssh_fingerprint and
+  # ssh_allowed_signers_line when KEEL's node identity lands; this lane did not invent
+  # a key it cannot hold.
+  ml:
+    primary_method: ssh
+    ssh_fingerprint:
+    ssh_allowed_signers_line:
+  h:
+    agent_id: "spark-keel"
+    display_name: "KEEL"
+    glyph: "⊥"          # ⊥ Up tack — the keel in cross-section
+    color: "#8A8170"
+    voice: architectural
+    role: agent

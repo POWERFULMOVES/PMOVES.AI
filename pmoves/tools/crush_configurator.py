@@ -525,24 +525,88 @@ MCP_SPECS: List[MCPSpec] = [
 ]
 
 
+def _explicit_choice(env_name: str, available: Dict[str, ProviderSpec]) -> Optional[Tuple[str, str]]:
+    """Read an explicit decision: `PMOVES_CRUSH_LARGE=provider:model`.
+
+    Returns None (never raises) when the variable is absent, unparsable, names a provider
+    this node does not have, or names a model that provider is not offering. A malformed
+    override must fall through to the heuristic rather than blank out a working config —
+    this runs inside the launcher, where an exception means the operator gets no harness.
+    """
+    raw = (os.environ.get(env_name) or "").strip()
+    if not raw or ":" not in raw:
+        return None
+    provider_id, model_id = raw.split(":", 1)
+    provider_id, model_id = provider_id.strip(), model_id.strip()
+    if not provider_id or not model_id or provider_id not in available:
+        return None
+    declared = {m.id for m in available[provider_id].models}
+    # An empty declared list means the provider's models are discovered at launch (Ollama,
+    # TensorZero), so we cannot second-guess the operator's model id.
+    if declared and model_id not in declared:
+        return None
+    return provider_id, model_id
+
+
+def _pick_for_role(models: List[ModelSpec], role: str) -> Optional[str]:
+    """Deterministically pick a model for `role`.
+
+    MEASURED 2026-12-31: the previous fallback was `models[0].id` — the first entry from an
+    unordered `ollama /api/tags` response. On this node that returned a SMALL model
+    (`glm4:9b`) for the "large" slot, and it silently changed from `qwen3-coder:30b` to
+    `glm-5.4:cloud` when cloud GLMs were pulled. Prefer the requested role, then sort by id
+    so the same model set always yields the same choice.
+    """
+    candidates = [m for m in models if m.role == role]
+    if not candidates:
+        candidates = list(models)
+    if not candidates:
+        return None
+    return sorted(candidates, key=lambda m: m.id)[0].id
+
+
 def _select_models(available: Dict[str, ProviderSpec], provider_models: Dict[str, List[ModelSpec]], node: str) -> Dict[str, Dict[str, str]]:
-    """Select models — TensorZero primary, local Ollama on Spark, Z.AI direct fallback."""
+    """Select models — explicit decision first, then TensorZero, then node-local Ollama, then Z.AI.
+
+    An explicit `PMOVES_CRUSH_LARGE` / `PMOVES_CRUSH_SMALL` (`provider:model`) wins over every
+    heuristic on every node. Without it the heuristics below still apply, but the Ollama
+    fallback is now order-independent and role-aware.
+    """
+    explicit_large = _explicit_choice("PMOVES_CRUSH_LARGE", available)
+    explicit_small = _explicit_choice("PMOVES_CRUSH_SMALL", available)
+
     # TensorZero is the preferred gateway
     if "tensorzero" in available:
         tz_spec = available["tensorzero"]
-        return {
+        chosen = {
             "large": {"provider": "tensorzero", "model": tz_spec.default_large or "claude-sonnet-4-5"},
             "small": {"provider": "tensorzero", "model": tz_spec.default_small or "qwen3_8b_local"},
         }
+        if explicit_large:
+            chosen["large"] = {"provider": explicit_large[0], "model": explicit_large[1]}
+        if explicit_small:
+            chosen["small"] = {"provider": explicit_small[0], "model": explicit_small[1]}
+        return chosen
 
-    # On Spark, local Ollama is the preferred fallback over cloud providers
+    # On Spark, local Ollama is the preferred fallback over cloud providers — unless the
+    # operator has said otherwise.
     if node == "spark" and "ollama" in available:
         ollama_spec = available["ollama"]
-        fallback_model = ollama_spec.models[0].id if ollama_spec.models else ""
-        return {
-            "large": {"provider": "ollama", "model": ollama_spec.default_large or fallback_model},
-            "small": {"provider": "ollama", "model": ollama_spec.default_small or fallback_model},
+        chosen = {
+            "large": {
+                "provider": "ollama",
+                "model": ollama_spec.default_large or _pick_for_role(ollama_spec.models, "large") or "",
+            },
+            "small": {
+                "provider": "ollama",
+                "model": ollama_spec.default_small or _pick_for_role(ollama_spec.models, "small") or "",
+            },
         }
+        if explicit_large:
+            chosen["large"] = {"provider": explicit_large[0], "model": explicit_large[1]}
+        if explicit_small:
+            chosen["small"] = {"provider": explicit_small[0], "model": explicit_small[1]}
+        return chosen
 
     # Z.AI direct fallback when TensorZero is absent
     large: Optional[Tuple[str, str]] = None
@@ -554,10 +618,15 @@ def _select_models(available: Dict[str, ProviderSpec], provider_models: Dict[str
             small = (provider_id, provider.default_small)
     if not large and available:
         pid, models = next(iter(provider_models.items()))
-        if models:
-            large = (pid, models[0].id)
+        picked = _pick_for_role(models, "large")
+        if picked:
+            large = (pid, picked)
     if not small:
         small = large
+    if explicit_large:
+        large = explicit_large
+    if explicit_small:
+        small = explicit_small
     models_config: Dict[str, Dict[str, str]] = {}
     if large:
         models_config["large"] = {"provider": large[0], "model": large[1]}
