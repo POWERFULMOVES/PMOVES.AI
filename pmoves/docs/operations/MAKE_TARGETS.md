@@ -126,6 +126,12 @@ This file summarizes the most-used targets and maps them to what they do under d
   - Stops the background dev server started by `ui-dev-start`.
 - `make ui-dev-logs`
   - Tails the console dev log for quick debugging.
+- `make ui-build`
+  - Builds the `pmoves-ui` image with `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` sourced from `env.shared` and the anon key verified against `env.shared`'s own JWT secret (`tools/ui_build_env.py`). Refuses to build on an expired, wrong-role, foreign-signed or placeholder key — those values are inlined into the bundle at build time, and the `--env-file` chain is last-file-wins (`env.tier-ui` last), so it can hand back a stale key. Prints names and verdicts only.
+- `make ui-build-check`
+  - The same check without building (exit 1 = refused).
+- `make up-ui`
+  - Starts the console on :4482 through the same gate, so a first build on a node bakes a verified key rather than whatever the chain resolves. See `DOCKER_BUILD_GUIDE.md` § "pmoves-ui image build".
 
 ## Agents, Media, and YT
 - `make up-agents`

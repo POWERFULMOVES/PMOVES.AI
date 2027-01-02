@@ -107,6 +107,7 @@ SERVICE_GROUPS = {
         "extract-worker",
         "watch-folder-router",
         "spark-shape-worker",
+        "shape-attestation-bridge",
         "persona-thirdref",
         "pdf-ingest",
         "langextract",
