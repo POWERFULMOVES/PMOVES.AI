@@ -33,8 +33,9 @@
     },
     "antigravity-acp": {
       "name": "Google Antigravity",
+      "pmoves": "antigravity",
       "repository": null,
-      "status": "available",
+      "status": "linked",
       "version": "1.1.1"
     },
     "auggie": {
