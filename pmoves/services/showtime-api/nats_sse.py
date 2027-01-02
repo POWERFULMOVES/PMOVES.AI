@@ -27,6 +27,13 @@ NATS_URL = os.environ.get("NATS_URL", "nats://localhost:4222")
 # Subjects to subscribe to for the SSE stream
 SSE_SUBJECTS = [
     "a2ui.render.v1",
+    # The A2UI bridge publishes per-surface events to
+    # `a2ui.render.v1.<surface_id>` (a2ui-nats-bridge/bridge.py,
+    # publish_a2ui_event). A NATS subscription to an exact subject does NOT
+    # match a longer subject, so every per-surface render event was dropped
+    # before it reached SSE. Keep the exact subject as well: `a2ui.render.v1.>`
+    # does not match the bare `a2ui.render.v1`.
+    "a2ui.render.v1.>",
     "geometry.cgp.v1",
     "geometry.packet.encoded.v1",
     "ingest.>",
