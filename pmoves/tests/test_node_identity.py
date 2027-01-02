@@ -505,7 +505,20 @@ def test_5090_minimax_code_resolves_the_mavis_passport():
     assert (name_off, form_off) == ("MAVIS", "MAVIS (4090)")
 
     # Not bound yet on other nodes: no minimax-code default declared there.
-    for other in ("4090", "z890", "spark"):
+    for other in ("4090", "spark"):
         got = module.resolve_identity(
             "minimax-code", vocab=vocab, registry=registry, env={"PMOVES_NODE_ID": other})
         assert got[1] is None, (other, got)
+
+    # z890 binds the same passport off-home (2026-12-20): identity `mavis`,
+    # cipher agentId `mavis` (the card), register form `MAVIS (z890)`.
+    node_z, identity_z, why_z = module.resolve_identity(
+        "minimax-code", vocab=vocab, registry=registry, env={"PMOVES_NODE_ID": "z890"})
+    assert (node_z, identity_z) == ("z890", "mavis"), why_z
+    cipher_z, cwhy_z = module.resolve_cipher_agent_id(
+        "minimax-code", node_z, vocab=vocab, env={"PMOVES_NODE_ID": "z890"},
+        identity=identity_z, identity_required=True)
+    assert cipher_z == "mavis", cwhy_z
+    name_z, form_z, rwhy_z = module.resolve_register_name(
+        identity_z, node_z, vocab=vocab, env={"PMOVES_NODE_ID": "z890"})
+    assert (name_z, form_z) == ("MAVIS", "MAVIS (z890)"), rwhy_z
