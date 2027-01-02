@@ -12,13 +12,21 @@ Env:
   OPEN_NOTEBOOK_API_TOKEN  baseline Bearer token (optional; warns if sent over plain http)
   MCP_HOST / MCP_PORT      bind for the streamable-http transport (default 0.0.0.0:8092)
   MCP_TRANSPORT            "streamable-http" (default) | "sse" | "stdio"
+  NOTEBOOK_MCP_REQUIRE_TENANT_TOKEN
+                           "true" => fail closed: a request WITHOUT its own
+                           Authorization header is refused instead of falling back
+                           to OPEN_NOTEBOOK_API_TOKEN. Set this whenever more than
+                           one tenant can reach this server.
 
 Tenant seam: this wrapper carries ONE baseline Open Notebook token from env, but a
 per-request `Authorization` header set by the mounting harness (dsh `ctx.credentials`
 / an A0 per-context header) is forwarded verbatim and takes precedence — so multiple
 tenants mounting one server instance are NOT collapsed onto the service identity.
-Absent an inbound header it falls back to the baseline token. The wrapper stays a
-thin, stateless REST->MCP bridge; tenant identity is resolved by the harness above it.
+Absent an inbound header it falls back to the baseline token, unless
+NOTEBOOK_MCP_REQUIRE_TENANT_TOKEN is set: then the tool refuses before any call to
+Open Notebook, so a shared deployment cannot serve every tenant from one account
+(carried from #2877). The wrapper stays a thin, stateless REST->MCP bridge; tenant
+identity is resolved by the harness above it.
 """
 from __future__ import annotations
 
@@ -32,6 +40,10 @@ from mcp.server.fastmcp import Context, FastMCP
 
 API_URL = os.getenv("OPEN_NOTEBOOK_API_URL", "http://open-notebook:5055").rstrip("/")
 TOKEN = os.getenv("OPEN_NOTEBOOK_API_TOKEN", "")
+_TRUTHY = {"1", "true", "yes", "on"}
+REQUIRE_TENANT_TOKEN = (
+    os.getenv("NOTEBOOK_MCP_REQUIRE_TENANT_TOKEN", "").strip().lower() in _TRUTHY
+)
 
 # In stdio mode, stdout is reserved for MCP JSON-RPC frames — diagnostics MUST go to
 # stderr or a stdio client can treat them as malformed protocol frames.
@@ -43,6 +55,10 @@ mcp = FastMCP(
     host=os.getenv("MCP_HOST", "0.0.0.0"),
     port=int(os.getenv("MCP_PORT", "8092")),
 )
+
+
+class TenantCredentialError(RuntimeError):
+    """No per-request credential and the shared fallback is disabled."""
 
 
 def _inbound_auth(ctx: Context | None) -> str:
@@ -70,6 +86,12 @@ def _headers(ctx: Context | None = None) -> dict[str, str]:
     if inbound:
         headers["Authorization"] = inbound
         return headers
+    if REQUIRE_TENANT_TOKEN:
+        raise TenantCredentialError(
+            "no per-request credential: send this tenant's Open Notebook token in the "
+            "Authorization header (NOTEBOOK_MCP_REQUIRE_TENANT_TOKEN is set, so the "
+            "shared OPEN_NOTEBOOK_API_TOKEN fallback is disabled)."
+        )
     if TOKEN:
         if API_URL.lower().startswith("http://"):
             _log(
@@ -110,8 +132,12 @@ async def save_note(
     payload = {"content": body, "title": title, "note_type": "human"}
 
     try:
+        headers = _headers(ctx)
+    except TenantCredentialError as exc:
+        return f"save_note refused: {exc}"
+    try:
         async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.post(f"{API_URL}/api/notes", json=payload, headers=_headers(ctx))
+            resp = await client.post(f"{API_URL}/api/notes", json=payload, headers=headers)
             if resp.status_code != 200:
                 return f"save_note failed: HTTP {resp.status_code} — {resp.text}"
             result = resp.json()
@@ -154,8 +180,12 @@ async def search_notes(query: str, limit: int = 10, ctx: Context | None = None) 
         "search_sources": False, "search_notes": True,
     }
     try:
+        headers = _headers(ctx)
+    except TenantCredentialError as exc:
+        return f"search_notes refused: {exc}"
+    try:
         async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.post(f"{API_URL}/api/search", json=payload, headers=_headers(ctx))
+            resp = await client.post(f"{API_URL}/api/search", json=payload, headers=headers)
             if resp.status_code != 200:
                 return f"search_notes failed: HTTP {resp.status_code} — {resp.text}"
             results = resp.json()
