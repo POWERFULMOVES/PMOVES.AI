@@ -1077,7 +1077,7 @@
       "agents_docs": [],
       "canonical": "PMOVES-surf"
     },
-    "skills/PMOVES-awesome-agent-skills": {
+    "PMOVES-awesome-agent-skills": {
       "context_tier": 2,
       "domain_tags": [
         "agents",
@@ -1087,7 +1087,7 @@
       "context_files": [],
       "agents_docs": []
     },
-    "skills/pmoves-fork-repository-skill": {
+    "pmoves-fork-repository-skill": {
       "context_tier": 2,
       "domain_tags": [
         "agents"
@@ -1096,7 +1096,7 @@
       "context_files": [],
       "agents_docs": []
     },
-    "skills/PMOVES-agent-sandbox-skill": {
+    "PMOVES-agent-sandbox-skill": {
       "context_tier": 2,
       "domain_tags": [
         "agents",
@@ -1106,7 +1106,7 @@
       "context_files": [],
       "agents_docs": []
     },
-    "skills/Pmoves-claude-d3js-skill": {
+    "Pmoves-claude-d3js-skill": {
       "context_tier": 2,
       "domain_tags": [
         "ui"
@@ -1115,7 +1115,7 @@
       "context_files": [],
       "agents_docs": []
     },
-    "skills/PMOVES-skills": {
+    "PMOVES-skills": {
       "context_tier": 2,
       "domain_tags": [
         "agents",

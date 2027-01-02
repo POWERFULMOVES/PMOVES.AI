@@ -41,11 +41,11 @@ They do — the format is the `skills` npm package v1.5.22 contract (a directory
 
 1. **Submodule branch drift.** `.gitmodules` declares
    `PMOVES-agents.md  branch = PMOVES.AI-Edition-Hardened`, but the gitlink is checked out at
-   `heads/main` (`d1ac7f063`). By contrast `skills/PMOVES-skills` correctly tracks
+   `heads/main` (`d1ac7f063`). By contrast `PMOVES-skills` correctly tracks
    `origin/PMOVES.AI-Edition-Hardened`. Moving a gitlink changes what every node checks out, so it
    wants an operator decision rather than a drive-by fix. **Open question: is `main` deliberate here?**
 
-2. **Case drift on the skills submodule.** Git tracks `skills/PMOVES-skills`; the working tree has
+2. **Case drift on the skills submodule.** Git tracks `PMOVES-skills`; the working tree has
    `Pmoves-skills`. `git status` is clean because Windows is case-insensitive — on a Linux node the
    checkout is `PMOVES-skills`, so any reference using the lowercase spelling breaks there. Needs a
    case-only rename done carefully (`git mv` via a temporary name), which is disruptive mid-flight.

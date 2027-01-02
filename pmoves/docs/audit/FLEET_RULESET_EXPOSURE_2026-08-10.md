@@ -462,10 +462,10 @@ Remediation stays behind the Three-Body release gate documented in `pmoves/docs/
 | 3 — CLASSIC-ONLY | CLASSIC-ONLY | `PMOVES-Wealth` | `POWERFULMOVES/PMOVES-Wealth` | `PMOVES.AI-Edition-Hardened` | `PMOVES.AI-Edition-Hardened` | _none_ | yes (0 checks) |
 | 3 — CLASSIC-ONLY | CLASSIC-ONLY | `PMOVES.YT` | `POWERFULMOVES/PMOVES.YT` | `PMOVES.AI-Edition-Hardened` | `PMOVES.AI-Edition-Hardened` | _none_ | yes (0 checks) |
 | 3 — CLASSIC-ONLY | CLASSIC-ONLY | `pmoves/integrations/archon` | `POWERFULMOVES/PMOVES-Archon` | `PMOVES.AI-Edition-Hardened` | `PMOVES.AI-Edition-Hardened` | _none_ | yes (0 checks) |
-| 3 — CLASSIC-ONLY | CLASSIC-ONLY | `skills/PMOVES-agent-sandbox-skill` | `POWERFULMOVES/PMOVES-agent-sandbox-skill` | `main` | `main` | _none_ | yes (0 checks) |
-| 3 — CLASSIC-ONLY | CLASSIC-ONLY | `skills/PMOVES-awesome-agent-skills` | `POWERFULMOVES/PMOVES-awesome-agent-skills` | `main` | `main` | _none_ | yes (0 checks) |
-| 3 — CLASSIC-ONLY | CLASSIC-ONLY | `skills/Pmoves-claude-d3js-skill` | `POWERFULMOVES/Pmoves-claude-d3js-skill` | `main` | `main` | _none_ | yes (0 checks) |
-| 3 — CLASSIC-ONLY | CLASSIC-ONLY | `skills/pmoves-fork-repository-skill` | `POWERFULMOVES/pmoves-fork-repository-skill` | `main` | `main` | _none_ | yes (0 checks) |
+| 3 — CLASSIC-ONLY | CLASSIC-ONLY | `PMOVES-agent-sandbox-skill` | `POWERFULMOVES/PMOVES-agent-sandbox-skill` | `main` | `main` | _none_ | yes (0 checks) |
+| 3 — CLASSIC-ONLY | CLASSIC-ONLY | `PMOVES-awesome-agent-skills` | `POWERFULMOVES/PMOVES-awesome-agent-skills` | `main` | `main` | _none_ | yes (0 checks) |
+| 3 — CLASSIC-ONLY | CLASSIC-ONLY | `Pmoves-claude-d3js-skill` | `POWERFULMOVES/Pmoves-claude-d3js-skill` | `main` | `main` | _none_ | yes (0 checks) |
+| 3 — CLASSIC-ONLY | CLASSIC-ONLY | `pmoves-fork-repository-skill` | `POWERFULMOVES/pmoves-fork-repository-skill` | `main` | `main` | _none_ | yes (0 checks) |
 | 3 — CLASSIC-ONLY | CLASSIC-ONLY | `skills/Pmoves-skills` | `POWERFULMOVES/Pmoves-skills` | `main` | `main` | _none_ | yes (0 checks) |
 | 4 — PROTECTED | PROTECTED | `PMOVES-ClawZ` | `POWERFULMOVES/PMOVES-ClawZ` | `PMOVES.AI-Edition-Hardened` | `main` | `pmoves rules` → `~ALL` (active) | **no** |
 | 4 — PROTECTED | PROTECTED | `PMOVES-DoX` | `POWERFULMOVES/PMOVES-DoX` | `PMOVES.AI-Edition-Hardened` | `PMOVES.AI-Edition-Hardened` | `Copilot review for default branch` → `~DEFAULT_BRANCH` (active) | yes (0 checks) |

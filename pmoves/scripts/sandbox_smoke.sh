@@ -20,7 +20,7 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 PMOVES_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ROOT_DIR="$(cd "$PMOVES_DIR/.." && pwd)"
-CLI_DIR="$ROOT_DIR/skills/PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/sandbox_cli"
+CLI_DIR="$ROOT_DIR/PMOVES-agent-sandbox-skill/.claude/skills/agent-sandboxes/sandbox_cli"
 
 # shellcheck disable=SC1091
 . "$PMOVES_DIR/scripts/with-env.sh" 2>/dev/null || true

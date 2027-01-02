@@ -4,7 +4,7 @@
 **Date:** 2026-08-07  **Basis:** Crush's `JETSON_SPARK_COMBINER_PLAN_2026-07-30.md` (PLAN — operator review), now **updated with measured ground truth**.
 **Operator routing (2026-08-07):** "assign [the full combiner] to Archon on Spark while we do [the minimal domino] — we have sandbox to test and should PR-review plan to update."
 
-Test in the **agent-sandbox** first (`skills/PMOVES-agent-sandbox-skill`), then PR the validated plan. z890 owns the shared-substrate prerequisites (§C); SPARK/Archon owns the on-jetson build + combiner configs.
+Test in the **agent-sandbox** first (`PMOVES-agent-sandbox-skill`), then PR the validated plan. z890 owns the shared-substrate prerequisites (§C); SPARK/Archon owns the on-jetson build + combiner configs.
 
 ---
 

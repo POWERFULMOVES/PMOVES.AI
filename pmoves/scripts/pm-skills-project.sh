@@ -20,7 +20,7 @@
 # TWO SOURCES, CATALOG FIRST
 # --------------------------
 # Operator direction, 2026-12-18: skills come from the PMOVES-skills catalog
-# (the skills/PMOVES-skills submodule, POWERFULMOVES/PMOVES-skills on the
+# (the PMOVES-skills submodule, POWERFULMOVES/PMOVES-skills on the
 # PMOVES.AI-Edition-Hardened branch); Archon and the other providers consume
 # it like every harness. The catalog's skills/<category>/<name>/ tree is
 # projected first, then the repo's own .claude/skills/, so a repo copy of the
@@ -82,13 +82,13 @@
 # skips it, whatever the stamp says.
 #
 # CLI RESOLUTION, in order: PM_SKILLS_CLI; the built local fork
-# (skills/PMOVES-skills/bin/cli.mjs and the dist/cli.mjs it loads, run with
+# (PMOVES-skills/bin/cli.mjs and the dist/cli.mjs it loads, run with
 # node); `npx -y $PM_SKILLS_NPX`, PINNED to the upstream release the fork is
 # based on (review finding: an unpinned `npx -y skills` runs whatever npm
 # serves that day on every node). No node and no npx -> WARN, OK=0.
 
 PM_SKILLS_AGENTS="codex opencode kimi-code-cli kilo crush hermes-agent"
-# Project-level dirs those agents read (skills/PMOVES-skills/src/agents.ts;
+# Project-level dirs those agents read (PMOVES-skills/src/agents.ts;
 # the same table pmoves/tools/skills_parity.py pins). Only names this script
 # projected are ever removed from them.
 PM_SKILLS_DIRS=".agents/skills .kilocode/skills .crush/skills .hermes/skills"
@@ -98,7 +98,7 @@ PM_SKILLS_STAMP_REL=".agents/.pmoves-skills-stamp"
 # skills/ itself it stops at the few category dirs that carry a SKILL.md of
 # their own; measured 2026-12-18: 3 skills instead of 95). So the CLI gets the
 # root and the fingerprint reads skills/.
-PM_SKILLS_CATALOG_ROOT_REL="skills/PMOVES-skills"
+PM_SKILLS_CATALOG_ROOT_REL="PMOVES-skills"
 PM_SKILLS_CATALOG_REL="$PM_SKILLS_CATALOG_ROOT_REL/skills"
 PM_SKILLS_LOCAL_REL=".claude/skills"
 PM_SKILLS_OWNED_REL=".agents/.pmoves-skills-claude-owned"
@@ -514,14 +514,14 @@ pm_skills_project_run() {
   local -a cmd
   if [ -n "${PM_SKILLS_CLI:-}" ]; then
     cmd=("$PM_SKILLS_CLI")
-  elif [ -f "$root/skills/PMOVES-skills/bin/cli.mjs" ] && [ -f "$root/skills/PMOVES-skills/dist/cli.mjs" ] \
+  elif [ -f "$root/PMOVES-skills/bin/cli.mjs" ] && [ -f "$root/PMOVES-skills/dist/cli.mjs" ] \
     && command -v node >/dev/null 2>&1; then
-    cmd=(node "$root/skills/PMOVES-skills/bin/cli.mjs")
+    cmd=(node "$root/PMOVES-skills/bin/cli.mjs")
   elif command -v npx >/dev/null 2>&1; then
     cmd=(npx -y "${PM_SKILLS_NPX:-skills@1.6.0}")
   else
     # Claude Code was synced above; it does not need the CLI (CodeRabbit on #3594).
-    PM_SKILLS_LINE="WARN: skills=NO-CLI -- neither a built skills/PMOVES-skills (pnpm -C skills/PMOVES-skills install && pnpm -C skills/PMOVES-skills build) nor npx on PATH; the other harnesses keep their last projection${pending_warn}"
+    PM_SKILLS_LINE="WARN: skills=NO-CLI -- neither a built PMOVES-skills (pnpm -C PMOVES-skills install && pnpm -C PMOVES-skills build) nor npx on PATH; the other harnesses keep their last projection${pending_warn}"
     return 0
   fi
 

@@ -203,7 +203,7 @@ Two things are deliberately **not** context paths:
 Crush supports the [Agent Skills](https://agentskills.io) standard natively.
 The repo's `.claude/skills/` mirrors (agent-sandbox, fork-repository,
 claude-d3js, and the PMOVES-specific skills) are discovered automatically.
-The `skills/PMOVES-skills` package fork sits outside every default scan
+The `PMOVES-skills` package fork sits outside every default scan
 path, so `crush setup` wires it through `options.skills_paths`.
 
 On first boot, Crush discovers the trail, finds a welcome entry from Claude Opus

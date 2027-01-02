@@ -35,7 +35,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIGURATOR = REPO_ROOT / "pmoves" / "tools" / "crush_configurator.py"
 REGISTER = REPO_ROOT / "pmoves" / "docs" / "AGENTS" / "AGNOTE4482PHI.t1.md"
-SKILLS_PACKAGE = REPO_ROOT / "skills" / "PMOVES-skills" / "skills"
+SKILLS_PACKAGE = REPO_ROOT / "PMOVES-skills" / "skills"
 GLM_SUIT = REPO_ROOT / "pmoves" / "configs" / "model-suits" / "glm-5.2.yaml"
 
 GOVERNANCE_CANDIDATES = [
@@ -83,7 +83,7 @@ def test_skills_package_is_wired_via_skills_paths():
     """PMOVES-skills lives outside every default skill-scan path (.claude/skills
     et al.), so the documented delivery is options.skills_paths."""
     text = CONFIGURATOR.read_text(encoding="utf-8")
-    assert "skills_paths" in text and "skills/PMOVES-skills/skills" in text, (
+    assert "skills_paths" in text and "PMOVES-skills/skills" in text, (
         "the PMOVES-skills package must be wired through options.skills_paths "
         "(native Agent Skills discovery), not through context_paths."
     )
@@ -91,7 +91,7 @@ def test_skills_package_is_wired_via_skills_paths():
         assert any(
             p.is_dir() and (p / "SKILL.md").is_file() for p in SKILLS_PACKAGE.iterdir()
         ), (
-            "skills/PMOVES-skills/skills contains no SKILL.md folders; "
+            "PMOVES-skills/skills contains no SKILL.md folders; "
             "skills_paths would point at nothing."
         )
 

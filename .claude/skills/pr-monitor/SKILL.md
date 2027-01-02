@@ -129,6 +129,6 @@ description: >
 - Tool: `pmoves/tools/pr_monitor.py`
 - This skill replaces the Claude-Code-command-only access path with a
   harness-neutral surface (any agent with bash + the repo can run it).
-- Tracked copy of `skills/PMOVES-skills@e43f720` (`skills/github/pr-monitor/SKILL.md`)
+- Tracked copy of `PMOVES-skills@e43f720` (`skills/github/pr-monitor/SKILL.md`)
   so harnesses that read `.claude/skills` directly see it without launcher
   projection; the `pr-trim` companion flow lives in `.claude/commands/pr-trim.md`.

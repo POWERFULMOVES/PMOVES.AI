@@ -10,11 +10,11 @@ POWERFULMOVES forks of upstream agent-skill repositories. Each entry is a git su
 
 | Submodule | Path | Upstream | Purpose | Status |
 |-----------|------|----------|---------|--------|
-| `PMOVES-skills` | `skills/PMOVES-skills/` | [vercel-labs/skills](https://github.com/vercel-labs/skills) | **The package** — `npx skills add owner/repo`, installs skills into any of 75+ agent harnesses | ✅ Tracks `PMOVES.AI-Edition-Hardened` |
-| `PMOVES-awesome-agent-skills` | `skills/PMOVES-awesome-agent-skills/` | [heilcheng/awesome-agent-skills](https://github.com/heilcheng/awesome-agent-skills) | Curated index of skills/tools/tutorials for AI coding agents | ✅ Added (2026-05-09) |
-| `pmoves-fork-repository-skill` | `skills/pmoves-fork-repository-skill/` | [disler/fork-repository-skill](https://github.com/disler/fork-repository-skill) | Fork the running agent N times to branch engineering work | ✅ Activated (2026-05-15) — pointer at `.claude/skills/fork-repository/` |
-| `PMOVES-agent-sandbox-skill` | `skills/PMOVES-agent-sandbox-skill/` | [disler/agent-sandbox-skill](https://github.com/disler/agent-sandbox-skill) | Manage isolated execution environments for agents | ✅ Activated (2026-05-15) — pointer at `.claude/skills/agent-sandbox/` |
-| `Pmoves-claude-d3js-skill` | `skills/Pmoves-claude-d3js-skill/` | [chrisvoncsefalvay/claude-d3js-skill](https://github.com/chrisvoncsefalvay/claude-d3js-skill) | D3.js skill — Claude-driven data visualization | ✅ Activated (2026-05-15) — pointer at `.claude/skills/claude-d3js/` |
+| `PMOVES-skills` | `PMOVES-skills/` | [vercel-labs/skills](https://github.com/vercel-labs/skills) | **The package** — `npx skills add owner/repo`, installs skills into any of 75+ agent harnesses | ✅ Tracks `PMOVES.AI-Edition-Hardened` |
+| `PMOVES-awesome-agent-skills` | `PMOVES-awesome-agent-skills/` | [heilcheng/awesome-agent-skills](https://github.com/heilcheng/awesome-agent-skills) | Curated index of skills/tools/tutorials for AI coding agents | ✅ Added (2026-05-09) |
+| `pmoves-fork-repository-skill` | `pmoves-fork-repository-skill/` | [disler/fork-repository-skill](https://github.com/disler/fork-repository-skill) | Fork the running agent N times to branch engineering work | ✅ Activated (2026-05-15) — pointer at `.claude/skills/fork-repository/` |
+| `PMOVES-agent-sandbox-skill` | `PMOVES-agent-sandbox-skill/` | [disler/agent-sandbox-skill](https://github.com/disler/agent-sandbox-skill) | Manage isolated execution environments for agents | ✅ Activated (2026-05-15) — pointer at `.claude/skills/agent-sandbox/` |
+| `Pmoves-claude-d3js-skill` | `Pmoves-claude-d3js-skill/` | [chrisvoncsefalvay/claude-d3js-skill](https://github.com/chrisvoncsefalvay/claude-d3js-skill) | D3.js skill — Claude-driven data visualization | ✅ Activated (2026-05-15) — pointer at `.claude/skills/claude-d3js/` |
 
 ### Sources live inside the package fork
 

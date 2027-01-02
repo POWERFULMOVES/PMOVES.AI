@@ -1,11 +1,11 @@
 ---
 name: claude-d3js
-description: Generate D3.js data visualizations (charts, graphs, networks, geographic maps). Use when the user asks to visualize data, render a graph/chart, or build an interactive viz. Sourced from skills/Pmoves-claude-d3js-skill/ (fork of chrisvoncsefalvay/claude-d3js-skill).
+description: Generate D3.js data visualizations (charts, graphs, networks, geographic maps). Use when the user asks to visualize data, render a graph/chart, or build an interactive viz. Sourced from Pmoves-claude-d3js-skill/ (fork of chrisvoncsefalvay/claude-d3js-skill).
 ---
 
 # Claude-D3.js Skill (Activation Pointer)
 
-This skill is sourced from `skills/Pmoves-claude-d3js-skill/`. Read that submodule's `SKILL.md` for full usage.
+This skill is sourced from `Pmoves-claude-d3js-skill/`. Read that submodule's `SKILL.md` for full usage.
 
 ## Why activated for PMOVES.AI
 

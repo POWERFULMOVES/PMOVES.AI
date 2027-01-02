@@ -52,7 +52,7 @@ These are the rendering targets. Doc updates should propagate visually through t
 |---------|---------------|------------|
 | **A2UI** (NATS-backed agent UI bridge) | [`PMOVES-A2UI/`](./PMOVES-A2UI/) | `.claude/context/geometry-nats-subjects.md` (`a2ui.*` subjects) |
 | **Hyperdimensions** (visualization layer) | [`Pmoves-hyperdimensions/`](./Pmoves-hyperdimensions/) | submodule README + skill `/hyperdim:*` |
-| **D3JS skill** (Claude-driven viz) | [`skills/Pmoves-claude-d3js-skill/`](./skills/Pmoves-claude-d3js-skill/) | [`skills/README.md`](./skills/README.md) |
+| **D3JS skill** (Claude-driven viz) | [`Pmoves-claude-d3js-skill/`](./Pmoves-claude-d3js-skill/) | [`skills/README.md`](./skills/README.md) |
 | **Creator pipeline — image/render farm** (ComfyUI fork; no Remotion here) | `PMOVES-Creator/` | [`pmoves/docs/CREATOR_PIPELINE.md`](./pmoves/docs/CREATOR_PIPELINE.md) |
 | **Creator pipeline — motion/Remotion runtime** (A2UI Renderer, port 8107: `A2UIComposition`, `ProvenanceLivingDoc`) | [`pmoves/services/a2ui-renderer/`](./pmoves/services/a2ui-renderer/) | [`pmoves/docs/CREATOR_PIPELINE.md`](./pmoves/docs/CREATOR_PIPELINE.md) |
 | **Pretext text layout** (deterministic wrap/caption/living-doc overlays in the Remotion runtime) | npm `@chenglou/pretext@0.0.6` via `pmoves/services/a2ui-renderer/src/remotion/pretextLayout.ts`; [`Pmoves-pretext` fork](https://github.com/POWERFULMOVES/Pmoves-pretext) wired as submodule `Pmoves-pretext/` (#2227) | [`pmoves/docs/CREATOR_PIPELINE.md`](./pmoves/docs/CREATOR_PIPELINE.md) §text_layout |

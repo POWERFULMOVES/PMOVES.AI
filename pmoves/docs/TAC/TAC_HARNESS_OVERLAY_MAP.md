@@ -110,7 +110,7 @@ No fifth layer is proposed. The hook registrations live in `.claude/settings.jso
 
 Operator, 2026-10-11 (verbatim): "https://github.com/POWERFULMOVES/PMOVES-skills https://github.com/POWERFULMOVES/PMOVES-agents.md needs to be resolved at root which means parrity across AGInTZ skills cant only work for one".
 
-Each harness reads its own project-level skills directory and none reads another's. The directories, from the agent table in the PMOVES-skills fork (`skills/PMOVES-skills/src/agents.ts`, vercel-labs/skills, read 2026-10-11) and re-derived live by `pmoves/tools/skills_parity.py`:
+Each harness reads its own project-level skills directory and none reads another's. The directories, from the agent table in the PMOVES-skills fork (`PMOVES-skills/src/agents.ts`, vercel-labs/skills, read 2026-10-11) and re-derived live by `pmoves/tools/skills_parity.py`:
 
 | Harness | Project skills dir | Global skills dir | In this checkout (2026-10-11) |
 |---|---|---|---|

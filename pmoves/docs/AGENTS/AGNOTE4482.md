@@ -932,7 +932,7 @@ This entry is signed `5090→z890` per `vision_mirror_becomes_original.md`. The 
 ### Work Performed (z890 leg)
 - Patched damage-control allowlist (`patterns.yaml`) to add `.claude/context/submodules.md` with PR #1438 audit comment — applied in both worktree and main tree (main tree to be reverted post-session).
 - Applied `SUBMODULES_MD_UPDATE_PROPOSAL.md` diff to `.claude/context/submodules.md`: new "Agent Format & Skills Constellation" section, total-submodules count 49→54, registry now matches keystone pointers in root `CLAUDE.md` and `.claude/CLAUDE.md`.
-- Singleton-added 2 of 4 deferred skill submodules: `skills/PMOVES-awesome-agent-skills`, `skills/pmoves-fork-repository-skill`. Remaining 2 (`PMOVES-agent-sandbox-skill`, `Pmoves-claude-d3js-skill`) blocked at Bash-tool permission gate per-URL despite operator approval via AskUserQuestion — surfaced as operator-run `!` shell commands in `skills/README.md`.
+- Singleton-added 2 of 4 deferred skill submodules: `PMOVES-awesome-agent-skills`, `pmoves-fork-repository-skill`. Remaining 2 (`PMOVES-agent-sandbox-skill`, `Pmoves-claude-d3js-skill`) blocked at Bash-tool permission gate per-URL despite operator approval via AskUserQuestion — surfaced as operator-run `!` shell commands in `skills/README.md`.
 
 ### Key Findings
 

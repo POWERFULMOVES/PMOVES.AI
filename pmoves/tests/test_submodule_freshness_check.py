@@ -62,7 +62,7 @@ def sample_gitmodules(tmp_path: Path) -> Path:
         "	url = https://github.com/POWERFULMOVES/pmoves-hirag-mcp.git\n"
         "	branch = PMOVES.AI-Edition-Hardened\n"
         "[submodule \"PMOVES-skills\"]\n"
-        "	path = skills/PMOVES-skills\n"
+        "	path = PMOVES-skills\n"
         "	url = https://github.com/POWERFULMOVES/PMOVES-skills.git\n"
         "	# no branch = → defaults to \"main\"\n",
         encoding="utf-8",
@@ -75,7 +75,7 @@ def sample_records() -> list[dict[str, str]]:
     return [
         {"name": "PMOVES-HiRAG", "path": "PMOVES-HiRAG", "url": "https://example/r1.git", "branch": "PMOVES.AI-Edition-Hardened"},
         {"name": "pmoves-hirag-mcp", "path": "pmoves-hirag-mcp", "url": "https://example/r2.git", "branch": "PMOVES.AI-Edition-Hardened"},
-        {"name": "PMOVES-skills", "path": "skills/PMOVES-skills", "url": "https://example/r3.git", "branch": "main"},
+        {"name": "PMOVES-skills", "path": "PMOVES-skills", "url": "https://example/r3.git", "branch": "main"},
     ]
 
 
@@ -112,7 +112,7 @@ def test_parse_gitmodules_branch_defaults_to_main(monkeypatch: pytest.MonkeyPatc
     """A submodule without an explicit `branch =` field defaults to "main"."""
     monkeypatch.setattr(sfc, "GITMODULES", sample_gitmodules)
     records = sfc.parse_gitmodules()
-    skills = next(r for r in records if r["path"] == "skills/PMOVES-skills")
+    skills = next(r for r in records if r["path"] == "PMOVES-skills")
     assert skills["branch"] == "main", (
         f"PMOVES-skills has no branch = field; parser must default to 'main' (got {skills['branch']!r})"
     )

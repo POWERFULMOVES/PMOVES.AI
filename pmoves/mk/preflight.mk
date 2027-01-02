@@ -16,10 +16,10 @@ SUBMODULE_BRANCH_ALLOW ?= PMOVES-obico-server=release,\
   PMOVES-OrcaSlicer=main,\
   PMOVES-OctoPrint-Obico=master,\
   PMOVES-fluidd=develop,\
-  skills/PMOVES-awesome-agent-skills=main,\
-  skills/pmoves-fork-repository-skill=main,\
-  skills/PMOVES-agent-sandbox-skill=main,\
-  skills/Pmoves-claude-d3js-skill=main
+  PMOVES-awesome-agent-skills=main,\
+  pmoves-fork-repository-skill=main,\
+  PMOVES-agent-sandbox-skill=main,\
+  Pmoves-claude-d3js-skill=main
 AUDIT_RUNTIME_GPU ?= 0
 PRECHECK_VENV_WIN ?= .venv-pmoves/Scripts/python.exe
 PRECHECK_VENV_UNIX ?= .venv-pmoves/bin/python

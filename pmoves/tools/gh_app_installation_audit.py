@@ -558,7 +558,7 @@ def _excluded_map(value: Any) -> dict[str, str]:
 #     PMOVES-Spark-VSS                -> PM-Spark-video-search-and-summarization
 #     PMOVES-Pipecat                  -> pmoves-pipecat
 #     PMOVES-Headscale                -> PMOVES-headscale
-#     skills/PMOVES-awesome-agent-skills -> PMOVES-awesome-agent-skills
+#     PMOVES-awesome-agent-skills -> PMOVES-awesome-agent-skills
 #
 # Keying a registry entry on the PATH produces a key that names no repo in the
 # org. MEASURED 2026-11-01: the registry carried BOTH

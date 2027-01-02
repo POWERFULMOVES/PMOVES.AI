@@ -563,7 +563,7 @@ agents:
   # Signatures are harness names, not model lineage; node_affinity is empty on
   # purpose so pmoves_launcher_generator.py emits no per-node pin file for them
   # (the per-node identities claude_5090 / kimi_knuckles / ... already do that).
-  # Sources: skills dirs from skills/PMOVES-skills/src/agents.ts (vercel-labs
+  # Sources: skills dirs from PMOVES-skills/src/agents.ts (vercel-labs
   # fork, read 2026-10-11); settings surfaces from each harness's own docs,
   # cited in the overlay map row.
   claude_code:

@@ -23,7 +23,7 @@
 #                   |   + E2B_ENVD_API_URL         (NO E2B_DOMAIN)
 #
 # ── What the pinned client actually reads (measured, not assumed) ────────────
-# e2b python SDK 2.6.4 (skills/PMOVES-agent-sandbox-skill/.../sandbox_cli),
+# e2b python SDK 2.6.4 (PMOVES-agent-sandbox-skill/.../sandbox_cli),
 # e2b/connection_config.py reads exactly five variables:
 #   E2B_DOMAIN (default "e2b.app"), E2B_DEBUG, E2B_API_KEY, E2B_API_URL,
 #   E2B_ACCESS_TOKEN.

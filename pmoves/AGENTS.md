@@ -35,7 +35,7 @@ The AGNOTE4482 corpus under `docs/AGENTS/` is the keystone for ALL AGInTZ
 - [`docs/AGENTS/AGNOTE4482_SITREP.md`](docs/AGENTS/AGNOTE4482_SITREP.md) — cold-start orientation
 
 **Skills.** The canonical skills home is the [`PMOVES-skills`](https://github.com/POWERFULMOVES/PMOVES-skills)
-fork (package submodule at `skills/PMOVES-skills/`); the autoclaw-managed install
+fork (package submodule at `PMOVES-skills/`); the autoclaw-managed install
 directory remains the runtime discovery target (see the root AGENTS.md skill-path
 guidance).
 

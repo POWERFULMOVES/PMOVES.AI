@@ -5,7 +5,7 @@ The contract these tests hold:
 * the function ALWAYS returns 0 (fail-open: a failed projection costs the other
   harnesses their skills for the session, not the launch);
 * the CLI is called once per source, the PMOVES-skills catalog
-  (the CLI gets the catalog root `skills/PMOVES-skills`; the fingerprint
+  (the CLI gets the catalog root `PMOVES-skills`; the fingerprint
   reads its `skills/` tree) first and the local `.claude/skills` second,
   each with one `-a` per harness from the pinned list, `--copy`, telemetry
   disabled; a checkout without the catalog projects `.claude/skills` alone;
@@ -81,7 +81,7 @@ def _git_env() -> dict[str, str]:
 
 def _catalog(root: Path, *names: str) -> None:
     for name in names:
-        d = root / "skills" / "PMOVES-skills" / "skills" / "github" / name
+        d = root / "PMOVES-skills" / "skills" / "github" / name
         d.mkdir(parents=True)
         (d / "SKILL.md").write_text("x", encoding="utf-8")
 
@@ -182,11 +182,11 @@ def test_catalog_is_projected_first_and_names_are_merged(tmp_path: Path) -> None
     out = _run(tmp_path, root, stub)
     assert out["OK"] == "1", out["LINE"]
     assert out["LINE"].startswith(
-        "skills=projected (3 skills from skills/PMOVES-skills/skills + .claude/skills"
+        "skills=projected (3 skills from PMOVES-skills/skills + .claude/skills"
     ), out["LINE"]
     calls = _calls(tmp_path)
     assert [c[:2] for c in calls] == [
-        ["add", "./skills/PMOVES-skills"],
+        ["add", "./PMOVES-skills"],
         ["add", "./.claude/skills"],
     ], "catalog first, so a repo copy of the same name wins"
     for argv in calls:
@@ -208,7 +208,7 @@ def test_catalog_alone_is_enough(tmp_path: Path) -> None:
     _catalog(root, "github-auth")
     out = _run(tmp_path, root, _stub(tmp_path))
     assert out["OK"] == "1", out["LINE"]
-    assert [c[:2] for c in _calls(tmp_path)] == [["add", "./skills/PMOVES-skills"]]
+    assert [c[:2] for c in _calls(tmp_path)] == [["add", "./PMOVES-skills"]]
 
 
 def test_npx_fallback_is_pinned() -> None:
@@ -269,7 +269,7 @@ def test_catalog_only_skills_reach_claude_without_overwriting_its_own(tmp_path: 
     (tmp_path / "argv").unlink()
     assert _run(tmp_path, root, stub)["OK"] == "2"
     # a catalog edit refreshes the copy
-    cat_skill = root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md"
+    cat_skill = root / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md"
     cat_skill.write_text("v2", encoding="utf-8")
     assert _run(tmp_path, root, stub)["OK"] == "1"
     assert (claude / "pr-monitor" / "SKILL.md").read_text(encoding="utf-8") == "v2"
@@ -291,7 +291,7 @@ def test_catalog_edit_reaches_every_harness_through_the_claude_copy(tmp_path: Pa
     stub = tmp_path / "copying-cli"
     stub.write_text(
         "#!/usr/bin/env bash\n"
-        'src="$2"; [ "$src" = ./skills/PMOVES-skills ] && src=./skills/PMOVES-skills/skills/github\n'
+        'src="$2"; [ "$src" = ./PMOVES-skills ] && src=./PMOVES-skills/skills/github\n'
         'mkdir -p .agents/skills\n'
         'for d in "$src"/*/; do d="${d%/}"; rm -rf ".agents/skills/${d##*/}"; cp -R "$d" ".agents/skills/${d##*/}"; done\n',
         encoding="utf-8",
@@ -300,7 +300,7 @@ def test_catalog_edit_reaches_every_harness_through_the_claude_copy(tmp_path: Pa
     assert _run(tmp_path, root, stub)["OK"] == "1"
     projected = root / ".agents" / "skills" / "pr-monitor" / "SKILL.md"
     assert projected.read_text(encoding="utf-8") == "x"
-    cat_skill = root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md"
+    cat_skill = root / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md"
     cat_skill.write_text("v2", encoding="utf-8")
     assert _run(tmp_path, root, stub)["OK"] == "1"
     assert projected.read_text(encoding="utf-8") == "v2", "stale Claude copy overwrote the catalog projection"
@@ -318,7 +318,7 @@ def test_a_failed_cli_after_a_claude_refresh_does_not_leave_the_old_stamp_fresh(
     assert _run(tmp_path, root, ok)["OK"] == "1"
     claude = root / ".claude" / "skills" / "pr-monitor" / "SKILL.md"
     assert claude.read_text(encoding="utf-8") == "x"
-    cat_skill = root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md"
+    cat_skill = root / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md"
     cat_skill.write_text("v2", encoding="utf-8")
     failing = tmp_path / "failing-cli"
     failing.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
@@ -354,11 +354,11 @@ def test_a_shared_ignore_line_stays_while_another_worktree_owns_the_copy(tmp_pat
     exclude = root / ".git" / "info" / "exclude"
     line = "/.claude/skills/pr-monitor/"
     assert line in exclude.read_text(encoding="utf-8").splitlines()
-    shutil.rmtree(root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
+    shutil.rmtree(root / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
     _run(tmp_path, root, stub)
     assert not (root / ".claude" / "skills" / "pr-monitor").exists()
     assert line in exclude.read_text(encoding="utf-8").splitlines(), "the other worktree's copy lost its ignore line"
-    shutil.rmtree(other / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
+    shutil.rmtree(other / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
     _run(tmp_path, other, stub)
     assert line not in exclude.read_text(encoding="utf-8").splitlines(), "the last owner takes the line out"
 
@@ -371,7 +371,7 @@ def test_a_withdrawn_claude_copy_goes_even_without_an_installer(tmp_path: Path) 
     assert _run(tmp_path, root, _stub(tmp_path))["OK"] == "1"
     copy = root / ".claude" / "skills" / "pr-monitor"
     assert copy.is_dir()
-    shutil.rmtree(root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
+    shutil.rmtree(root / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
     out = _run(tmp_path, root, None)
     assert "NO-CLI" in out["LINE"] and out["OK"] == "0", out["LINE"]
     assert not copy.exists(), "withdrawn instructions stayed in Claude Code"
@@ -406,7 +406,7 @@ def test_tracked_native_skills_survive_a_catalog_rollback(tmp_path: Path) -> Non
     copy.mkdir(parents=True)
     (copy / "SKILL.md").write_text("copy", encoding="utf-8")
     # roll the pin back: the catalog no longer has the skill
-    shutil.rmtree(root / "skills" / "PMOVES-skills" / "skills" / "github" / "kilocode-agent-trails")
+    shutil.rmtree(root / "PMOVES-skills" / "skills" / "github" / "kilocode-agent-trails")
     out = _run(tmp_path, root, stub)
     assert out["OK"] == "1", out["LINE"]
     assert (native / "SKILL.md").read_text(encoding="utf-8") == "kilo's own", "tracked native skill deleted"
@@ -422,7 +422,7 @@ def test_tracked_native_skills_survive_a_catalog_rollback(tmp_path: Path) -> Non
     assert _run(tmp_path, root, stub)["OK"] == "1"
     other = tmp_path / "other-repo"
     subprocess.run([git, "init", "-q", str(other)], check=True, env=genv)
-    shutil.rmtree(root / "skills" / "PMOVES-skills" / "skills" / "github" / "kilocode-agent-trails")
+    shutil.rmtree(root / "PMOVES-skills" / "skills" / "github" / "kilocode-agent-trails")
     elsewhere = {"GIT_DIR": str(other / ".git"), "GIT_INDEX_FILE": str(other / ".git" / "index")}
     assert _run(tmp_path, root, stub, extra_env=elsewhere)["OK"] == "1"
     assert (native / "SKILL.md").read_text(encoding="utf-8") == "kilo's own", "GIT_DIR aimed the check elsewhere"
@@ -443,7 +443,7 @@ def test_a_claude_copy_the_repo_starts_tracking_becomes_local_source(tmp_path: P
     stub = _stub(tmp_path)
     assert _run(tmp_path, root, stub)["OK"] == "1"
     subprocess.run([git, "-C", str(root), "add", "-f", ".claude/skills/pr-monitor"], check=True, env=genv)
-    shutil.rmtree(root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
+    shutil.rmtree(root / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
     copy = root / ".agents" / "skills" / "pr-monitor"
     copy.mkdir(parents=True)
     (copy / "SKILL.md").write_text("copy", encoding="utf-8")
@@ -465,7 +465,7 @@ def test_catalog_only_checkout_drops_claude_copies_when_the_catalog_empties(tmp_
     assert _run(tmp_path, root, stub)["OK"] == "1"
     copy = root / ".claude" / "skills" / "pr-monitor"
     assert copy.is_dir()
-    shutil.rmtree(root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
+    shutil.rmtree(root / "PMOVES-skills" / "skills" / "github" / "pr-monitor")
     out = _run(tmp_path, root, stub)
     assert out["OK"] == "3", out["LINE"]
     assert not copy.exists()
@@ -516,7 +516,7 @@ def test_a_stamp_that_cannot_be_invalidated_leaves_the_copies_alone(tmp_path: Pa
     stub = _stub(tmp_path)
     assert _run(tmp_path, root, stub)["OK"] == "1"
     claude = root / ".claude" / "skills" / "pr-monitor" / "SKILL.md"
-    (root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md").write_text(
+    (root / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md").write_text(
         "v2", encoding="utf-8"
     )
     agents = root / ".agents"
@@ -551,7 +551,7 @@ def test_a_queued_ignore_removal_is_dropped_when_the_skill_returns(tmp_path: Pat
     exclude = root / ".git" / "info" / "exclude"
     line = "/.claude/skills/pr-monitor/"
     assert line in exclude.read_text(encoding="utf-8").splitlines()
-    cat = root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor"
+    cat = root / "PMOVES-skills" / "skills" / "github" / "pr-monitor"
     saved = tmp_path / "saved-pr-monitor"
     shutil.move(str(cat), str(saved))
     info = exclude.parent
@@ -584,7 +584,7 @@ def test_an_old_claude_copy_that_will_not_go_never_reaches_the_harnesses(tmp_pat
     stub = _stub(tmp_path)
     assert _run(tmp_path, root, stub)["OK"] == "1"
     calls = len(_calls(tmp_path))
-    (root / "skills" / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md").write_text(
+    (root / "PMOVES-skills" / "skills" / "github" / "pr-monitor" / "SKILL.md").write_text(
         "v2", encoding="utf-8"
     )
     copy = root / ".claude" / "skills" / "pr-monitor"
@@ -698,7 +698,7 @@ def test_no_cli_is_loud_and_names_the_build_route(tmp_path: Path) -> None:
     assert out["rc"] == "0"
     assert out["OK"] == "0"
     assert out["LINE"].startswith("WARN: skills=NO-CLI"), out["LINE"]
-    assert "pnpm -C skills/PMOVES-skills" in out["LINE"]
+    assert "pnpm -C PMOVES-skills" in out["LINE"]
 
 
 def test_missing_source_dir_is_a_skip(tmp_path: Path) -> None:

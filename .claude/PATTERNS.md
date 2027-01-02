@@ -941,9 +941,9 @@ Wave 0 of the [gap-fill roadmap](../docs/superpowers/plans/2026-05-15-pmoves-gap
 ### Activated constellation skills (pointers)
 | Pointer | Source submodule | Use case |
 |---------|------------------|----------|
-| `.claude/skills/fork-repository/` | `skills/pmoves-fork-repository-skill/` | Fan-out engineering work |
-| `.claude/skills/agent-sandbox/` | `skills/PMOVES-agent-sandbox-skill/` | Isolated execution; pairs with `archon-qa-agent` |
-| `.claude/skills/claude-d3js/` | `skills/Pmoves-claude-d3js-skill/` | D3.js visualizations |
+| `.claude/skills/fork-repository/` | `pmoves-fork-repository-skill/` | Fan-out engineering work |
+| `.claude/skills/agent-sandbox/` | `PMOVES-agent-sandbox-skill/` | Isolated execution; pairs with `archon-qa-agent` |
+| `.claude/skills/claude-d3js/` | `Pmoves-claude-d3js-skill/` | D3.js visualizations |
 
 ### Composable skills (`.claude/skills/`)
 | Skill | Invocation | Purpose |
@@ -1283,7 +1283,7 @@ same time**, purely by being what happens to be checked out when someone runs
 
 ### The case that produced this note
 
-`skills/PMOVES-skills` was checked out on `feat/fork-comfy-skills`, a branch cut
+`PMOVES-skills` was checked out on `feat/fork-comfy-skills`, a branch cut
 from raw upstream `main` rather than from the hardened branch. Measured both
 ways:
 
@@ -1305,7 +1305,7 @@ answer different questions.
 ### The tell is deceptively boring
 
 ```
-modified:   skills/PMOVES-skills (new commits)
+modified:   PMOVES-skills (new commits)
 ```
 
 That line is identical whether the submodule moved forward one commit on its

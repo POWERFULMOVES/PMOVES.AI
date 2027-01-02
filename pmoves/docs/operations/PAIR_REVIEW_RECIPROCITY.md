@@ -35,7 +35,7 @@ Any node can also mount a review pass that never leaves the machine. Three mecha
 |-----------|--------|
 | Two or more agent sessions running parallel orchestration (same or mixed harnesses) | **Yes** — default cadence |
 | Lane explicitly partitioned (mirror owns X, you own Y) | **Yes** — review each other's deliverables, never each other's claim register |
-| Skills PR (`.claude/skills/**`, `skills/PMOVES-skills/**`) | **Yes** — use the skills checklist in the `pmoves-pair-review` SKILL.md (frontmatter contract, description-as-trigger, anchors ratchet, live-surface probes) |
+| Skills PR (`.claude/skills/**`, `PMOVES-skills/**`) | **Yes** — use the skills checklist in the `pmoves-pair-review` SKILL.md (frontmatter contract, description-as-trigger, anchors ratchet, live-surface probes) |
 | Solo-session, no parallel peer | **No** — Codex/CodeRabbit + honest self-review + operator suffice |
 | Submodule-only PR (no main-tree touch) | **Optional** — high-value if mirror has domain context; skip if not |
 | Hotfix / damage-control / time-critical | **Defer** — apply post-merge in retrospective review |
