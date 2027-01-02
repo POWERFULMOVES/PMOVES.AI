@@ -1,0 +1,216 @@
+# TAC Tree: NATS / GEOMETRY BUS — provenance, forks, hub, comms
+# ==============================================================
+# Why this tree exists: the fleet has three written answers to "which node
+# is the NATS hub", seven NATS forks nobody has reviewed as a set, and four
+# agent-message paths that do not talk to each other. This tree records
+# where each claim came from (provenance), reviews the forks in worktrees,
+# leaves the hub choice to the operator, and only then wires comms onto the
+# one bus. Docs/config are read here; nothing in this tree mutates a node.
+#
+# Provenance (measured 2026-11-24 from origin/main bb27e2a5b7, git log):
+#   2026-03-19  pmoves/configs/nats-leaf-z890.conf (#1034)        hub = 5090
+#               (leaf dials the hub via host.docker.internal; "works
+#               standalone until hub is ready")
+#   2026-06-16  pmoves/docs/architecture/FLEET_ACCESS_NATS_HUB.md (#1831)
+#               "Decision": a DEDICATED hub node carrying tag:hub (kvm4-2)
+#   2026-08-08  PMOVES-nats-server fork, branch PMOVES.AI-Edition-Hardened:
+#               hub config + packaging ("the POWERFULMOVES treatment", §7a)
+#   2026-08-12  nats-accounts-leaf-topology-v0 spec + rollout runbook
+#               CORE account = "all hub services on z890"     hub = z890
+#   2026-08-18  pmoves/config/nats/pmoves-nats.conf + edge-nano-1-leaf.conf
+#               "VERIFIED 2026-08-15": a jetson leaf attached, /leafz showed
+#               the EDGE account                               hub = z890
+#   2026-10-07  reviews/FLEET_COMMS_PROTOCOLS (agent0-sidecar)    hub = 5090
+#               then corrected the same day by
+#               reviews/ACP_FORKS_NATS_TOPOLOGY_REVIEW §4a: the 5090 hub is
+#               the March DESIGN, not the live prod path. That review names
+#               "Decision A": Spark-local creds vs a real hub plus leaves.
+#   Live (11-23): every node runs a standalone NATS; none has a leaf.
+#
+# Companion trees: tailnet-mesh.tac.yaml (L3 reachability),
+# tokenism-chit.tac.yaml (CHIT on the bus), voice-agents.tac.yaml (voice).
+
+name: "NATS / GEOMETRY BUS"
+version: "0.1.0"
+description: "Hub provenance, NATS fork review, hub decision, leaf rollout, and one-bus agent comms"
+
+root:
+  id: nats-bus
+  task: "Crystallize the fleet bus from the pieces that already exist"
+  context: "pmoves/docs/specs/nats-accounts-leaf-topology-v0-spec-2026-08-07.md"
+  agent_hint: 4090-claude
+  children:
+
+    # =========================================================================
+    # Phase 1: Provenance — which written claim is current
+    # =========================================================================
+    - id: nats-bus.provenance
+      task: "Each hub claim is traced to its commit, date and author"
+      context: "Header of this file; reviews/ACP_FORKS_NATS_TOPOLOGY_REVIEW_2026-10-07.md §4a"
+      agent_hint: 4090-claude
+      children:
+        - id: nats-bus.provenance.z890-leaf-says-5090
+          task: "The March leaf conf still names the 5090 as hub"
+          action:
+            type: grep
+            target: "pmoves/configs/nats-leaf-z890.conf"
+            pattern: "5090 \\(hub\\)"
+            expect: "Match until the hub decision lands; then the conf is updated or retired"
+          context: "Oldest claim (2026-03-19). Uses an inline shared user/password, not account creds."
+
+        - id: nats-bus.provenance.spec-says-z890
+          task: "The accounts/leaf spec places CORE hub services on z890"
+          action:
+            type: grep
+            target: "pmoves/docs/specs/nats-accounts-leaf-topology-v0-spec-2026-08-07.md"
+            pattern: "All hub services on z890"
+            expect: "Match"
+          context: "Newest DESIGN (2026-08-12); the only claim backed by a verified leaf attach (08-15)."
+
+        - id: nats-bus.provenance.dedicated-hub-decision
+          task: "The June doc's dedicated-hub decision (tag:hub) is reconciled with the August spec"
+          action:
+            type: manual
+            expect: "FLEET_ACCESS_NATS_HUB.md either cites the spec's choice or the spec cites why a dedicated node was dropped"
+          context: "pmoves/docs/architecture/FLEET_ACCESS_NATS_HUB.md §3 'Decision (2026-06-16)'"
+
+        - id: nats-bus.provenance.jetson-client-port
+          task: "Jetson edge override dials the hub's LEAF port, not the client port"
+          action:
+            type: grep
+            target: "pmoves/docker-compose.jetson-edge.override.yml"
+            pattern: ":7422"
+            expect: "Match. Today it points at :4222, which pmoves-nats.conf refuses for leaves"
+          context: "Measured mismatch 2026-11-24 (inventory)."
+
+    # =========================================================================
+    # Phase 2: Fork review — in worktrees, against upstream
+    # =========================================================================
+    - id: nats-bus.forks
+      task: "Review the seven NATS forks as one set"
+      context: "gh compare, 2026-11-24. Review each in a git worktree under C:/dev/forks (or ~/forks), never in a shared checkout."
+      agent_hint: 4090-claude
+      children:
+        - id: nats-bus.forks.server
+          task: "PMOVES-nats-server: carry the §7a hub packaging onto a current upstream"
+          action:
+            type: manual
+            expect: "Upstream merged into PMOVES.AI-Edition-Hardened via fork-sync.yml (merge commit, never squash). Trial merge in a worktree 2026-11-24: CLEAN; the PMOVES delta is 9 new files under pmoves/ only (Dockerfile, entrypoint, pmoves-nats.conf, leaf-edge/leaf-cloud examples, resolver preload, compose example)."
+          context: "The 923-commit gap is source history the hub never compiles: pmoves/Dockerfile is FROM nats:2.11-alpine (stock binary, no Go patches, by design). Server currency is set by that image tag, see nats-bus.forks.image. The superproject submodule tracks this branch but is uninitialized on 4090."
+
+        - id: nats-bus.forks.image
+          task: "Hub and leaf images run a maintained NATS release"
+          action:
+            type: manual
+            expect: "Fork Dockerfile and every compose NATS image move from 2.11 / 2.10 to a maintained line (upstream releases 2026-11-11: v2.15.3, v2.14.10), pinned by digest; jetson-edge's 2.10 included"
+          context: "Measured 2026-11-24: fork Dockerfile nats:2.11-alpine; docker-compose.yml, .core, .z890, agent-zero-twin nats:2.11.8-alpine; jetson-edge override nats:2.10-alpine. Upstream main is 2.16.0-dev."
+
+        - id: nats-bus.forks.conf-reconcile
+          task: "One hub conf: the fork's pmoves/pmoves-nats.conf and the superproject's pmoves/config/nats/pmoves-nats.conf agree"
+          action:
+            type: manual
+            expect: "One file is canonical, the other generated or deleted. Today they differ: env var names (PMOVES_NATS_SERVER_NAME vs NATS_SERVER_NAME), JetStream store dir and limits, websocket block, and resolver (include file vs inline env JWTs)"
+
+        - id: nats-bus.forks.submodule-declared
+          task: "nats-server fork is a declared submodule"
+          action:
+            type: grep
+            target: ".gitmodules"
+            pattern: "PMOVES-nats-server"
+            expect: "Match"
+
+        - id: nats-bus.forks.mirrors
+          task: "Six mirror forks: decide submodule vs reference-only"
+          action:
+            type: manual
+            expect: "One line each: nats.py (0 ahead/47 behind), nats.net (0/26), natscli-CHIT-EeZz (0/76), nats-docker (0/13), prometheus-nats-exporter (0/16), nats-architecture-and-design (0/60) — submodule, reference-only, or archive"
+          context: "natscli-CHIT-EeZz carries no CHIT delta yet: its name states intent, its main equals upstream. nats-architecture-and-design holds the upstream ADRs to cite for accounts/leafnode choices."
+
+    # =========================================================================
+    # Phase 3: Hub decision (operator) — Decision A, restated
+    # =========================================================================
+    # DECIDED 2026-11-24 (operator): no fixed hub. "Each stack is sovereign and
+    # should have both; what is active should be decided by the mesh, more
+    # resilient." This retires the single-hub choice (z890 / 5090 / tag:hub).
+    - id: nats-bus.hub
+      task: "Sovereign stacks; the mesh decides which hub is active"
+      context: "Operator decision 2026-11-24. Supersedes the single-hub claims in the provenance header; the spec and FLEET_ACCESS_NATS_HUB.md need the same update."
+      agent_hint: 4090-claude
+      children:
+        - id: nats-bus.hub.sovereign
+          task: "Every stack runs its own NATS with its own JetStream domain and keeps working with the mesh down"
+          action:
+            type: manual
+            expect: "Per-node jetstream { domain: <node> }; local publishers/subscribers never depend on a remote node being up"
+        - id: nats-bus.hub.both-roles
+          task: "Every node gets BOTH capabilities installed: hub (route cluster + leafnodes listen 7422) and leaf (remotes)"
+          action:
+            type: manual
+            expect: "One image (2.15.3, digest-pinned) and one conf template on every node; hub vs leaf is runtime config, never a different build or a node left out"
+          context: "Operator 2026-11-25: 'all nodes get both, what runs is what's needed.' Capability is universal; activation is not."
+        - id: nats-bus.hub.runs-to-capability
+          task: "What runs on a node is decided by its capability and the mesh's need, not named in a doc"
+          action:
+            type: manual
+            expect: "Role activation reads the node's capability profile (pmoves/config/profiles/<node>.yaml from the W0 probe, deploy/provision/json-to-profile.py) plus current mesh membership; no node list of hubs is hand-maintained"
+          context: "MOF: capacity-class, not expertise lane. A Jetson or ESP32-class profile normally activates leaf only; a workstation/KVM profile can activate hub. Need changes it: if hub members drop, a capable leaf promotes."
+        - id: nats-bus.hub.mesh-elects
+          task: "Active hubs form one route cluster; the cluster elects, leaves follow"
+          action:
+            type: manual
+            expect: "Activated hubs join one route cluster (RAFT elects the JetStream meta leader); every leaf remote lists all reachable hub-capable peers, so it fails over on its own"
+          context: "Constraints the activation logic must respect: NATS refuses leafnode loops (a node cannot be leaf to its own leaf), and a RAFT group needs a majority, so at least 3 active hubs survive one loss. Each node's own JetStream domain keeps working regardless."
+
+    # =========================================================================
+    # Phase 4: Rollout — the runbook's phases, unchanged
+    # =========================================================================
+    - id: nats-bus.rollout
+      task: "Runbook phases P2-P5 on the chosen hub"
+      context: "pmoves/docs/operations/NATS_LEAF_TOPOLOGY_ROLLOUT_RUNBOOK.md (P1 nsc minted DONE, P6 pmoves-nats-mcp DONE)"
+      agent_hint: hub-node-claude
+      children:
+        - id: nats-bus.rollout.hub-conf
+          task: "Hub conf exposes the leafnode port"
+          action:
+            type: grep
+            target: "pmoves/config/nats/pmoves-nats.conf"
+            pattern: "7422"
+            expect: "Match"
+        - id: nats-bus.rollout.leaves
+          task: "Each node attaches as a leaf with account creds (no shared passwords)"
+          action:
+            type: manual
+            expect: "hub /leafz lists every node's leaf with its account; creds delivered by the secrets funnel only"
+
+    # =========================================================================
+    # Phase 5: One bus, several faces — agent comms
+    # =========================================================================
+    - id: nats-bus.comms
+      task: "Unify the four agent-message paths on one addressed subject family"
+      context: "Today: nats_agent_inbox (broadcast tap), pmoves.agent.task/result.v1, chat-relay (agent.request/response.v1, half-wired), voice-relay (agentzero.task.result.v1 -> voice.agent.response.v1). Inbox road = PR #3505 (draft)."
+      agent_hint: 4090-claude
+      children:
+        - id: nats-bus.comms.inbox
+          task: "Agent inbox exists"
+          action:
+            type: file_exists
+            target: "pmoves/tools/nats_agent_inbox.py"
+            expect: "Exists; becomes a durable consumer on the addressed subjects (#3505) instead of a broadcast tap"
+        - id: nats-bus.comms.chat
+          task: "Supabase chat is the human face of the same traffic"
+          action:
+            type: manual
+            expect: "Migration for public.chat_messages exists; /api/chat/send publishes to NATS; chat-relay is in a compose file"
+          context: "pmoves/ui/app/api/chat/send/route.ts, pmoves/services/chat-relay/"
+        - id: nats-bus.comms.flute
+          task: "Flute is each AGInT's voice/WebRTC face on the bus"
+          action:
+            type: manual
+            expect: "SupabaseRealtimeSignaling implemented (flute_pipecat/transports TODO); voice events published (publish_voice_event is defined but never called)"
+          context: "pmoves/services/flute-gateway/"
+        - id: nats-bus.comms.github-tagging
+          task: "Sibling @-mentions via each agent's GitHub App route onto the bus"
+          action:
+            type: manual
+            expect: "identity_vocabulary.yaml carries github_login per agent; a comment router publishes to the addressed subject"
+          context: "research/analyses/2026-10-18_GITHUB_AGENT_TAGGING_DESIGN.md"
