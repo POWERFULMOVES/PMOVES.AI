@@ -2048,6 +2048,13 @@ This is analogous to HTTP path versioning (`/api/v1/`) vs content-type versionin
 **`mesh.node.health.v1`**
 - **Direction:** Published by mesh-agent -> Consumed by monitoring
 - **Purpose:** Node health metrics (CPU, memory, disk, GPU utilization)
+- **Also published by** `make -C pmoves node-health-check NOTIFY=1` (`pmoves/tools/node_health_check.py`, every 15 min via `node-health-install-task`): service-level health against the node profile's `expected_services`, with no resource metrics. A consumer tells the two apart by `schema`.
+- **Payload (node-health-check):**
+  ```json
+  {"schema": "mesh.node.health.v1", "node": "laptop-4090", "hostname": "pmoves-4090", "ts": 1764570000,
+   "status": "ok|degraded", "checkout": "C:/dev/PMOVES.AI", "failing": ["service:pmoves/agent-zero"],
+   "checks": [{"id": "service:pmoves/agent-zero", "ok": false, "detail": "absent (never created, or removed)"}]}
+  ```
 
 **`mesh.node.capability.v1`**
 - **Direction:** Published by mesh-agent -> Consumed by orchestrator
