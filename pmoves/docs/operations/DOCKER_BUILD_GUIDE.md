@@ -197,12 +197,12 @@ Centralized LLM routing proxy for all model providers (OpenAI, Anthropic, Venice
 
 ```bash
 # Test inference
-curl -X POST http://localhost:3030/v1/chat/completions \
+curl -X POST http://localhost:3030/openai/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{"model": "claude-sonnet-4-5", "messages": [{"role": "user", "content": "Hello"}]}'
 
 # Test embeddings
-curl -X POST http://localhost:3030/v1/embeddings \
+curl -X POST http://localhost:3030/openai/v1/embeddings \
   -H "Content-Type: application/json" \
   -d '{"model": "gemma_embed_local", "input": "Text to embed"}'
 ```

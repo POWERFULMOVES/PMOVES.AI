@@ -1147,7 +1147,7 @@ services:
     #   this vendor image (docs/TAC/TAC_NEO4J.md section 2). Deliberately no NEO4J_IMAGE
     #   override: nothing would require a digest, so any tag could replace the image of
     #   the one stateful graph store (#3251 review P2-a).
-    image: neo4j:5.26.30-community@sha256:037cf5756f0135cbfd66b739b6df7c7c4bb100f9ce11602f6f9538e17e02c74d
+    image: neo4j:5.26.30-community@sha256:3388e05ee53c8313d01acdf33e63ad175af95a92226dc8551160564439ce2c8c
     # The name the live container already has, and the single name source read
     # by scripts/neo4j_container.py (backup, restore, start-cipher-stack).
     container_name: pmoves-neo4j

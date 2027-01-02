@@ -132,7 +132,7 @@ any traffic to it. Operators increase the weight manually after:
 
 1. Model pulled onto the target node (`ollama pull <tag>` or GGUF download)
 2. Health check succeeds via `make -C pmoves <node>-health`
-3. Smoke test passes via `curl http://localhost:3030/v1/chat/completions`
+3. Smoke test passes via `curl http://localhost:3030/openai/v1/chat/completions`
 4. No regression in existing function behavior
 
 Existing variant weights MUST NOT be touched when adding a new variant.
@@ -173,7 +173,7 @@ at `weight = 1.0` (promoted to primary after validation).
 ### Step 4 — Verification
 
 ```
-curl http://localhost:3030/v1/models | grep gemma_3n_e4b_local
+curl http://localhost:3030/openai/v1/models | grep gemma_3n_e4b_local
 make -C pmoves verify-all
 ```
 
@@ -205,7 +205,7 @@ Before pushing the branch:
 
 After merging:
 
-1. **TensorZero catalog** — `curl -sf http://localhost:3030/v1/models | jq '.data[].id' | grep <new-model-key>`
+1. **TensorZero catalog** — `curl -sf http://localhost:3030/openai/v1/models | jq '.data[].id' | grep <new-model-key>`
 2. **`make -C pmoves verify-all`** — full smoke test suite
 3. **Pull the model on target nodes** — `make -C pmoves <node>-model-pull`
    or `ollama pull <tag>` via SSH
