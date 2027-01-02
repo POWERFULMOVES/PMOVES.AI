@@ -1,0 +1,111 @@
+# SPARK OpenCode — PMOVES agent profile for the `opencode_spark` identity
+# =============================================================================
+# Registry row: pmoves/config/agent_registry.yaml `opencode_spark`
+#   signature: spark-opencode · node_affinity: [spark]
+# Identity card / register form: spark-opencode / PMOVES-SPARK-OPENCODE
+# Launcher: deploy/provision/opencode-pmoves-spark.sh (generator-managed, #3588)
+#
+# WHAT THIS PROFILE IS. The framework's harness binding
+# (pmoves/docs/PMOVES_MODEL_INTEGRATION_FRAMEWORK.md §1, §3 "Agent Profile
+# Mapping", §5): an agent profile says WHERE an identity runs and WHICH model
+# suit it wears; the harness's own config carries the pin. Same shape as the
+# Kilo binding in pmoves/docs/operations/KILO_CLI_HARNESS.md -- agent profile
+# + model suit + harness config pin, riding together.
+#
+# WHAT IT IS NOT. It applies nothing to a live Ollama and it is not a second
+# suit: every model fact below is READ from configs/model-suits/, never
+# restated as a competing declaration. Where this node's measurement differs
+# from the suit (the endpoint), both are written and the difference is named.
+#
+# Sealed 2026-12-21 on PMOVES-SPARK by a delivery subagent on
+# PMOVES-SPARK-OPENCODE's brief, read-only. Revised the same day after operator
+# review: the first revision bound nemotron-3-super because its tag was pulled;
+# a suit is a serving path, and this one could not co-reside with the stack.
+# Harness doc: pmoves/docs/operations/OPENCODE_HARNESS.md.
+
+name: opencode_spark
+role: opencode-harness-claw
+description: "The SPARK (DGX Spark, GB10) OpenCode V2 identity: the harness's own full tool set, local-first model suit, PMOVES MCP roster and Three-Body agents read from .opencode/. Coordination is delegated to the node_steward role; affinity is a preference, not an exclusive claim."
+
+node_affinity:
+  - spark
+
+# THE BINDING IS A SERVING PATH, NOT A TAG. Each path states the provider
+# surface OpenCode uses, the server behind it, and the model, with the
+# evidence living in the suit's `serving:` block (the one source per fact):
+#   model / endpoint / fallback      -> configs/model-suits/qwen3-coder-30b.yaml
+#   opencode.model_ref               -> what .opencode/opencode.jsonc pins
+#   size                             -> Ollama /api/tags size vs /proc/meminfo MemAvailable
+# Two local suits are pulled on this node; whether each can be the SESSION
+# DEFAULT is decided by co-residency with the running stack, not by the tag:
+#   qwen3-coder-30b        18.6 GB  -> fits beside the stack (33.3 GiB available) -> interactive default
+#   nemotron-3-super       86.8 GB  -> cannot co-reside                                 -> offline work only
+model:
+  model_suit: qwen3-coder-30b
+  provider: ollama_local
+  model: qwen3-coder:30b
+  endpoint: http://localhost:11434/v1
+  fallback: tensorzero
+  fallback_model_suit: null                # the suit declares none; it IS a fallback target
+  measured:
+    on: 2026-12-21
+    node: PMOVES-SPARK
+    ollama_version: 0.30.0                 # GET /api/version
+    ollama_api: http://localhost:11434      # answers; OpenCode V2 probes 127.0.0.1:11434 by default
+    tag_pulled: true
+    tag_bytes: 18556700761
+    node_mem_available_gib: 33.3           # /proc/meminfo, stack running, 11 GiB already in swap
+    co_resident: true                      # 18.6 GB < 33.3 GiB, before KV cache; the load was not performed
+
+# The heavyweight suit stays available for OFFLINE work (stack quiesced, batch
+# jobs, scheduled lanes). It is reachable as ollama/nemotron-3-super:120b and
+# through the gateway key ollama_spark_nemotron3_super_120b_nvfp4; neither is
+# the session default.
+offline:
+  model_suit: nemotron-3-super
+  model: nemotron-3-super:120b
+  form: ollama Q4_K_M GGUF
+  tag_bytes: 86827834104
+  co_resident: false                       # 86.8 GB > 33.3 GiB MemAvailable
+  vllm_nvfp4_recipe: candidate             # NVIDIA validates this model on DGX Spark with vLLM 0.31.0 (see the suit's paths[vllm]); whether it fits beside the running stack in that form is unmeasured
+
+opencode:
+  config: .opencode/opencode.jsonc
+  version_measured: 2.6.5
+  model_ref: ollama/qwen3-coder:30b
+  provider_surface: "OpenCode built-in `ollama` provider (serving path ollama-direct)"
+  gateway_provider: tensorzero              # registered for observability (key qwen3_coder_30b_local), not the default
+  fit: unmeasured                           # two-part verdict (lm-eval + GuideLLM) not run: see the suit's fit_verdict
+  bootstrap_check: make -C pmoves opencode-bootstrap-check
+  agents:
+    - delivery
+    - control
+    - memory
+  # Skills: nothing is installed by this profile. OpenCode V2 discovers
+  # .claude/skills by compatibility (https://opencode.ai/docs/skills); the
+  # constellation is projected by the launcher step, when that lane lands.
+  skills_dir_pinned: .agents/skills             # skills_parity.PINNED_DIRS / PMOVES-skills src/agents.ts
+  skills_source: skills/PMOVES-skills
+
+capabilities:
+  - local_first_coding
+  - mcp_integration
+  - chit_trail_signing
+  - three_body_delivery
+  - collision_avoidance_protocol
+
+# NATS: the registry row declares none for this identity (publishes: [],
+# subscribes: []), so none are restated here. The fleet bus is reached through
+# the pmoves-nats-fleet MCP server in the roster, not by this profile.
+
+three_body:
+  default_role: delivery      # the harness's worker role_class; control and memory are the sibling agents
+  control_agent: control      # .opencode/agents/control.md
+  memory_agent: cipher        # .claude/skills/pmoves-cipher-memory
+  protocol: "CLAIM -> WORK -> SIGN -> RELEASE per AGNOTE4482PHI.t1.md"
+
+health:
+  ollama: "http://localhost:11434/api/tags"
+  tensorzero: "http://localhost:3030/health"
+  cipher: "http://localhost:8105/health"
+  archon: "http://localhost:8091/api/health"

@@ -20,7 +20,17 @@ SOUL.md
 TOOLS.md
 USER.md
 .openclaw/
-.opencode/
+# .opencode/ is OpenCode V2's PROJECT config directory for this repo. Three
+# things in it are shared PMOVES config and tracked -- opencode.jsonc (the
+# mcp.servers roster + providers, placeholders only, never a value),
+# agents/ (Three-Body delivery / control / memory) and README.md. Everything
+# else in the directory stays machine-local workspace state (the V1
+# config.json the generator may write with expanded values, plugins, local
+# skills), so the CONTENTS are ignored and only those three are re-included.
+.opencode/*
+!.opencode/opencode.jsonc
+!.opencode/agents/
+!.opencode/README.md
 /config/
 
 # =============================================================================

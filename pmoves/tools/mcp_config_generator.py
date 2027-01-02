@@ -5,6 +5,9 @@ Reads pmoves/config/mcp_inventory.json and emits client-native snippets for:
   - KiloCode                    ->  kilo.json fragment (mcp + permission)
   - Hermes Agent                ->  Hermes config.yaml mcp_servers block
   - Crush CLI                   ->  crush.json mcp block
+  - OpenCode V2                 ->  .opencode/opencode.jsonc mcp.servers block
+                                   (the V1 `mcpServers` shape is kept behind
+                                   --opencode-v1 for the claws reference files)
 
 The generator is idempotent and safe to run from any bootstrap path.
 """
@@ -15,6 +18,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 from dataclasses import dataclass, field
@@ -37,7 +41,9 @@ DEFAULT_OUTPUTS = {
     "claude": PROJECT_ROOT / ".claude" / "mcp.json",
     "kimi": PROJECT_ROOT / ".kimi" / "mcp.json",
     "kilocode": PROJECT_ROOT / "kilo.json",
-    "opencode": PROJECT_ROOT / ".opencode" / "config.json",
+    # OpenCode V2 reads `.opencode/opencode.jsonc` (https://opencode.ai/docs/config)
+    # and puts servers under `mcp.servers` (https://opencode.ai/docs/mcp-servers).
+    "opencode": PROJECT_ROOT / ".opencode" / "opencode.jsonc",
     "hermes": Path.home() / ".hermes" / "profiles" / "pmoves-hermes" / "config.yaml",
     "crush": Path.home() / ".config" / "crush" / "crush.json",
     # MiniMax Code (the Mavis desktop client). The native runtime owns
@@ -46,6 +52,11 @@ DEFAULT_OUTPUTS = {
     # MERGES into rather than replaces.
     "minimax": Path.home() / ".minimax" / "mcp.json",
 }
+
+# The V1 location. OpenCode V2 does not read it; `--opencode-v1` writes it for
+# the per-node claws reference files (pmoves/configs/claws/opencode-*.json),
+# which bootstrap_opencode.py keeps in the V1 shape on purpose.
+OPENCODE_V1_OUTPUT = PROJECT_ROOT / ".opencode" / "config.json"
 
 # Client bootstrap profiles (pmoves.bootstrap/v1) that pin the roster for a
 # client. When a client has a profile, ONLY the tools the profile declares
@@ -80,6 +91,9 @@ class ServerSpec:
     endpoint_prefix: Optional[str] = None
     endpoint_pinned: bool = False
     disabled: bool = False
+    # Per-client URL override (inventory `client_url`), applied after the
+    # endpoint resolution. None when the entry declares none for this client.
+    client_url: Any = None
 
     def supports_client(self, client: str) -> bool:
         if self.clients is None:
@@ -165,7 +179,9 @@ def _split_command_args(command: str, args: List[str]) -> Tuple[str, List[str]]:
     return command, list(args)
 
 
-def _collect_servers(inventory: Dict[str, Any], client: str, endpoint: str) -> List[ServerSpec]:
+def _collect_servers(
+    inventory: Dict[str, Any], client: str, endpoint: str, *, client_overrides: bool = True
+) -> List[ServerSpec]:
     specs: List[ServerSpec] = []
     defaults = inventory.get("defaults", {})
 
@@ -192,6 +208,18 @@ def _collect_servers(inventory: Dict[str, Any], client: str, endpoint: str) -> L
             )
             if not spec.supports_client(client):
                 continue
+            # client_transport / client_url replace the transport and the URL for
+            # ONE client only -- the same narrowness as client_args. A harness
+            # that cannot speak an entry's transport (V2 remote is Streamable
+            # HTTP, not SSE) declares the form it CAN speak here, beside the
+            # entry, instead of the entry being forked or relabelled by guesswork.
+            # client_url may be a string, or a map of endpoint -> url so the
+            # local / fleet split below still applies. They exist for the V2
+            # shape only; the retired V1 render (opencode_v1) collects without
+            # them so that output is what it always was.
+            if client_overrides:
+                spec.transport = server.get("client_transport", {}).get(client, spec.transport)
+                spec.client_url = server.get("client_url", {}).get(client)
             # Resolve endpoint-specific URL defaults for groups that define them.
             # The caller's endpoint preference overrides the server's default so
             # the same server key can be rendered for fleet (Tailscale) or local
@@ -210,6 +238,10 @@ def _collect_servers(inventory: Dict[str, Any], client: str, endpoint: str) -> L
                 key = f"{prefix}_{target_endpoint}_url"
                 if key in defaults:
                     spec.url = defaults[key]
+            if spec.client_url is not None:
+                override = spec.client_url.get(target_endpoint) if isinstance(spec.client_url, dict) else spec.client_url
+                if override:
+                    spec.url = override
             specs.append(spec)
     return specs
 
@@ -460,21 +492,130 @@ def render_minimax(
     return {"mcpServers": servers}
 
 
+# `${VAR}` or `${VAR:-default}`, where a default may hold no further `${...}`
+# (an inner placeholder already rewritten to `{env:OTHER}` is fine).
+_PLACEHOLDER = re.compile(
+    r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-((?:[^{}]|\{env:[A-Za-z_][A-Za-z0-9_]*\})*))?\}"
+)
+
+
+def _v2_placeholders(value: Any, dropped: List[str]) -> Any:
+    """Rewrite roster placeholders into OpenCode V2's ``{env:NAME}`` form.
+
+    V2 substitutes ``{env:NAME}`` and does not expand shell expressions in
+    JSON strings (https://opencode.ai/docs/mcp-servers), so a preserved
+    ``${NAME}`` -- what the tracked-config path keeps so no secret is written
+    to disk -- has to be spelled V2's way or it goes on the wire literally.
+    V2 has NO inline-default syntax: ``${NAME:-default}`` becomes
+    ``{env:NAME}`` and the NAME whose default was dropped is collected in
+    *dropped* for the caller to announce. Nothing is resolved here: a
+    placeholder stays a placeholder in both spellings.
+    """
+    if isinstance(value, str):
+
+        def repl(match: "re.Match[str]") -> str:
+            """One placeholder; record a default that cannot be carried over."""
+            if match.group(2) is not None:
+                dropped.append(match.group(1))
+            return "{env:" + match.group(1) + "}"
+
+        # Innermost first, then again: `${A:-${B}}` matches only once `${B}`
+        # has become `{env:B}` (a default may hold an already-rewritten ref).
+        # Each pass rewrites at least one placeholder or the loop ends, so a
+        # string of n placeholders ends in at most n passes.
+        for _ in range(value.count("${")):
+            rewritten = _PLACEHOLDER.sub(repl, value)
+            if rewritten == value:
+                break
+            value = rewritten
+        return value
+    if isinstance(value, list):
+        return [_v2_placeholders(item, dropped) for item in value]
+    if isinstance(value, dict):
+        return {key: _v2_placeholders(item, dropped) for key, item in value.items()}
+    return value
+
+
+def render_opencode_v2(specs: List[ServerSpec], context: Dict[str, str], **kw: Any) -> Dict[str, Any]:
+    """Render the OpenCode V2 block: ``mcp.servers.<name>`` (https://opencode.ai/docs/mcp-servers).
+
+    THE SHAPE IS THE CONTRACT. V2 "does not place server names directly under
+    `mcp`" and does not read the V1 `mcpServers` key at all, so the old
+    `render_claude_kimi` output (written to ``.opencode/config.json``) reached
+    no OpenCode V2 session. Per entry:
+
+      * ``http`` / ``sse`` -> ``type: "remote"``, the Streamable HTTP
+        transport, with ``oauth: false`` (every PMOVES server authenticates
+        by header or by a path token, never OAuth) and ``headers`` when the
+        inventory declares them.
+      * an entry still on ``sse`` (no ``client_transport`` override) is
+        emitted ``disabled``: an SSE-only endpoint cannot connect as remote.
+        It is kept -- configured, not connected -- so the roster stays the
+        declared one and the gap is visible in the file.
+      * ``stdio`` -> ``type: "local"`` with ``command`` as ONE array and
+        ``environment`` (the V2 name; V1 called it ``env``).
+      * any other transport raises: refusing to render a roster that is not
+        the declared one, as the MiniMax renderer does.
+
+    No ``description`` and no inventory ``timeout``: V2's server object has
+    neither (its ``timeout`` is an object of milliseconds, not a number).
+    """
+    servers: Dict[str, Any] = {}
+    for spec in specs:
+        entry: Dict[str, Any] = {}
+        dropped: List[str] = []
+        if spec.transport in ("http", "sse"):
+            entry["type"] = "remote"
+            entry["url"] = _v2_placeholders(_expand(spec.url or "", context, **kw), dropped)
+            entry["oauth"] = False
+            if spec.headers:
+                entry["headers"] = _v2_placeholders(_render_headers(spec.headers, context, **kw), dropped)
+            if spec.transport == "sse":
+                entry["disabled"] = True
+        elif spec.transport == "stdio":
+            command, args = _split_command_args(spec.command or "", spec.args)
+            entry["type"] = "local"
+            entry["command"] = _v2_placeholders(_render_args([command, *args], context, **kw), dropped)
+            if spec.env:
+                entry["environment"] = _v2_placeholders(_render_env(spec.env, context, **kw), dropped)
+        else:
+            raise MCPConfigError(
+                f"server '{spec.key}' has unsupported transport "
+                f"'{spec.transport}' for client 'opencode' -- refusing to "
+                f"render a roster that is not the declared one."
+            )
+        if dropped:
+            print(
+                f"opencode V2: '{spec.key}' carried ${{VAR:-default}} for "
+                f"{', '.join(sorted(set(dropped)))}; V2 has no inline default, "
+                f"rendered as {{env:VAR}}",
+                file=sys.stderr,
+            )
+        if spec.disabled:
+            entry["disabled"] = True
+        servers[spec.key] = entry
+    return {"mcp": {"servers": servers}}
+
+
 RENDERERS = {
     "claude": render_claude_kimi,
     "kimi": render_claude_kimi,
-    "opencode": render_claude_kimi,
+    "opencode": render_opencode_v2,
     "kilocode": render_kilocode,
     "hermes": render_hermes,
     "crush": render_crush,
     "minimax": render_minimax,
 }
 
+# The V1 renderer for a client that moved to a V2-native shape. Reached ONLY
+# through the explicit flag (`--opencode-v1` / `opencode_v1=True`).
+RENDERERS_V1 = {"opencode": render_claude_kimi}
+
 # Renderers that resolve repo-relative paths against the repo root.
 #
 # WHY ONLY MINIMAX. Every other client reads a TRACKED roster that lives
 # INSIDE the repo (`.claude/mcp.json`, `.kimi/mcp.json`, `kilo.json`,
-# `.opencode/config.json`, the Hermes profile) and hands it to the binary
+# `.opencode/opencode.jsonc`, the Hermes profile) and hands it to the binary
 # with `--mcp-config`. A repo-relative path inside a repo-rooted roster is
 # resolved by the client against the repo -- which is correct, and is what
 # `.claude/mcp.json`'s deliberate `./pmoves-hirag-mcp` depends on.
@@ -523,6 +664,9 @@ def _deep_merge(base: Any, overlay: Any, *, _key: Optional[str] = None) -> Any:
 
     Dicts are merged. For lists, the merge behavior depends on context:
     - 'args' values are ordered command-line arguments: overlay replaces base.
+    - 'command' is the OpenCode V2 form of the same thing (one array holding
+      the executable AND its arguments): overlay replaces base. Concatenating
+      two command arrays -- the default for lists -- splices two invocations.
     - Other lists are concatenated with duplicates removed.
     """
     if isinstance(base, dict) and isinstance(overlay, dict):
@@ -531,7 +675,7 @@ def _deep_merge(base: Any, overlay: Any, *, _key: Optional[str] = None) -> Any:
             result[key] = _deep_merge(result.get(key), value, _key=key)
         return result
     if isinstance(base, list) and isinstance(overlay, list):
-        if _key == "args":
+        if _key in ("args", "command"):
             return list(overlay)
         return list(base) + [item for item in overlay if item not in base]
     return overlay
@@ -662,12 +806,21 @@ def generate_for_client(
     profile_path: Optional[Path] = None,
     use_profile: bool = True,
     root: Optional[Path] = None,
+    opencode_v1: bool = False,
 ) -> Dict[str, Any]:
+    """Render one client's config. ``opencode_v1`` selects the retired V1 shape for OpenCode.
+
+    The V1 shape is the OLD output, not a second opinion: in that mode the
+    per-client transport/URL overrides are not applied, so ``--opencode-v1``
+    renders exactly what the generator rendered before OpenCode moved to V2.
+    """
     inventory = inventory or load_inventory()
     context = context or {}
     if client not in RENDERERS:
         raise MCPConfigError(f"Unknown client: {client}")
-    specs = _collect_servers(inventory, client, endpoint)
+    if opencode_v1 and client not in RENDERERS_V1:
+        raise MCPConfigError(f"--opencode-v1 applies to the opencode client, not {client!r}")
+    specs = _collect_servers(inventory, client, endpoint, client_overrides=not opencode_v1)
     if use_profile:
         declared = _profile_tool_keys(client, profile_path)
         if declared is not None:
@@ -689,7 +842,21 @@ def generate_for_client(
     extra: Dict[str, Any] = {}
     if root is not None and client in ROOT_AWARE_RENDERERS:
         extra["root"] = root
-    return RENDERERS[client](specs, context, allow_os_environ=allow_os_environ, **extra)
+    renderer = RENDERERS_V1[client] if opencode_v1 else RENDERERS[client]
+    return renderer(specs, context, allow_os_environ=allow_os_environ, **extra)
+
+
+def _servers_of(rendered: Dict[str, Any]) -> Dict[str, Any]:
+    """The object holding the servers, whichever shape the client speaks.
+
+    V1 clients: top-level ``mcpServers``. OpenCode V2: ``mcp.servers``. Callers
+    that exclude, hash or pop entries go through here so a second shape never
+    needs a second copy of that logic.
+    """
+    mcp = rendered.get("mcp")
+    if isinstance(mcp, dict) and isinstance(mcp.get("servers"), dict):
+        return mcp["servers"]
+    return rendered.setdefault("mcpServers", {})
 
 
 def write_client_config(
@@ -706,6 +873,7 @@ def write_client_config(
     root: Optional[Path] = None,
     exclude_keys: Optional[set] = None,
     owned_manifest: Optional[Path] = None,
+    opencode_v1: bool = False,
 ) -> Path:
     """Generate and write config for a single client.
 
@@ -733,13 +901,12 @@ def write_client_config(
     """
     rendered = generate_for_client(client, inventory=inventory, endpoint=endpoint, context=context,
                                    allow_os_environ=allow_os_environ, profile_path=profile_path,
-                                   use_profile=use_profile, root=root)
-    full_render = json.loads(json.dumps(rendered.get("mcpServers") or {}))
+                                   use_profile=use_profile, root=root, opencode_v1=opencode_v1)
+    full_render = json.loads(json.dumps(_servers_of(rendered)))
     if exclude_keys:
-        servers = rendered.get("mcpServers")
-        if isinstance(servers, dict):
-            for key in exclude_keys:
-                servers.pop(key, None)
+        servers = _servers_of(rendered)
+        for key in exclude_keys:
+            servers.pop(key, None)
 
     if client == "hermes":
         # Hermes is YAML; write a snippet file for the bootstrap script to merge.
@@ -771,9 +938,9 @@ def write_client_config(
         _backup_once(output_path)
         existing = _load_json_or_empty(output_path)
         final = _deep_merge(existing, rendered)
-        if exclude_keys and isinstance(final.get("mcpServers"), dict):
+        if exclude_keys:
             for key in exclude_keys:
-                final["mcpServers"].pop(key, None)
+                _servers_of(final).pop(key, None)
         if client == "minimax":
             # The rendered overlay carries `configured: True` /
             # `builtin: False` for every server, and _deep_merge lets the
@@ -990,6 +1157,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         ),
     )
     parser.add_argument(
+        "--opencode-v1",
+        action="store_true",
+        help=(
+            "With --client opencode: emit the RETIRED V1 `mcpServers` shape to "
+            ".opencode/config.json instead of the V2 `mcp.servers` shape in "
+            ".opencode/opencode.jsonc. V2 does not read the V1 file; this is "
+            "for the per-node claws reference files only."
+        ),
+    )
+    parser.add_argument(
         "--no-profile-filter",
         action="store_true",
         help=(
@@ -1038,6 +1215,14 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     clients = list(RENDERERS.keys()) if args.client == "all" else [args.client]
 
+    # An explicit V1 request must mean something. It is refused for every
+    # client but the one that moved shapes, rather than silently accepted and
+    # ignored -- the no-op flag is the failure mode this generator already
+    # fixed once for --client-profile.
+    if args.opencode_v1 and args.client != "opencode":
+        print("ERROR: --opencode-v1 requires --client opencode", file=sys.stderr)
+        return 2
+
     # Reject --client all with a single --output: each client would overwrite
     # the same file, leaving only the last client's config.
     if args.client == "all" and args.output and not args.output_dir:
@@ -1054,6 +1239,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         if output is None:
             if args.client == "all" and args.output_dir:
                 output = args.output_dir / f"mcp.{client}.json"
+            elif args.opencode_v1 and client == "opencode":
+                output = OPENCODE_V1_OUTPUT
             else:
                 output = DEFAULT_OUTPUTS[client]
 
@@ -1065,11 +1252,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             allow_os_environ=not is_tracked,
             profile_path=args.client_profile,
             use_profile=not args.no_profile_filter,
+            opencode_v1=args.opencode_v1,
         )
 
         excluded: List[str] = []
         if args.env_free_only:
-            servers = rendered.get("mcpServers") if isinstance(rendered, dict) else None
+            servers = _servers_of(rendered) if isinstance(rendered, dict) else None
             if isinstance(servers, dict):
                 excluded = sorted(k for k, v in servers.items() if "${" in json.dumps(v))
                 for key in excluded:
@@ -1098,6 +1286,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             exclude_keys=set(excluded),
             owned_manifest=(output.with_name(output.name + ".pmoves-generated.json")
                             if args.env_free_only else None),
+            opencode_v1=args.opencode_v1,
         )
         print(f"OK Wrote {client} MCP config to {written}")
 

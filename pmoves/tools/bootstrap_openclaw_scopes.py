@@ -78,12 +78,16 @@ def canonical_scope_mcp_servers(tier: str, endpoint: str) -> Dict[str, Any]:
 
     # Tracked-config generation: never resolve the OS environment, so ${VAR}
     # placeholders survive into the committed scope files (issue #2985).
+    # opencode_v1 is explicit: the OpenClaw scope files are `mcpServers`-shaped
+    # (V1), while the generator's default `opencode` render is now OpenCode
+    # V2's `mcp.servers` in .opencode/opencode.jsonc.
     rendered = generate_for_client(
         "opencode",
         inventory=load_inventory(),
         endpoint=endpoint,
         context={},
         allow_os_environ=False,
+        opencode_v1=True,
     )
     allowed = TIER_KEYS.get(tier, TIER_KEYS["edge"])
     return {k: v for k, v in rendered["mcpServers"].items() if k in allowed}

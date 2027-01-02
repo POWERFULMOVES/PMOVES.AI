@@ -94,6 +94,102 @@ fit:
         method: hand
         "on": 2026-06-11
         note: "requires adapter layer; tool-call parsing assumes an Anthropic-shaped response"
+  # NO `opencode` observation, on purpose (corrected 2026-12-21). An earlier
+  # revision recorded a hand verdict here because the Ollama tag was pulled;
+  # that is not a fit. The two-part verdict is UNMEASURED and is recorded as
+  # such under `fit_verdict` -- fittings.py allows no "untested" verdict, and
+  # an unmeasured pairing carries no observation.
+
+# The two-part fit verdict (G2, /tmp/opencode/opencode-agint/g2-vllm-inference.md §5;
+# operator note on Pmoves-lm-evaluation-harness: "suit fit for model, model fit for suit").
+# Recorded HERE rather than under `fit` because the fitting gate
+# (pmoves/scripts/validate_agent_registry.py:395-400) accepts only
+# method `hand` | `measured` and fittings.py FIT_ORDER has no `unmeasured`
+# verdict. Both halves require a model to be loaded; neither was run.
+fit_verdict:
+  protocol: "A: harness-fits-model -- lm-eval --model local-chat-completions against the SAME OpenAI endpoint the harness uses (--apply_chat_template --fewshot_as_multiturn, --max_length <= the SERVED context); checks: /v1/models id == model_name, a GENERATIVE canary above chance, tool-call probe returns finish_reason tool_calls, reasoning parser splits. A failed check is classed FIRST as infra fault (endpoint, transport, template, auth) or model fault: an infra fault is unmeasured, never fail; a model fault is the result it is. B: model-fits-suit -- the suit's task scores + GuideLLM at the SERVED context, concurrency 1 and 8, the suit's output length; every component measured (no 0.5 defaults), normalized by normalize_model_fitness()."
+  status: unmeasured
+  harness_fit: unmeasured
+  model_fit: unmeasured
+  method: lm-eval@0.4.13+guidellm@0.9.0
+  run: none
+  why_unmeasured: "Both halves load a model. On 2026-12-21 Ollama had only qwen3-embedding:4b resident (GET /api/ps) and no vLLM was listening; this lane is read-only and runs no benchmark that loads a model."
+  # Added from the control review of 7132eea49 (Archon, with independent
+  # upstream checks), 2026-12-22.
+  constraints:
+    half_a_scope: "Half A proves the protocol layer -- the endpoint speaks chat completions with this model -- not the OpenCode agent loop. Correctness and performance are never measured end to end by this protocol; an agent-loop benchmark is a separate step that does not exist yet."
+    served_context: "context_window is DECLARED, not served. The verdict runs at the served context, read from the server (vLLM --max-model-len, Ollama's allocated num_ctx, or the /v1/models entry). GuideLLM at 262144 and concurrency 8 beside ~33 GiB free is likely infeasible; that is a limit of the run, not a result."
+    fault_class: "A harness failure is classed as infra fault or model fault before it is called unmeasured."
+    canary: "The canary is a GENERATIVE task, scored by rule or judge: chat-completion endpoints cannot run loglikelihood or multiple-choice tasks, so lm-eval is limited to generate_until tasks."
+  pins:
+    lm_eval: 0.4.13            # EleutherAI ddd67220430a; the vllm-project fork is 148 commits behind
+    guidellm: 0.9.0            # vllm-project/guidellm, 2026-12-08
+    ollama: 0.30.0             # measured: GET /api/version, 2026-12-21
+    vllm: 0.31.0              # the backend of NVIDIA's validated DGX Spark recipe for THIS model
+    vllm_image: "vllm/vllm-openai:v0.31.0@sha256:c1c9f6fd5c109ba7f0546a59f5b2f15fb87f64c77782e90a27b648b42a8e67c3"   # that recipe's image (recipe.yaml). Digest verified 2026-12-22: the Docker Hub tag digest, equal to runtime_revision in the recipe's performance.yaml; linux/arm64 published
+    vllm_image_qwen38_recipe: "nvcr.io/nvidia/vllm:26.10.pre1-py3@sha256:cb38bbefdbc3e9fe045f931dd72cbd58cd48985c7e09916bcc6c15c10f39b929"   # NVIDIA's pin for the nvidia/Qwen3.8-27B-NVFP4 recipe (G2) -- a different model's recipe
+    checkpoint: "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4@ff433f5493e25d631c9f12b5d55c674229923d02"   # the recipe's checkpoint; revision = model_revision in its performance.yaml; not downloaded
+
+# The serving path: provider surface -> server -> model, each path with its
+# evidence. This suit is OFFLINE on the Ollama path: 86.8 GB cannot co-reside
+# with the stack. Under vLLM with NVIDIA's VALIDATED DGX Spark NVFP4 recipe it
+# is a CANDIDATE; whether that form fits beside the running stack is unmeasured.
+serving:
+  placement: offline          # the pinned / Ollama-backed form
+  harness: opencode
+  opencode_model_ref: ollama/nemotron-3-super:120b   # discoverable, NOT the session default
+  size:
+    form: ollama Q4_K_M GGUF
+    tag_bytes: 86827834104    # MEASURED: Ollama /api/tags size, 2026-12-21 (86.8 GB, Q4_K_M, 123.6B params)
+    node_mem_available_gib: 33.3   # MEASURED: /proc/meminfo MemAvailable with the stack running (11 GiB already in swap); the operator's figure when the stack was lighter was ~66 GiB
+    co_resident: false        # 86.8 GB of weights exceeds MemAvailable before any KV cache or compute buffer
+  vllm_nvfp4_recipe:          # NVIDIA's validated DGX Spark form (paths[vllm]); DECLARED by the recipe, not run here
+    min_vidmem_gb: 128
+    gpu_memory_utilization: 0.8   # about 97 GiB of 121.6 GiB as the recipe is written
+    co_resident: unmeasured
+  paths:
+    - id: ollama-direct
+      state: offline
+      provider_surface: "OpenCode's built-in `ollama` provider (http://127.0.0.1:11434/v1), as ollama/nemotron-3-super:120b"
+      server: "Ollama 0.30.0, native on the node"
+      model: nemotron-3-super:120b
+      measured:
+        - "tag pulled: 86.8 GB, family nemotron_h_moe, 123.6B params, Q4_K_M (GET /api/tags)"
+        - "cannot co-reside: 86.8 GB vs 33.3 GiB MemAvailable with the stack running"
+      unmeasured:
+        - "whether it loads at all with the stack quiesced, and its KV headroom then (the suit's own ceiling is 20-28 GB)"
+        - "harness fit (Half A) and model fit (Half B)"
+    - id: tensorzero
+      state: registered
+      provider_surface: "providers.tensorzero in .opencode/opencode.jsonc at http://localhost:3030/openai/v1, id tensorzero::model_name::ollama_spark_nemotron3_super_120b_nvfp4"
+      server: "TensorZero 2026.1.8 -> provider ollama_spark at http://pmoves-spark:11434/v1 (pmoves/tensorzero/config/tensorzero.toml:726-731); the same Ollama, so the same size limit"
+      model: nemotron-3-super:120b
+      measured:
+        - "gateway /health 200; /openai/v1/chat/completions answers 405 on GET (route exists)"
+        - "the key is declared (tensorzero.toml:726; provider_catalog.yaml:913-926, soak, weight 0.1)"
+      unmeasured:
+        - "whether the gateway accepts the id (no inference call was made)"
+    - id: vllm
+      state: candidate
+      provider_surface: "an OpenAI-compatible provider at the vLLM server's /v1 (:8000 in the recipe; a PMOVES port must be registered first)"
+      server: "vLLM 0.31.0 per NVIDIA's VALIDATED DGX Spark recipe for this model: https://raw.githubusercontent.com/NVIDIA/local-ai-inference-recipes/main/models/nvidia/nemotron-3-super-120b-a12b/dgx-spark/linux/vllm/recipe.yaml (NVIDIA/local-ai-inference-recipes, blob db55441f5828). Image vllm/vllm-openai:v0.31.0. Serve: --max-model-len 262144 --gpu-memory-utilization 0.8 --max-num-seqs 8 --load-format fastsafetensors --attention-backend flashinfer --max-num-batched-tokens 16384 --kv-cache-dtype fp8 --mamba-cache-mode align --mamba_ssm_cache_dtype float32 --speculative-config {method mtp, num_speculative_tokens 3} --enable-prefix-caching --reasoning-parser nemotron_v3 --enable-auto-tool-choice --tool-call-parser qwen3_xml; docker --gpus all --ipc host --network host --shm-size 16g. CORRECTION 2026-12-22: an earlier note said this model was not NVIDIA-validated on Spark. The build.nvidia.com playbook tab does list it under Station, but NVIDIA's recipe repository validates it on DGX Spark; the playbook's nvcr.io/nvidia/vllm:26.10.pre1-py3 pin is the Qwen3.8-27B recipe's, not this one's."
+      model: nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4 (the recipe's checkpoint; not downloaded)
+      measured:
+        - "the recipe file, read 2026-12-22: status optimized, validated_at 2026-10-14, backend vLLM 0.31.0, precision NVFP4, concurrency 8, min_vidmem_gb 128"
+        - "no vLLM listener: 8131 (tensorzero's vllm_spark) is NATS_EVENT_BUS_PORT; no vLLM image on the node"
+      declared:                # upstream numbers read from the recipe's performance.yaml; NOT measured here
+        - "NVIDIA's measurement (aiperf 0.12.0, coding profile, concurrency 1, output 8192): decode 26.93 tok/s mean"
+      unmeasured:
+        - "whether it fits beside the running stack in this form: the recipe declares min_vidmem_gb 128 and --gpu-memory-utilization 0.8 (about 97 GiB of 121.6 GiB) against ~33 GiB free -- not run"
+        - "image pull, checkpoint download, a registered port, serve, both fit halves"
+    - id: opencode-provider-plugin
+      state: not-needed
+      provider_surface: "a PMOVES provider package for OpenCode, built from the PMOVES-opencode-ai-sdk-provider shape"
+      server: any
+      model: any
+      measured: []
+      unmeasured: ["the package is not written"]
+      note: "Needed only for a non-OpenAI surface (Claude-shaped /v1/messages, which is what fit.clawz: limited is about) or PMOVES routing/telemetry in the request path."
 
 metadata:
   source: youtube_nemoclaw_dgx_spark

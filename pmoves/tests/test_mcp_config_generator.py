@@ -189,18 +189,22 @@ def test_endpoint_fleet_resolves_fleet_urls(sample_inventory: Path) -> None:
     # Tracked mode: this test asserts placeholder preservation, which only
     # holds when the OS environment is not consulted (issue #2985 family —
     # without this, any node exporting TS_Z890 renders a literal tailnet IP).
+    # The opencode render is V2 (mcp.servers, {env:NAME}); the shape changed,
+    # the endpoint resolution these assert did not.
     rendered = gen.generate_for_client(
         "opencode", inventory=inventory, endpoint="fleet", allow_os_environ=False
     )
-    assert rendered["mcpServers"]["pmoves-cipher"]["url"] == "http://${TS_Z890}:8105/api/mcp/sse"
-    assert rendered["mcpServers"]["agent-zero"]["url"] == "http://${TS_Z890}:8080/mcp"
+    servers = rendered["mcp"]["servers"]
+    assert servers["pmoves-cipher"]["url"] == "http://{env:TS_Z890}:8105/api/mcp/sse"
+    assert servers["agent-zero"]["url"] == "http://{env:TS_Z890}:8080/mcp"
 
 
 def test_endpoint_local_resolves_local_urls(sample_inventory: Path) -> None:
     inventory = gen.load_inventory(sample_inventory)
     rendered = gen.generate_for_client("opencode", inventory=inventory, endpoint="local")
-    assert rendered["mcpServers"]["pmoves-cipher"]["url"] == "http://localhost:8105/api/mcp/sse"
-    assert rendered["mcpServers"]["agent-zero"]["url"] == "http://localhost:8080/mcp"
+    servers = rendered["mcp"]["servers"]
+    assert servers["pmoves-cipher"]["url"] == "http://localhost:8105/api/mcp/sse"
+    assert servers["agent-zero"]["url"] == "http://localhost:8080/mcp"
 
 
 def test_hermes_local_cipher_keeps_explicit_url(sample_inventory: Path) -> None:
@@ -449,3 +453,227 @@ def test_tracked_kilo_json_never_hands_kilocode_the_service_role_key() -> None:
                   for s in g["servers"] if s["key"] == "pmoves-supabase")
     assert "kilocode" in server["disabled_clients"]
     assert "${ANON_KEY}" in server["client_args"]["kilocode"]
+
+
+# ---------------------------------------------------------------------------
+# OpenCode: V2 shape by default, the V1 shape behind --opencode-v1
+# (https://opencode.ai/docs/mcp-servers: "V2 does not place server names
+# directly under `mcp`"; `{env:NAME}` is its substitution form)
+# ---------------------------------------------------------------------------
+
+
+def _write_inventory(tmp_path: Path, servers: list[dict], **defaults: str) -> Path:
+    """A one-group inventory on disk."""
+    path = tmp_path / "mcp_inventory.json"
+    path.write_text(
+        json.dumps({"version": 1, "defaults": defaults, "groups": {"g": {"servers": servers}}}),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_opencode_default_renders_the_v2_shape(sample_inventory: Path) -> None:
+    """`mcp.servers.<name>`, never `mcpServers`; http -> remote + oauth false; stdio -> local."""
+    out = gen.generate_for_client("opencode", inventory=gen.load_inventory(sample_inventory), context={}, allow_os_environ=False)
+    assert list(out) == ["mcp"] and "mcpServers" not in out
+    servers = out["mcp"]["servers"]
+    cipher = servers["pmoves-cipher"]
+    assert cipher == {
+        "type": "remote",
+        "url": "http://{env:TS_Z890}:8105/api/mcp/sse",
+        "oauth": False,
+        "headers": {"Authorization": "Bearer {env:CIPHER_API_TOKEN}"},
+        "disabled": True,  # sse with no Streamable-HTTP form declared: kept, not connected
+    }
+    nats = servers["pmoves-nats-fleet"]
+    assert nats == {
+        "type": "local",
+        "command": ["uv", "run", "nats_mcp.server"],
+        "environment": {"NATS_URL": "{env:NATS_URL}"},
+    }
+    assert "hermes-only" not in servers and "description" not in nats
+    assert gen.DEFAULT_OUTPUTS["opencode"] == gen.PROJECT_ROOT / ".opencode" / "opencode.jsonc"
+
+
+def test_opencode_v2_placeholders_become_env_refs_and_track_no_secret(tmp_path: Path) -> None:
+    """With the OS environment available to the expander, the tracked render still writes no value."""
+    inv = _write_inventory(
+        tmp_path,
+        [
+            {
+                "key": "s",
+                "transport": "http",
+                "url": "http://${HOST:-h.example}/mcp",
+                "headers": {"Authorization": "Bearer ${TOKEN}"},
+            }
+        ],
+    )
+    # Tracked mode passes no explicit context and consults no OS variable, so
+    # nothing is resolvable and every placeholder survives (as {env:NAME}).
+    tracked = gen.generate_for_client("opencode", inventory=gen.load_inventory(inv), context={}, allow_os_environ=False)
+    entry = tracked["mcp"]["servers"]["s"]
+    assert entry["url"] == "http://{env:HOST}/mcp"
+    assert entry["headers"] == {"Authorization": "Bearer {env:TOKEN}"}
+    assert "sk-SECRET" not in json.dumps(tracked) and "internal.example" not in json.dumps(tracked)
+    # a LIVE per-node render (an explicit context, as --set supplies) expands, as every other client does
+    context = {"TOKEN": "sk-SECRET-secret", "HOST": "internal.example"}
+    live = gen.generate_for_client("opencode", inventory=gen.load_inventory(inv), context=context, allow_os_environ=True)
+    assert live["mcp"]["servers"]["s"]["headers"] == {"Authorization": "Bearer sk-SECRET-secret"}
+
+
+def test_opencode_v2_names_a_dropped_inline_default(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """V2 has no `${VAR:-default}`; the default is dropped and its NAME is announced on stderr."""
+    dropped: list[str] = []
+    out = gen._v2_placeholders(["x", "${A}", "${B:-http://localhost:8000}", "${C:-${D}}", "$HOME"], dropped)
+    assert out == ["x", "{env:A}", "{env:B}", "{env:C}", "$HOME"]
+    assert sorted(dropped) == ["B", "C"]  # the nested `${D}` was C's default, not a default of its own
+    assert gen._v2_placeholders({"k": "${E}"}, []) == {"k": "{env:E}"}
+
+    inv = _write_inventory(
+        tmp_path,
+        [{"key": "s", "transport": "stdio", "command": "npx", "args": ["--apiUrl", "${SUPABASE_REST_URL:-http://localhost:8000}"]}],
+    )
+    rendered = gen.generate_for_client("opencode", inventory=gen.load_inventory(inv), context={}, allow_os_environ=False)
+    assert rendered["mcp"]["servers"]["s"]["command"][-1] == "{env:SUPABASE_REST_URL}"
+    assert "'s' carried ${VAR:-default} for SUPABASE_REST_URL" in capsys.readouterr().err
+
+
+def test_client_transport_and_client_url_apply_to_that_client_only(tmp_path: Path) -> None:
+    """One harness declares the transport it can speak; every other client sees the entry unchanged."""
+    inv = _write_inventory(
+        tmp_path,
+        [
+            {
+                "key": "a0",
+                "transport": "sse",
+                "endpoint": "local",
+                "endpoint_prefix": "a0",
+                "client_transport": {"opencode": "http"},
+                "client_url": {
+                    "opencode": {
+                        "local": "http://localhost:8081/mcp/t-${T}/http",
+                        "fleet": "http://${TS}:8081/mcp/t-${T}/http",
+                    }
+                },
+            }
+        ],
+        a0_local_url="http://localhost:8081/mcp/t-${T}/sse",
+        a0_fleet_url="http://${TS}:8081/mcp/t-${T}/sse",
+    )
+    inventory = gen.load_inventory(inv)
+    v2 = gen.generate_for_client("opencode", inventory=inventory, context={}, allow_os_environ=False)["mcp"]["servers"]["a0"]
+    assert v2 == {"type": "remote", "url": "http://{env:TS}:8081/mcp/t-{env:T}/http", "oauth": False}
+    local = gen.generate_for_client("opencode", inventory=inventory, endpoint="local", context={}, allow_os_environ=False)
+    assert local["mcp"]["servers"]["a0"]["url"] == "http://localhost:8081/mcp/t-{env:T}/http"
+    claude = gen.generate_for_client("claude", inventory=inventory, context={}, allow_os_environ=False)["mcpServers"]["a0"]
+    assert claude["type"] == "sse" and claude["url"].endswith("/sse")
+    # a string form of client_url applies at both endpoints
+    inv2 = _write_inventory(tmp_path, [{"key": "x", "transport": "http", "url": "http://h/sse", "client_url": {"opencode": "http://h/mcp"}}])
+    assert gen.generate_for_client("opencode", inventory=gen.load_inventory(inv2), context={}, allow_os_environ=False)["mcp"]["servers"]["x"]["url"] == "http://h/mcp"
+
+
+def test_opencode_v2_refuses_a_transport_it_cannot_render(tmp_path: Path) -> None:
+    """Fail closed: an unrenderable entry is an error, never a silently missing server."""
+    inv = _write_inventory(tmp_path, [{"key": "weird", "transport": "websocket", "url": "ws://h"}])
+    with pytest.raises(gen.MCPConfigError, match="weird.*websocket"):
+        gen.generate_for_client("opencode", inventory=gen.load_inventory(inv), context={}, allow_os_environ=False)
+
+
+def test_opencode_v1_flag_keeps_the_mcp_servers_shape_and_skips_the_overrides(sample_inventory: Path) -> None:
+    """`opencode_v1=True` is the OLD output: `mcpServers`, `${VAR}`, SSE entries live, no overrides."""
+    inventory = gen.load_inventory(sample_inventory)
+    out = gen.generate_for_client("opencode", inventory=inventory, context={}, allow_os_environ=False, opencode_v1=True)
+    assert list(out) == ["mcpServers"]
+    cipher = out["mcpServers"]["pmoves-cipher"]
+    assert cipher["type"] == "sse" and cipher["url"] == "http://${TS_Z890}:8105/api/mcp/sse"
+    assert "disabled" not in cipher and "oauth" not in cipher
+    nats = out["mcpServers"]["pmoves-nats-fleet"]
+    assert nats["command"] == "uv" and nats["args"] == ["run", "nats_mcp.server"] and nats["env"] == {"NATS_URL": "${NATS_URL}"}
+    assert gen.OPENCODE_V1_OUTPUT == gen.PROJECT_ROOT / ".opencode" / "config.json"
+    with pytest.raises(gen.MCPConfigError, match="opencode-v1 applies to the opencode client"):
+        gen.generate_for_client("claude", inventory=inventory, context={}, opencode_v1=True)
+
+
+def test_cli_opencode_v1_and_its_guard(sample_inventory: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The flag selects the V1 file; refused for any other client instead of no-op'ing."""
+    v1 = tmp_path / "rendered.json"
+    common = ["--inventory", str(sample_inventory), "--keep-placeholders", "--no-merge", "--output", str(v1)]
+    code = gen.main(["--client", "opencode", "--opencode-v1", *common])
+    assert code == 0 and list(json.loads(v1.read_text(encoding="utf-8"))) == ["mcpServers"]
+    code = gen.main(["--client", "opencode", *common])
+    assert code == 0 and list(json.loads(v1.read_text(encoding="utf-8"))) == ["mcp"]
+    # the V1 default destination is the V1 file, never the V2 one
+    assert gen.OPENCODE_V1_OUTPUT.name == "config.json" and gen.DEFAULT_OUTPUTS["opencode"].name == "opencode.jsonc"
+    code = gen.main(["--client", "claude", "--opencode-v1", *common])
+    assert code == 2
+
+
+def test_write_client_config_merges_v2_servers_and_keeps_sibling_sections(tmp_path: Path, sample_inventory: Path) -> None:
+    """The V2 file carries providers / model beside `mcp`; a regeneration replaces `mcp.servers` only."""
+    output = tmp_path / ".opencode" / "opencode.jsonc"
+    output.parent.mkdir(parents=True)
+    existing = {
+        "$schema": "https://opencode.ai/config.json",
+        "model": "ollama/x:1",
+        "providers": {"tensorzero": {"package": "@opencode/ai/providers/openai-compatible"}},
+        "mcp": {
+            "timeout": {"startup": 45000},
+            "servers": {
+                "pmoves-cipher": {"type": "remote", "url": "http://old"},
+                "hand-entry": {"type": "local", "command": ["keep", "me"]},
+            },
+        },
+    }
+    output.write_text(json.dumps(existing), encoding="utf-8")
+    written = gen.write_client_config(
+        "opencode", output, inventory=gen.load_inventory(sample_inventory), context={}, allow_os_environ=False
+    )
+    data = json.loads(written.read_text(encoding="utf-8"))
+    assert data["$schema"].endswith("config.json") and data["model"] == "ollama/x:1"
+    assert data["providers"]["tensorzero"]["package"].endswith("openai-compatible")
+    assert data["mcp"]["timeout"] == {"startup": 45000}
+    assert data["mcp"]["servers"]["pmoves-cipher"]["url"] == "http://{env:TS_Z890}:8105/api/mcp/sse"
+    assert data["mcp"]["servers"]["hand-entry"]["command"] == ["keep", "me"]  # merge keeps what it did not write
+    assert "mcpServers" not in data
+
+
+def test_deep_merge_replaces_a_v2_command_array_instead_of_splicing() -> None:
+    """Two invocations must not be concatenated: `command` replaces, like `args`."""
+    base = {"mcp": {"servers": {"s": {"command": ["uv", "--directory", "./a", "run"]}}}}
+    overlay = {"mcp": {"servers": {"s": {"command": ["uv", "--directory", "./b", "run", "x"]}}}}
+    merged = gen._deep_merge(base, overlay)
+    assert merged["mcp"]["servers"]["s"]["command"] == ["uv", "--directory", "./b", "run", "x"]
+
+
+def test_tracked_opencode_jsonc_matches_the_generator() -> None:
+    """Drift gate: the committed `mcp` block IS the generator's V2 render of the real inventory."""
+    tracked = gen.PROJECT_ROOT / ".opencode" / "opencode.jsonc"
+    data = json.loads(tracked.read_text(encoding="utf-8"))  # strict JSON on purpose: the generator round-trips it
+    rendered = gen.generate_for_client("opencode", context={}, allow_os_environ=False)
+    assert data["mcp"] == rendered["mcp"]
+    assert "${" not in tracked.read_text(encoding="utf-8")
+    for required in ("pmoves-cipher-local", "pmoves-nats-fleet", "agent-zero", "pmoves-hirag-mcp"):
+        assert required in data["mcp"]["servers"], required
+    assert data["mcp"]["servers"]["agent-zero"]["url"].endswith("/http")
+
+
+def test_opencode_v2_disables_what_would_spawn_a_process_needing_env() -> None:
+    """Safe by default: no npx / uvx / node / docker is started by a bare V2 session.
+
+    OpenCode V2 has no roster normalizer: an unresolved `{env:NAME}` becomes an
+    empty string, so an ENABLED entry that needs a launcher variable would start
+    an unauthenticated process in every session. Those are `disabled_clients:
+    ["opencode"]` in the inventory; the four PMOVES dependencies stay enabled;
+    every other client's roster is untouched.
+    """
+    inventory = gen.load_inventory()
+    v2 = gen.generate_for_client("opencode", inventory=inventory, context={}, allow_os_environ=False)["mcp"]["servers"]
+    enabled = {name for name, entry in v2.items() if not entry.get("disabled")}
+    assert {"pmoves-cipher-local", "pmoves-nats-fleet", "agent-zero", "pmoves-hirag-mcp"} <= enabled
+    for name, entry in v2.items():
+        if entry.get("type") == "local" and entry["command"][0] in ("npx", "uvx", "node", "docker"):
+            assert entry.get("disabled") is True, name
+    claude = gen.generate_for_client("claude", inventory=inventory, context={}, allow_os_environ=False)["mcpServers"]
+    assert not [name for name, entry in claude.items() if entry.get("disabled")]

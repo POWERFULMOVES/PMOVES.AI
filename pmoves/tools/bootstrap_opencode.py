@@ -1,7 +1,17 @@
-"""Update OpenCode node configs with canonical PMOVES MCP servers.
+"""Update the per-node OpenCode REFERENCE configs with canonical PMOVES MCP servers.
 
 Preserves non-PMOVES MCP servers (e.g., zai-vision, docker) and replaces or adds
 the canonical PMOVES entries from pmoves/config/mcp_inventory.json.
+
+WHY THESE FILES STAY V1. ``pmoves/configs/claws/opencode-*.json`` carry the V1
+``mcpServers`` shape. OpenCode V2 (v2.6.x) does not read that key and no
+launcher passes these files to anything (TAC_HARNESS_OVERLAY_MAP.md, the
+Kilo/OpenCode row: "a flag neither program has") -- they are per-node
+REFERENCE rosters, so they keep the shape they were written in. The config a V2
+session actually reads is ``.opencode/opencode.jsonc`` with ``mcp.servers``,
+which the generator's default ``--client opencode`` now writes
+(``make -C pmoves mcp-config-bootstrap``). Rendering here goes through the
+explicit ``opencode_v1=True`` so the two artifacts cannot be confused.
 """
 
 from __future__ import annotations
@@ -35,14 +45,16 @@ def load_inventory() -> dict:
 
 
 def canonical_opencode_mcp_servers() -> dict:
-    """Return the canonical PMOVES mcpServers block for OpenCode/scope format."""
+    """Return the canonical V1 PMOVES mcpServers block for the reference files."""
     sys.path.insert(0, str(REPO_ROOT / "pmoves" / "tools"))
     from mcp_config_generator import generate_for_client
 
     # Tracked-config generation: resolve inventory defaults but never the OS
     # environment, so ${VAR} placeholders survive into the committed files.
+    # opencode_v1 is explicit: these reference files are the one place the V1
+    # shape is still wanted (see the module docstring).
     rendered = generate_for_client(
-        "opencode", inventory=load_inventory(), context={}, allow_os_environ=False
+        "opencode", inventory=load_inventory(), context={}, allow_os_environ=False, opencode_v1=True
     )
     return rendered["mcpServers"]
 
