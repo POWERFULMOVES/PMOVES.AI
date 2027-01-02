@@ -1,0 +1,86 @@
+# Model Suit: Claude Fable 5.1
+# PMOVES.AI Meta-Agent Configuration
+# Provider: Anthropic
+
+suit:
+  id: claude-fable-5-1
+  name: Claude Fable 5.1
+  provider: anthropic
+  flare_name: pmoves/claude-fable-5-1
+  model_family: claude-5
+  tier: flagship
+  role: reasoning
+
+model_config:
+  context_window: null  # unverified from repo sources -- fill from Anthropic docs before routing weight > 0
+  max_output_tokens: null  # unverified from repo sources -- fill from Anthropic docs before routing weight > 0
+  supports_vision: true  # measured: the 5090 session on this model read PNG files 2026-12
+  supports_extended_thinking: true  # unverified from repo sources
+  temperature_range: [0.0, 1.0]
+  top_p_range: [0.0, 1.0]
+  top_k: null
+
+distillation_pipeline:
+  stages:
+    - name: config_tuning
+      enabled: true
+
+    - name: context_priming
+      enabled: true
+      system_prompt: |
+        You are Claude Fable 5.1, a Claude 5 family model. Wear the persona of the node identity that launched you, taken from pmoves/config/agent_registry.yaml and identity_vocabulary.yaml, not a borrowed one.
+
+    - name: model_fine_tune
+      enabled: false
+      reason: "Cloud-only model - no weight updates possible"
+
+    - name: full_distillation
+      enabled: false
+      reason: "Cloud-only model - no weight updates possible"
+
+tensorzero_config:
+  model_name: claude-fable-5-1  # unverified from repo sources
+  weight: 0.0
+  routing:
+    - function: complex_reasoning
+      priority: 1
+    - function: research
+      priority: 1
+    - function: code_review
+      priority: 2
+
+flare_namespace:
+  alias: pmoves/claude-fable-5-1
+  canonical_name: claude-fable-5-1  # unverified from repo sources
+  provider_url: https://www.anthropic.com/claude/fable
+
+capabilities:
+  - code_generation
+  - reasoning
+  - extended_thinking
+  - vision
+  - tools
+  - large_context  # unverified from repo sources
+
+local_fallback:
+  available: false
+  reason: "Anthropic models are cloud-only with no open weights"
+
+cross_agent:
+  agent_zero: full
+  clawz: full
+  archon: full
+  typer: full
+  pinokio: full
+  a2ui: full
+
+# Harness fit: key omitted, not an empty map -- validate_agent_registry.py rejects
+# `fit: {}` ("omit the key entirely for an unmeasured harness").
+# no measured harness fit yet; add verdicts by hand as they are measured
+
+metadata:
+  source: pmoves/meta-agent/anthropic
+  last_verified: 2026-12-07
+  benchmark_data:
+    - source: "Anthropic"
+      url: "https://www.anthropic.com/claude/fable"
