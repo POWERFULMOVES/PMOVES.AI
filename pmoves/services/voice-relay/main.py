@@ -34,11 +34,48 @@ except ImportError:
     def get_secret(key: str, default: str | None = None) -> str | None:
         return os.environ.get(key, default)
 
+# Shared NATS URL redactor. The fallback fails CLOSED: anything that could
+# carry userinfo is replaced outright, never passed through.
+try:
+    from services.common.nats_client import redact_url as _redact_url
+except ImportError:
+    def _redact_url(url: str) -> str:
+        if url and "@" in url:
+            return "<redacted>"
+        return url
+
+
+# Connect-failure exception text, scrubbed. nats-py hands ws:// and wss:// URLs
+# to aiohttp, whose errors (ClientResponseError, InvalidURL) quote the URL WITH
+# its userinfo, so logging ``exc`` next to a redacted URL still leaks. Same body
+# in every service that has it; pmoves/tests/test_common/test_redactor_parity.py
+# pins the copies together and checks each connect-failure log site uses it.
+_URL_USERINFO_RX = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://)[^\s'\"<>]*@")
+
+
+def _scrub_exc(exc: BaseException, url: "str | None" = None) -> str:
+    """``Type: message`` for *exc* with credentials removed; fails closed to ``Type``."""
+    name = type(exc).__name__
+    try:
+        msg = str(exc)
+        if url:
+            msg = msg.replace(url, _redact_url(url) or "")
+        msg = _URL_USERINFO_RX.sub(r"\1", msg)
+        if "@" in msg:  # userinfo the pattern could not anchor (e.g. scheme-less)
+            return name
+        if url and "@" in url:
+            userinfo = url.split("://", 1)[-1].rsplit("@", 1)[0]
+            if any(s and s in msg for s in (userinfo, userinfo.partition(":")[2])):
+                return name
+        return f"{name}: {msg}" if msg else name
+    except Exception:
+        return name
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
 NATS_URL = get_secret("NATS_URL", "nats://nats:4222") or "nats://nats:4222"
-NATS_URL_REDACTED = re.sub(r"://[^@]+@", "://***@", NATS_URL)
+NATS_URL_REDACTED = _redact_url(NATS_URL)
 INPUT_SUBJECT = os.getenv("VOICE_RELAY_INPUT_SUBJECT", "agentzero.task.result.v1")
 OUTPUT_SUBJECT = os.getenv("VOICE_RELAY_OUTPUT_SUBJECT", "voice.agent.response.v1")
 JETSTREAM_ENABLED = os.getenv("VOICE_RELAY_JETSTREAM", "true").lower() in ("true", "1", "yes")
@@ -199,7 +236,7 @@ async def _nats_resilience_loop() -> None:
         except asyncio.CancelledError:
             raise
         except (OSError, asyncio.TimeoutError) as exc:
-            logger.warning("NATS connect failed: %s (retry in %.1fs)", exc, backoff)
+            logger.warning("NATS connect failed: %s (retry in %.1fs)", _scrub_exc(exc, NATS_URL), backoff)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2.0, 30.0)
             continue

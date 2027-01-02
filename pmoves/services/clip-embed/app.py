@@ -4,7 +4,6 @@ from __future__ import annotations
 import io
 import logging
 from contextlib import asynccontextmanager
-from urllib.parse import urlsplit, urlunsplit
 
 import numpy as np
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
@@ -17,19 +16,6 @@ from config import Config
 from embedder import ClipHFModel, Embedder
 
 logger = logging.getLogger("clip-embed")
-
-
-def _redact_url(url: str | None) -> str:
-    if not url:
-        return "<unset>"
-    try:
-        p = urlsplit(url)
-        if p.username or p.password:
-            netloc = (p.hostname or "") + (f":{p.port}" if p.port else "")
-            return urlunsplit((p.scheme, netloc, p.path, p.query, p.fragment))
-    except Exception:
-        return "<redacted>"
-    return url
 
 
 REQUESTS = Counter("clip_embed_requests_total", "Total requests", ["endpoint"])
