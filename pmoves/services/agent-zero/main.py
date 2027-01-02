@@ -57,6 +57,7 @@ except ImportError:  # pragma: no cover - controller falls back to an unvalidate
 _sync_openai_compat_env()
 
 from services.agent_zero.controller import AgentZeroController, ControllerSettings
+from services.agent_zero.usr_writable import ensure_model_config_writable
 from services.common.forms import (
     DEFAULT_AGENT_FORM,
     DEFAULT_AGENT_FORMS_DIR,
@@ -479,6 +480,14 @@ class AgentZeroProcessManager:
                 raise FileNotFoundError(
                     f"Agent Zero entrypoint not found at {entrypoint}"
                 )
+            # The runtime's upstream _model_config startup migration rewrites
+            # usr/plugins/_model_config/{presets.yaml,config.json} in place; a
+            # host-owned copy (git pull, a0-model-sync) made it exit on EACCES.
+            # Re-home such files to the runtime uid first (usr_writable.py).
+            try:
+                ensure_model_config_writable(self._config.root / "usr")
+            except Exception:  # noqa: BLE001 - logged loudly; A0 then starts as before
+                logger.exception("A0 usr: model-config writability check failed")
             logger.info("Starting Agent Zero runtime: %s", " ".join(self.command))
             stdout = (
                 asyncio.subprocess.PIPE
