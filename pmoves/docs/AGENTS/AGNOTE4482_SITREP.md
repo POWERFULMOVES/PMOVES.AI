@@ -2,343 +2,197 @@
 
 GRAPHITI_MARK: `PHI-4482-SITREP::QUICK-ORIENTATION`
 
-> **For:** Any agent dropping into a PMOVES session cold (fresh start, VS Code restart, new node, Husk walk-in).
-> **Rule:** Read this FIRST. It's pointers, not content. Follow the links.
-> **Last refreshed:** 2026-09-10 (crush-spark refresh - archon-native era) · **2026-09-18 addendum:** 4090 rebase lane (see below) · **2026-09-24 addendum:** EM-FLASH registration + merge-wave receipt (see below)
+> **For:** Any agent dropping into a PMOVES session cold (fresh start, IDE restart, new node, Husk walk-in).
+> **Rule:** Read this FIRST. It's pointers, not content. Follow the links. Disclose verified vs unverified state (**AGInT-CHIT-Humility**, renamed 2026-12-05).
+> **Last refreshed:** 2026-12-20 (Antigravity/Gemini 4 multi-model swarm refresh against `origin/main` `96d373919`)
 
 ---
 
-## 2026-09-24 EM-FLASH registration + merge-wave receipt (elder-melchor)
+## 2026-12-20 Q4 Convergence Snapshot (Archon-Native / Skills Constellation / Guarded Closeout)
 
-**Active lane**: `docs/register-emflash-identity-4090-alias` — claimed under **`EM-FLASH (hermes)`** (TTL 72h). Operator-declared 2026-09-24: EM-FLASH is the elder-melchor AGInT — `glm-5.3-flash` riding the hermes (MOA) harness — and the operator's alt for agent/team configuration and fleet automation. Registration surfaces in this lane: `identity_vocabulary.yaml` (`em-flash` identity + `hermes` harness entry), the AGInTZ awareness-ledger row in AGNOTE4482.md, and this lane's CLAIM row.
-
-**Also in this lane**: the `PMOVES-4090-CLAUDE` umbrella alias — operator-declared 2026-09-24, the AGInT for 4090-Claude and ALL its alts and variants, whose own full registration is still pending. Aliased to `4090-claude` so the two rows carrying that signature on the MCP-hosting draft (#3168) resolve instead of reding the identity gate; fold into their own canonical when their registration lands.
-
-**Merge wave 2026-09-24** (operator: approved): Pmoves-cipher #24 (pr-validation enablement — the fork gate that never ran since the 07-13 re-fork), #23 (installer reconcile), #26 (scope+ownership stack) merged; #22/#25 closed contained by #26 (compare 0-ahead/behind proofs). Superproject squash-merged: #3165 (rdna4 room rescue), #3114 (CI test deps), #3107 (compose split overlay), #3095 (kilo ratchet), #3079 (NATS exporter), #2907 (runbooks round 2), #3129 (ffmpeg-whisper arch gate), #3089 (topology paths), #3160 (hermes-agent gitlink → 8493c4f73, post-#17), #3102 (B850 register closeout — rebased clean onto post-wave main, 293 claim/identity tests green). #3118 closed superseded: bump target 18bd4f5b81 predates the Hardened tip 511f6118fd; a fresh supabase pointer bump belongs to the next submodule-pointer lane. PMOVES-supabase fork PR #20 remains the fork's own blocker (2026-09-20 survey entry above still accurate).
-
----
-
-## 2026-09-20 submodule integrity survey (PMOVES-4090-ZAI.CLAW)
-
-**Active lane**: `chore/4090zai-register-and-sitrep` - claimed under **`PMOVES-4090-ZAI.CLAW`** (TTL 72h). First row under that signature deliberately: the 4090 node had been filing as three variants (`4090-claude`, `4090-CLAUDE-OPUS-5 (field)`, `CLAUDE-OPUS-5 (4090)`), which left the collision register unable to tell the claws on that node apart - the condition it exists to prevent.
-
-**Closed**: `wip/4090-rebased-2026-09-18` and `fix/secrets-manifest-env-shared-routing`, both RELEASED through the sanctioned road; their work landed in #3104 / #3105 and the #2938 squash.
-
-**Fixed**: the `PMOVES-n8n` submodule could not resolve its own pin. `.gitmodules` named `PMOVES-n8n.git` while the gitlink pinned `92267e98`, which exists only in `PMOVES-n8n-FlooS`. Cause is a rename history, not a bad pin: repo names are case-insensitive-unique, so `PMOVES-n8n` and `PMOVES-N8N` are the SAME name - the flows repo was renamed to `PMOVES-n8n-FlooS`, then `PMOVES-N8N-Auto` was renamed to `PMOVES-N8N` and case-insensitively re-claimed `PMOVES-n8n`. The url was repointed rather than the pin moved (**PR #3115**). Still owed: `fork-sync.yml` calls `PMOVES-n8n-FlooS` a fork of n8n-io/n8n while the registry lists it `_first_party`.
-
-**Measured**: `PMOVES-supabase`'s pending sync branch (`sync/upstream-2026-08-07-31156502195`, from workflow run 31156502195) is **15 ahead / 0 behind** `PMOVES.AI-Edition-Hardened` (`10451c28`) and merges **clean** - `git merge-tree` rc=0, zero conflicted files. The 15 commits are upstream currency (Studio scoped-PAT work, docs, marketing, UI fixes). The lane is frozen only because **PR #20 has sat open since 2026-08-07** and trips the workflow's own "skip if an open sync PR exists" guard. Two older `sync/*` branches (`-0609`) linger unmerged as well.
-
-**Open**: who owns PR #20 (the GitHub connector refuses it with "access to pull request is restricted by lockdown mode" for that repo, so its checks are unread), the merge-vs-regenerate call, the three hardcoded fork lists that disagree (`fork-sync.yml` carries 28 entries and never reads `fork_registry.json`'s 72 - 7 forks marked `sync:true` are unsyncable, 4 marked `sync:false` are synced anyway), the three missing scoped gates, and the P1 gate-parity pass across Wealth / ToKenism-Multi / DoX. Note the operator's framing to keep: **branding a branch `PMOVES.AI-Edition-Hardened` does not make it hardened** - the gate set needs defining once and applying per repo instead of being inherited from upstream by accident.
-
----
-
-## 2026-09-18 4090 rebase lane (local drift replayed onto main)
-
-**Active lane**: `wip/4090-rebased-2026-09-18` - claimed by `4090-claude` (TTL 72h; filed through `make -C pmoves register-claim`). Based on main `c7e1d5de6`.
-
-**Why it exists**: the 4090 WIP branch (`wip/local-drift-4090-2026-09-15`) sat **190 commits behind main** with 40+ drifted submodule gitlinks, so conclusions drawn from it were unreliable in both directions. The original working tree is untouched; the replay runs in a separate worktree.
-
-**Replayed onto current main** (3 commits):
-- cipher per-agent mint token scopes - the inline `$(or $(SCOPES), ...)` default split on commas, so every agent minted without an explicit `SCOPES=` got `memory:read` alone: no write, no reasoning, no session
-- `provision-cipher` failing on every Git Bash node
-- commit-message heredoc masking in the Bash damage-control guard, replayed onto the guard as rewritten by #3034 (which still ended the mask with a strip-based terminator rule for every heredoc, dash or not)
-
-**Dropped, verified not lost**: the `TS_Z890` env commit. Main ships `TS_Z890=` **empty on purpose** - fleet endpoints are loopback in compose by default and tailnet addresses are not committed (`feedback_no_topology_in_commits`). Replaying it would have reverted a documented decision.
-
-**Precondition for what remains**: the rest of the drop-list review needs a **fresh local checkout**. A 190-behind tree is what this lane exists to clean up; re-deriving those conclusions from it would repeat the error.
-
-**Cold-start note**: `AGNOTE4482.md` § *PMOVES.AI Brand & Vision* now carries the brand/vision registration and the **AGInTZ awareness ledger** (porous rows, claim-before-edit, no touching others' rows).
-
----
-
-## 2026-09-10 convergence snapshot (crush-spark)
-
-- **Archon is native-only**: the Python-Archon surface retired (#2943); Archon 0.6.0
-  REST is live on `:3090` (JSON `/api/health` - the SPA catch-all makes status-only
-  probes false-positive). MCP roster entry removed; `archon-native-health`,
-  `up-archon-native`, `archon-rest-policy-smoke` are the targets.
-- **Third-ref persona loop live**: `persona.consumption.recorded.v1` → Supabase
-  enrichment join → `shape.trace.recorded.v1` + `shape.profile.updated.v1`
-  (persona-thirdref service, durable JetStream `PMOVES-PERSONA`; jellyfin-bridge
-  webhook is the human-side producer). #3002/#3010.
-- **H3 V3 proven on GB10**: ComfyUI + sageattn (sm_121) render path verified;
-  archive in `pmoves/tools/comfyui/`. Models live on the 4T external.
-- **Fleet merge friction**: shared GraphQL budget races - REST-first tooling +
-  window-watcher merges are the pattern (see FlOO$ lane docs).
-- Register discipline: RELEASE rows via `make register-release`; identity
-  vocabulary gates register authors (`pmoves/config/identity_vocabulary.yaml`).
+- **Guarded PR closeout is law on PMOVES.AI:** `pmoves/docs/operations/PR_CLOSEOUT.md` (`pr_closeout.py`, `#3595`) outranks generic GitHub App / `gh` merge routes on the superproject. Root integrates on **`main`**; `PMOVES.AI-Edition-Hardened` is for submodule forks.
+- **Emperor retired (2026-12-05) → `AGInT-CHIT-Humility`:** Recorded verbatim in [`AGNOTE4482.md`](./AGNOTE4482.md#pmovesai-brand--vision--the-radical-dream-verbatim-2026-12-05).
+- **Multi-Lane & Stale-TTL Layup Doctrine (DARKXSIDE, 2026-12-20):** Expired TTLs in `AGNOTE4482PHI.t1.md` are **easy lanes / layups**, not dead weight — a node went down or a provider hit its token limit, which is *why* PMOVES is multi-node and multi-model. Lanes are multi-lane batons, never single-owner silos: inspect expired rows via `python3 pmoves/tools/register_status.py`, peer-close already-merged PRs (`make -C pmoves register-release` with `baton-from`), or pick up in-flight draft PRs.
+- **Archon is native-only:** Python-Archon retired (`#2943`); Archon `0.6.0` TypeScript/Bun REST/UI/MCP is live on `:3090` (JSON `/api/health` — status-only probes false-positive on the SPA catch-all).
+- **Cipher Memory is streamable-http + per-agent tokens:** `Pmoves-cipher` at `a63831e9` (`#3590`); MCP uses **`POST http://localhost:8105/mcp`** (`#3339`, replacing legacy `/mcp/sse`), with `CIPHER_AUTH_REQUIRED` passthrough (`#3342`), `make -C pmoves cipher-auth-check` (`#3433`), and per-agent token minting (`#3540`/`#3576`).
+- **Skills Constellation & multi-harness launchers:** `.claude/skills/` (`39` skills) projects into every harness at launch (`#3351`), `PMOVES-skills` tracks the migrated catalog (`#3594`), `hermes-pmoves-pr-review` + `pr-monitor` adopted (`#3599`), and Mavis 5090 `minimax-code` passport + `minimax-pmoves` `SessionStart` hook landed (`#3596`–`#3602`).
+- **Loopback silent-bind retirement & MCP reconciliation:** 73 wide port binds retired to loopback / `pmoves_public` (`#3518`/`#3522`); `.claude/mcp.json` reconciled to **18** active servers vs **20** in `pmoves/config/mcp_inventory.json` (`#3600`).
+- **Third-ref persona loop & 16-room catalog:** `persona.consumption.recorded.v1` → Supabase join → `shape.trace.recorded.v1` + `shape.profile.updated.v1` (`#3002`/`#3010`); `pmoves/config/rooms/catalog.json` v1.2.0 holds **16 rooms** (15 `rehearsal`, 1 `live`: `persona.room.livingdoc`), P7 live on `:8120`, OpenRoom on `:5173/webuiapps/`.
+- **Register & identity discipline:** `AGNOTE4482PHI.t1.md` authors are gated by `pmoves/config/identity_vocabulary.yaml` (`test_identity_lineage.py`); `pmoves/config/agent_registry.yaml` holds **126+** agents, **29** signatures, **33** signing cards on `origin/main` `96d373919`.
 
 ## Where Am I?
 
-Check your node:
+Check your node, git baseline, and fleet reachability:
 ```bash
-hostname        # z890, pmoves-5090, pmoves-4090, kvm4-1, etc.
-git branch      # what branch am I on?
-git worktree list  # am I in a worktree?
+hostname                        # pmoves-spark, pmoves-5090, pmoves-4090, z890, knuckles, kvm4-1, kvm2, etc.
+git branch --show-current       # what branch am I on?
+git worktree list               # am I in a worktree? (prefer worktree-per-body)
+git fetch origin && git log origin/main --oneline -5
+make -C pmoves fleet-status     # Known Road (never raw `tailscale status`)
 ```
 
 ### Branch Naming Convention
 
 | Prefix | Use For |
-|--------|----------|
+|--------|---------|
 | `feat/` | New features |
 | `fix/` | Bug fixes |
 | `infra/` | Infrastructure, CI/CD, DevOps |
 | `docs/` | Documentation-only changes |
 | `refactor/` | Code refactoring (no behavior change) |
 
-**Workstream IDs**: Use `w1`-`w6` (from ROADMAP) or GitHub issue/PR number.
-Example: `feat/w3-discord-classrooms`, `fix/1287-runner-loop`
-
-**Forbidden**: `feature/` (use `feat/`), `pr/` (branches ≠ PRs), `p1/`-`p7/` (use workstream ID).
-
-
-## Latest Lane (2026-07-14 → 2026-07-19) - Mavis-5090
-
-**Active lane**: `WEBSITE_AS_AGENT_CANVAS` v0.1 + v0.2 - **MERGED into main 2026-07-18**.
-
-**What it was**: the "CF Pages is a canvas PMOVES agents paint on" reframe (DARKXSIDE, 2026-07-15). Every community PMOVES visits gets a living, A2UI-rendered, agent-composed CF Pages tenant. Substrate: HTML5 Web Components (no framework, framework-agnostic). The review-trim cycle is operator-gated: every thread becomes a LEARNINGS.md entry before any code moves.
-
-**Where the work is on main**:
-- **PR #2132** (5,509 additions, 65 files) - A2UI v0.1 + Fordham Hill tenant: spec + 7 components (`<pm-space-agent-card>` `<pm-project-card>` `<pm-metric-tile>` `<pm-timeline>` `<pm-voice-clip>` `<pm-image>` `<pm-quote-block>`) + `compose_tenant_page()` Python tool (19/19 tests) + Fordham Hill tenant page composed and ready to deploy (CF Pages deploy not yet run - operator call)
-- **PR #2133** (1,056 additions, 18 files) - A2UI v0.2 design: `<pm-haptic>` v0.1 + rev-3 spec reconciliation of the v0.2 ballot contract (squash-merged as #2157)
-- **PR #2134** (3,046 additions, 34 files) - A2UI v0.2 implementation: `<pm-toast>` + `<pm-ballot>` (stateful, unsigned demo receipts - `chit-stub:` placeholder signature, nonce-commitment still TODO per rev-3 §5.4) + St. Maarten tenant (2nd) + v0.2 event wire + CF Pages deploy target + review-style scaffolding (LEARNINGS template + a2ui trail hook + meta-doc)
-- **PR closeout record**: `pmoves/docs/logs/pr_open/PR_closeout_a2ui.body.md`
-- **Trim LEARNINGS** (per-PR, written by 5090-CLAUDE): `pmoves/docs/logs/pr_trim_213{2,3,4}_LEARNINGS.md` (9 + 9 + 6 entries; four-bucket structure: missed-signal / fix-pattern / wrong-suggestion / already-addressed)
-- **A2UI v0.1 spec**: `pmoves/contracts/a2ui-v0.1.md`
-- **A2UI v0.2 ballot spec (rev-3)**: `pmoves/contracts/a2ui-v0.2-ballot.md`
-
-**What was added post-merge (in main, not the original 3-PR stack)**:
-- `5ce2ae6c5` `docs(fordham): ballot prior art + A2UI reconciliation - HMAC cannot sign a contested ballot (#2154)` (B850-CLAUDE) - Ed25519 critique of the symmetric HMAC plan; voting-systems prior art (Helios, BeleniosRF, etc.); the substantive A2UI/ballot cross-lane work
-- `e65e9bb29` `fix(governance): reconcile Fordham contracts and evidence (#2164)` (Shaela Bello / 5090-CLAUDE) - Fordham governance bylaws, voter identity, key custody
-- `529422343` `docs(agnote): A2UI stack landed - merge train + restack record` (Shaela Bello / 5090-CLAUDE) - the AGNOTE row that closes the A2UI lane
-- `pmoves/docs/pilots/fordham-hill/` directory - 8 sub-docs (capacity, wealth, tokenism, governance bylaws, economic verification, room agents, ballot prior art, voter identity/key custody)
-- `pmoves/docs/CATACLYSM_CROSSLINKS.md` - L4 vision ⇄ L3 implementation bridge, crystallized via a 9-agent fan-out
-
-**What is OPEN (post-merge, not blocking anything except CF Pages deploy)**:
-- **Fordham-resident-legitimacy** - the `fordham-hill.json` fixture ships 2 attributed quotes ("Pilot resident, Fordham Hill" + "Pilot co-organizer") with no recorded consent or provenance. **Deploy-gate, not merge-gate** - the merge landed, the public CF Pages deploy waits on the answer. Documented as a post-merge addendum in `pr_trim_2132_LEARNINGS.md` §"Post-merge addendum (2026-07-19, Mavis-5090)".
-- **CodeQL on `<pm-ballot>`** - triaged false-positive (the `xss-through-dom` query doesn't model hand-rolled escapers). Required checks all green. The v0.3 follow-up is to rebuild receipt + tally DOM with `createTextNode` / `textContent` so the query passes structurally.
-- **v0.3 spec additions** (parking lot): identity verification, multi-ballot pages, delegation, ranked choice, two-factor audit, recurring ballots.
-- **HMAC → Ed25519 migration** for the tenant signing card (per #2154).
-- **CF Pages deploy target** is ready (`make -C pmoves deploy-tenant TENANT=fordham-hill`) but **not yet run** (operator call).
-- **KiloCode is bringing up n8n** - when ready, switch the pr_review_watcher.py to `--mode nats` (B-mode). Same CLI, different transport.
-
-**Three-body for the lane**:
-- Delivery = Mavis-5090 (this lane, MiniMax token plan) - content + 16 commits ahead of main, all merged
-- Trim = 5090-CLAUDE (peer-CLAUDE on this node, Claude Code Max plan) - applied the fixes, wrote the LEARNINGS, ran the merge train, closed the AGNOTE row
-- Cross-lane review = B850-CLAUDE (Knuckles, GLM coding plan) - CHIT review, Fordham + ballot reconciliation, Ed25519 critique
-- Control = DARKXSIDE (operator at all 5 gates; final merge authorization; Fordham-resident-legitimacy answer)
-- Memory = AGNOTE trail (12+ Mavis-5090 rows + 5090-CLAUDE A2UI Stack Landed + B850-CLAUDE Fordham + ballot + AGNOTE 2026-07-19 Mavis-5090 closeout)
-
-**Coding-plan policy** (DARKXSIDE 2026-07-16): no direct API calls. Route through `gh` CLI, `nats` CLI / `nats-py`, Ollama Pro, `make -C pmoves sign-trail`. The 7 coding plans: MiniMax (Mavis-5090), GLM (KiloCode / B850-CLAUDE), Kimi, Ollama Pro, Alibaba/Qwen, Claude Code Max (5090-CLAUDE), ChatGPT Business.
-
-**Mavis-5090 cron repurposed** (cron_id `4cb5492c-1c76-4675-8571-de44cd78fd99`):
-- Was: every 30 min, watch PR review activity on #2132/#2133/#2134 (now MERGED - watch over)
-- Now: every 45 min, watch the post-merge follow-up lane (v0.3 pm-ballot CodeQL rebuild + Fordham-resident-legitimacy + LEARNINGS addendum question)
-- Tool: `pmoves/tools/pr_review_watcher.py` (modes: notifications / pr-watch / nats). A-mode = HTTP ETag, no polling. B-mode = NATS subscription, zero polling.
-
+Use `<prefix>/<issue-or-topic>` (e.g., `feat/w3-discord-classrooms`, `fix/1287-runner-loop`) and isolate concurrent Three-Body roles in separate worktrees (`#3370`).
+**Forbidden prefixes:** `feature/` (use `feat/`), `pr/` (branches ≠ PRs), `p1/`–`p7/` (use workstream ID).
 
 ## What's Happening Right Now?
 
 | Question | Where to Look |
 |----------|---------------|
-| Who claimed what lane? | [`AGNOTE4482PHI.t1.md`](./AGNOTE4482PHI.t1.md) → Active Claim Register (bottom of section) |
-| What's the merge/readiness state? | [`AGNOTE4482_SIGNOFF_CHECKLIST.md`](./AGNOTE4482_SIGNOFF_CHECKLIST.md) → Signoff Ledger |
-| What shipped recently? | [`AGNOTE4482_ROADMAP_W1-W5.md`](./AGNOTE4482_ROADMAP_W1-W5.md) → Post-Audit Activity |
-| What gaps are still open? | [`README.md`](./README.md) → Known Gaps (P0-P2) |
-| What's the current sprint? | `pmoves/docs/NEXT_STEPS.md` |
+| Who claimed what lane (or what expired layups exist)? | [`AGNOTE4482PHI.t1.md`](./AGNOTE4482PHI.t1.md) via `python3 pmoves/tools/register_status.py` |
+| How do I merge a PR safely? | [`pmoves/docs/operations/PR_CLOSEOUT.md`](../operations/PR_CLOSEOUT.md) (`#3595`) + [`AGNOTE4482_SIGNOFF_CHECKLIST.md`](./AGNOTE4482_SIGNOFF_CHECKLIST.md) |
+| What shipped recently? | **Convergence Wave Index (Apr–Dec 2026)** below |
+| What's the active operator roadmap? | [`ROADMAP_4LANE_RESEARCH_DRYRUN_2026-10-11.md`](../PMOVES.AI%20PLANS/ROADMAP_4LANE_RESEARCH_DRYRUN_2026-10-11.md) (`#3353`) & [`pmoves/docs/NEXT_STEPS.md`](../NEXT_STEPS.md) |
+| What security / hardening items remain? | [`docs/hardening/PMOVES-hardening-tracker.md`](../../../docs/hardening/PMOVES-hardening-tracker.md) |
 
-## Convergence Wave Index (Apr-Jun 2026)
+## Convergence Wave Index (Apr–Dec 2026)
 
-Waves since last SITREP refresh (2026-04-01). Each links to its AGNOTE4482.md section.
-
-| Wave | Date | Section | Key Deliverable |
-|------|------|---------|----------------|
-| Launch Prep | 2026-04-23 | §Launch Prep Audit | Runner restart fix, triage outcomes |
-| MOF Architecture | 2026-04-23 | §MOF Architecture Convergence | `PMOVES_MOF_ARCHITECTURE.md` (337 lines) |
-| Grand Convergence | 2026-04-23 | §Grand Convergence Wave | `PMOVES_GRAND_CONVERGENCE.md` (440 lines), 5-layer stack |
-| P1/P2 Verification | 2026-04-24 | §P1/P2 Verification | Agent counts reconciled (15 agents, 67 docs) |
-| Credential Audit | 2026-04-26 | §Credential & Naming-Drift | Signing identity cards, 5×5 trail invariant |
-| NATS Auth P0 | 2026-04-24 | §NATS Auth P0 Resolution | Hardcoded credential defaults removed |
-| 4090 Session | 2026-04-26 | §4090-CLAUDE Session | Coding plan alignment, KiloCode claw config |
-| USB Provisioning | 2026-04-28 | §USB Provisioning Sweep | Tailscale SSH key distribution |
-| W6 Convergence | 2026-04-27→05-02 | §W6 Convergence Wave | NATS defaults, chakra encoder, ToKenism hoist |
-| Cinco de Mayo | 2026-05-05 | §PMOVES.AI Vision | Launch vision + next sprint framing |
-| Fleet Modernization | 2026-05-09 | §CLAUDE.md Fleet Modernization | Claude.md Phase 2 continuation |
-| Multilingual | 2026-05-11 | §Multilingual Translation | Translation tooling |
+| Wave | Date | Section / Anchor | Key Deliverable |
+|------|------|------------------|-----------------|
+| Launch Prep | 2026-04-23 | `AGNOTE4482.md` §Launch Prep Audit | Runner restart fix, triage outcomes |
+| MOF Architecture | 2026-04-23 | `AGNOTE4482.md` §MOF Architecture Convergence | `PMOVES_MOF_ARCHITECTURE.md` (337 lines) |
+| Grand Convergence | 2026-04-23 | `AGNOTE4482.md` §Grand Convergence Wave | `PMOVES_GRAND_CONVERGENCE.md` (440 lines), 5-layer stack |
+| P1/P2 Verification | 2026-04-24 | `AGNOTE4482.md` §P1/P2 Verification | Agent counts reconciled, A2A exposure verified |
+| Credential Audit | 2026-04-26 | `AGNOTE4482.md` §Credential & Naming-Drift | Signing identity cards, 5×5 trail invariant |
+| NATS Auth P0 | 2026-04-24 | `AGNOTE4482.md` §NATS Auth P0 Resolution | Hardcoded credential defaults removed |
+| 4090 Session | 2026-04-26 | `AGNOTE4482.md` §4090-CLAUDE Session | Coding plan alignment, KiloCode claw config |
+| USB Provisioning | 2026-04-28 | `AGNOTE4482.md` §USB Provisioning Sweep | Tailscale SSH key distribution |
+| W6 Convergence | 2026-04-27→05-02 | `AGNOTE4482.md` §W6 Convergence Wave | NATS defaults, chakra encoder, ToKenism hoist |
+| Cinco de Mayo | 2026-05-05 | `AGNOTE4482.md` §PMOVES.AI Vision | Launch vision + next sprint framing |
+| Fleet Modernization | 2026-05-09 | `AGNOTE4482.md` §CLAUDE.md Fleet Modernization | Claude.md Phase 2 continuation |
+| Multilingual | 2026-05-11 | `AGNOTE4482.md` §Multilingual Translation | Translation tooling (`ANTIGRAVITY-OPUS`) |
 | Supply Chain | 2026-05-14 | `research/TANSTACK_SUPPLY_CHAIN_AUDIT` | 16 findings, 6 patched |
 | SPARK Prep | 2026-05-15 | `AGNOTE-dgx-spark.md` | Model deploy script, profile reconciliation |
-| MiniMax Token Plan | 2026-05-13 | §MiniMax Edition Integration | M2.7/M2.1 model suits, agent profile, NATS subjects, FlOO$ personas |
-| CHIT Hardening | 2026-05-16 | §CHIT Hardening Sprint | 66-file audit, crypto consolidation, CHIT signing for 3 services, compose hardening, doc closure. **Signoff 37/37**. |
-| Big Ball 5090 Codex | 2026-05-25→26 | §Big Ball 5090 CODEX Gap Closure | CHIT/ToKenism hardening, DoX hyperbolic projection, Tokenism settlement lanes, TensorZero 5090 health, submodule integrity |
-| Big Ball Closeout | 2026-05-27 | §Big Ball 5090 CODEX Gap Closure | PR #1633 and #1638 merged, PR #1561 reviewed/merged, Tokenism activation pack started, 5090 validation snapshot recorded |
-| Cole Medin Research | 2026-05-16 | `research/COLE_MEDIN_VIDEO_ANALYSIS.md` | 13 recent videos + 1827-item playlist scan, 5 P0/P1 integration recommendations for Nemo Claw, Archon, DGX Spark |
-| Hardened Reconcile + Auto Mode | 2026-05-31 | §Hardened-Branch Reconciliation + Auto Mode Fleet Config | 38-submodule hardened audit, 5 security gaps closed (incl DoX CVSS 10.0 RCE), 15/17 reconciled, `AUTOMODE_FLEET_CONFIG.md` (**all nodes must apply locally**) |
-| HERMES Agent Integration | 2026-06-04 | `pmoves/docs/AGENTS/HERMES_AGENT_INTEGRATION.md` | Full NousResearch Hermes Agent integration: room manifest, TAC tree, 6 node profiles (Z890, 5090, 4090, Spark, B850/RDNA4, KVM), agent registry/signature updates, operator skill, Three-Body agent definition. Local model mesh with Spark 70B primary. |
-| Z890 Main-Infra Pass | 2026-06-04 | `AGNOTE4482PHI.t1.md` §Z890 Main-Infra Pass | SPARK-drafted PR cluster merged, CI-wide sha-pin outage fixed (#1698), `chit_manifest_merge.py` tooling (#1706/7), gateway port 8111 alignment → VPS deploy green |
-| Z890 Fleet Fork-Sync + Governance | 2026-06-09→11 | `AGNOTE4482PHI.t1.md` §Fleet Fork-Sync Campaign | **All fork-sync drift cleared** (auto-tier + high-ahead Agent-Zero/hyperdimensions/Wealth + CRITICAL-huge ClawZ 8354c/Creator); **branch-protection automation** (31 forks protected, App Administration:RW validated, `branch-protection-sync.yml`); **supabase CRITICAL sync** (#1761 + TAC #1768, Kong gate passed); **Archon CI green** (lint #19 + E2E #20); space-agent public+protected |
-| HERMES v0.18.2 Config Alignment | 2026-07-12 | `HERMES_AGENT_INTEGRATION.md` §v0.18.2 Config Alignment | Elder-Melchor profile rewritten to v0.18.2 schema: `fallback_providers` cascade (kimi → minimax-oauth → openrouter → ollama-cloud), `credential_pool_strategies`, PII redaction (HIPAA), config migrated v0→v33, profile .env keys populated, `hermes doctor` all checks passed. Kilo Gateway (`kilocode`) confirmed as built-in provider for PMOVES-crush. Upstream PRs reviewed: #20893, #20920, #20876, #63168, #62871. |
-| P7 Room Contract Reconciliation | 2026-07-17 | `AGNOTE4482.md` §P7 Room Contract Reconciliation | Nine schema-valid rehearsal rooms; persistent room stage separated from transient session state; cryptographic CHIT live gate; P7 command/fact NATS roles; deployable orchestrator on :8122 with focused tests. |
+| MiniMax Token Plan | 2026-05-13 | `AGNOTE4482.md` §MiniMax Edition Integration | M2.7/M2.1 model suits, agent profile, NATS subjects, FlOO$ personas |
+| CHIT Hardening | 2026-05-16 | `AGNOTE4482.md` §CHIT Hardening Sprint | 66-file audit, crypto consolidation, CHIT signing, compose hardening. **Signoff 37/37**. |
+| Big Ball 5090 Codex | 2026-05-25→27 | `AGNOTE4482.md` §Big Ball 5090 CODEX Gap Closure | CHIT/ToKenism hardening, DoX hyperbolic projection, PRs `#1633`/`#1638`/`#1561`, 5090 validation |
+| Cole Medin Research | 2026-05-16 | `research/COLE_MEDIN_VIDEO_ANALYSIS.md` | 13 videos + 1827-item scan, 5 P0/P1 recs for Nemo Claw, Archon, SPARK |
+| Hardened Reconcile + Auto Mode | 2026-05-31 | `AGNOTE4482.md` §Hardened-Branch Reconciliation | 38-submodule hardened audit, 5 security gaps closed, `AUTOMODE_FLEET_CONFIG.md` |
+| HERMES Agent Integration | 2026-06-04 | `HERMES_AGENT_INTEGRATION.md` | NousResearch Hermes Agent: room manifest, TAC tree, 6 node profiles, local model mesh |
+| Z890 Main-Infra + Fork-Sync | 2026-06-04→11 | `AGNOTE4482PHI.t1.md` §Fleet Fork-Sync Campaign | CI sha-pin fix (`#1698`), `chit_manifest_merge.py`, all fork-sync drift cleared, 31 forks protected |
+| HERMES v0.18.2 Alignment | 2026-07-12 | `HERMES_AGENT_INTEGRATION.md` | Elder-Melchor v0.18.2 schema, `fallback_providers`, PII redaction, Kilo Gateway confirmed |
+| P7 Room Contract Reconciliation | 2026-07-17 | `AGNOTE4482.md` §P7 Room Contract Reconciliation | Persistent room stage separated from session state; cryptographic CHIT live gate; P7 service landed |
+| A2UI Canvas + OpenRoom Expansion | 2026-07-18→28 | `pmoves/contracts/a2ui-v0.1.md`, `rooms/catalog.json` | A2UI v0.1/v0.2 Web Components + Fordham/St. Maarten tenants (`#2132`–`#2134`, `#2154`, `#2164`); catalog expanded 9→16 rooms (`persona.room.livingdoc` `live`, `creator-studio`, `pmoves.room.helpdesk`, `jons-edge`). |
+| Archon Native + Third-Ref + Village Identities | 2026-09-08→24 | `identity_vocabulary.yaml`, `AGNOTE4482.md` | Python-Archon retired (`#2943`) for native Archon `0.6.0` on `:3090` (`/api/health`); third-ref persona JetStream loop (`#3002`/`#3010`); Village Body identities (`#3155`); B850 RDNA4 room (`#3165`); `EM-FLASH` (`hermes`) + `PMOVES-4090-CLAUDE` alias (`#3177`). |
+| Neo4j, Storage & ACP Fleet Substrate | 2026-09-25→10-08 | `pmoves/docs/TAC/TAC_NEO4J.md`, `TAC_ACP_REGISTRY.md` | Neo4j 5 compose + Tailscale graph-front (`#3193`–`#3257`); ClickHouse `metric_log` OOM fix (`#3259`, `#3287`); Knuckles NVMe + JuiceFS + MinIO rescue / Garage plan (`#3150`, `#3192`, `#3200`, `#3322`); `PMOVES-registry` + `PMOVES-spynel` + `crush acp` (`#3097`, `#3206`, `#3209`, `#3220`); Supabase GoTrue shadow quarantine (`#3298`, `#3300`); full-mesh Tailscale SSH (`#3311`); chat corpus CHIT gate (`#3294`). |
+| AGInT Portable Identity, First-Class A0 & 16-Room Site | 2026-10-08→11-23 | `identity_vocabulary.yaml`, `AGENT_ZERO_API.md` | Portable AGInT resolver (`#3313`), node-first launchers (`#3205`, `#3243`, `#3476`), `spark-claude` (`#3331`), `pmoves-hermes-elder` (`#3366`), `kimi-knuckles` (`#3384`); first-class A0 instances (`darkxside` `#3319`/`#3323`, SPARK presets `#3405`, digital twin ring v2 `#3426`, `miSSingLinc` `:60939` `#3519`) + registry-generated A0 presets (`#3318`, `#3373`, `#3396`, `#3402`); `demo.room.rehearsal` (`#3330`), `/rooms/` 16-room page (`#3385`, `#3471`). |
+| Mavis Collection (G.1–G.3) & Cross-OS Launcher Parity | 2026-10-05→11-21 | `claude-pmoves-mavis`, `.claude/BOOTSTRAP.md` | `claude-pmoves-mavis` (`#3282`) + Mavis Collection slice (`#3341`: G.1 auth/manifest/probe, G.2 `provider_catalog` + 4 suits + MiniMax verifier, G.3 personas/datasets); Mavis SDK audit + bash/PS1 twin ratchet (`#3427`, `#3513`); Windows `claude-pmoves` single-launcher + PS1 cipher bind + `pmoves-5090` profile & host quirks (`#3356`–`#3485`); session env allowlist (`#3464`). |
+| Drift Ratchets, Spark CLM Eval & Hermes Fail-Closed Gates | 2026-10-09→11-19 | `pmoves/docs/danger-room/anti-patterns.md` | Spark ARM64 Ollama CLM eval (`#3288`–`#3292`) + `PMOVES-Mike` Known Road (`#3397`); ORGSIM-MIRROR + OPEN JEV DeBERTa runbook-drift auditor (`#3375`, `#3383`, `#3389`); FlOO$ SPA false-PASS rejection (`#3308`, `#3398`); MCP endpoint ratchet (`#3428`); overlay anti-pattern gate & `harness_scope` team (`#3347`–`#3350`, `#3477`); Hermes Review Output Contract (`#3386`) + Tirith fail-closed scan (`#3473`); GHCR `agent-zero:latest` runtime+Trivy gate (`#3453`, `#3461`). |
+| Secrets Funnel JWT Mesh & Sovereign Key Hardening | 2026-10-24→11-23 | `pmoves/mk/codex.mk` (`secrets-funnel`) | Expired self-generated Supabase JWT auto-refresh incl. `SUPABASE_SERVICE_KEY` (`#3410`, `#3434`); ToKenism fail-closed session key + funnel alias + 2026-11-06 status refresh (`#3421`, `#3422`, `#3469`); host-leak empty guards (`#3459`); `${VAR}`/placeholder rejection (`#3465`); self-dispatching `secrets-pull` (`#3481`); `KEYS` allowlist hydrate (`#3496`); node-sovereign Supabase keys (`#3498`); Pydantic secret-shape + provider-auth verify (`#3432`). |
+| Cipher Streamable-HTTP, Key Mesh & Token Provisioning | 2026-10-30→12-17 | `pmoves/docs/TAC/TAC_CIPHER.md` | `Pmoves-cipher` promoted through `a63831e9` (`#3281`, `#3590`); roster migrated from SSE to **streamable-http `POST /mcp`** on `:8105` (`#3339`) with `CIPHER_AUTH_REQUIRED` passthrough (`#3342`); Kong DB-less service-key mesh & `cipher-auth-check` preflight (`#3433`, `#3438`); authenticated write-read smoke (`#3463`); per-agent token provisioning (`#3540`, `#3571`, `#3576`); `spark-crush` cipher identity (`#3352`). |
+| Loopback Silent-Bind Retirement, Comms Roads & Fleet Ops | 2026-11-08→12-08 | `DOCKER_NETWORK_HARDENING.md`, `GLANCES_RUNBOOK.md` | Static silent-bind gate retiring **73 wide port binds** onto loopback / `pmoves_public` (`#3518`, `#3522`); fleet comms review (`#3447`), A0 node bring-up runbook (`#3446`, `#3480`), 3 agent comms roads opened (`claw.task.assign.v1`, A0 publish gate, `nats-pub`, inbox identity `#3521`) & A0 `/healthz` NATS redaction (`#3388`); `/n8n` REST cutover retiring `n8n-agent` (`#3486`); Composio proxy (`#3399`); Glances scrape (`#3305`, `#3483`); CF Pages dashboards + Knuckles `CF-a-CLiZE` (`#3425`, `#3543`); OpenRoom bare-root fix (`#3527`); Open Notebook + `notebook-mcp` restored on Knuckles (`#3575`); Python 3.12 CI column (`#3530`); Windows DACL Known-Roads `gh` trust (`#3367`, `#3369`). |
+| Register Hygiene Train, Coordinator Identities & Claude Seams | 2026-12-02→12-16 | `AGNOTE4482PHI.t1.md`, `identity_vocabulary.yaml` | Register trains releasing 40+ merged/expired lanes (`#3500`, `#3501`, `#3514`, `#3523`, `#3572`); register hook hardening + `--scope-file` (`#3574`); `pmoves-chit-sign` composing live tooling (`#3578`); Claude Code native seams (`#3577`); `bunny-mcode` (`#3581`) + `DARKXSIDEnMiNiMaXX44` alias (`#3586`) + peer-close of 15 stale Mavis lanes (`#3587`); `pmoves-regression-provenance` skill (`#3565`). |
+| Skills Constellation, Guarded Closeout & MiniMax/Mavis Passport | 2026-12-17→12-18 | `PR_CLOSEOUT.md`, `TAC_HARNESS_OVERLAY_MAP.md` | `.claude/skills` projected into every harness at launch + theme banner (`#3351`), `PMOVES-skills` pointed at migrated catalog (`#3594`), `hermes-pmoves-pr-review` + `pr-monitor` skills adopted (`#3599`), 4-lane operator roadmap dry-run plan (`#3353`); **guarded PR closeout** outranks generic merge routes (`#3595`); `.claude/mcp.json` reconciled to 18 active vs 20-server `mcp_inventory.json` (`#3600`); Mavis passport on 5090 under `minimax-code` (`#3596`), `api.minimax.io` canonical host (`#3597`), standalone `mmx` labels (`#3598`), `minimax_code` ACP/bridge/team slot (`#3601`), `minimax-pmoves` woken as node identity with `SessionStart` hook (`#3602`). |
 
-> ~~**⚠️ AGNOTE4482.md section gaps:** Supply Chain, SPARK Prep, and CHIT Hardening were backfilled 2026-05-17.~~ All SITREP wave index entries now have corresponding §-sections.
-
-## Fastest Health Check
+## Fastest Health Check (Known Roads Only)
 
 ```bash
-# Container count + health
-docker ps --format "table {{.Names}}\t{{.Status}}" | head -20
+# Read-only service & runtime health (never raw `docker ps` or `tailscale status`)
+make -C pmoves health-summary
+make -C pmoves flight-check
+make -C pmoves fleet-status
 
-# Quick service health
-make -C pmoves health-quick 2>/dev/null || curl -s http://localhost:8080/healthz
+# Git state vs canonical origin/main
+git status -sb && git log origin/main --oneline -5
 
-# Git state
-git status -sb && git log --oneline -5
-
-# PR check - warn if working on un-PR'd branch
-BRANCH=$(git rev-parse --abbrev-ref HEAD)
-if [ "$BRANCH" != "main" ]; then
-  PR_COUNT=$(gh pr list --head "$BRANCH" --state open --json number --jq 'length' 2>/dev/null || echo "0")
-  if [ "$PR_COUNT" -eq "0" ]; then
-    echo "WARNING: working on un-PR'd branch: ${BRANCH}"
-  fi
-fi
-
+# Open claims & expired layups (read-only)
+python3 pmoves/tools/register_status.py
 ```
 
 ## Agent Definitions (Three-Body Solution)
 
-PMOVES.AI uses Claude Code agent frontmatter (`.claude/agents/`) to enforce the
-Three-Body Solution from AGNOTE4482PHI.t1.md at the tool level:
+PMOVES.AI enforces the Three-Body Solution from `THREE_BODY_DOCTRINE.md` at the tool level via `.claude/agents/` (**24** agent definitions, plus **39** `.claude/skills/` projected into every harness at launch via `#3351` / `#3599`, registered Village Body identities `#3155`, `harness_scope` team `#3477`, and worktree-per-body isolation `#3370`):
 
 | Agent | Body | Can Edit? | Key Constraint |
 |-------|------|-----------|----------------|
 | `delivery-agent` | Delivery | Yes | `disallowedTools: EnterPlanMode` |
 | `control-agent` | Control | No | `disallowedTools: Write, Edit, EnterPlanMode` |
 | `memory-agent` | Memory | No | Cipher/CHIT skills only |
-| `researcher` | - | No | Read-only, no sub-agents |
-| `test-runner` | - | No | Worktree-isolated, pytest only |
-| `pr-trimmer` | - | Yes | Worktree-isolated, PR review specialist |
+| `researcher` | — | No | Read-only, no sub-agents |
+| `test-runner` | — | No | Worktree-isolated, pytest only |
+| `pr-trimmer` | — | Yes | Worktree-isolated, PR review specialist |
 
-Use: `claude --agent delivery-agent` or dispatch via `Agent({subagent_type: "delivery-agent"})`.
-
-## Key Files (Read These, Not All of CLAUDE.md)
+## Key Files (Read These First)
 
 | Priority | File | Why |
 |----------|------|-----|
-| 1 | This file | Orientation |
-| 2 | [`AGNOTE4482.md`](./AGNOTE4482.md) | Gateway - canonical pointers + latest audit |
-| 3 | [`AGNOTE4482PHI.t1.md`](./AGNOTE4482PHI.t1.md) | Claim register - who's working on what |
-| 4 | `.claude/agents/` | Agent definitions - Three-Body tool restrictions |
-| 5 | `.claude/CLAUDE.md` | Full service catalog (heavy - skim Production Services) |
-| 6 | `pmoves/docs/NEXT_STEPS.md` | Current sprint priorities |
+| 1 | This file | Cold-start orientation & Apr–Dec 2026 wave index |
+| 2 | [`AGENTS.md`](../../../AGENTS.md) & [`.claude/BOOTSTRAP.md`](../../../.claude/BOOTSTRAP.md) | Known Roads, `with-env.sh`, AGInT-CHIT-Humility |
+| 3 | [`AGNOTE4482.md`](./AGNOTE4482.md) | Coordination gateway, Multi-Lane Layup Doctrine, Vision & AGInTZ ledger |
+| 4 | [`AGNOTE4482PHI.t1.md`](./AGNOTE4482PHI.t1.md) & [`identity_vocabulary.yaml`](../../config/identity_vocabulary.yaml) | Claim register & identity gate (`126+` registry agents, `27+` identities) |
+| 5 | [`pmoves/docs/operations/PR_CLOSEOUT.md`](../operations/PR_CLOSEOUT.md) | Guarded head-pinned PR merge contract (`#3595`) |
+| 6 | [`.claude/CATALOG.md`](../../../.claude/CATALOG.md) & [`AGENT_ZERO_API.md`](../operations/AGENT_ZERO_API.md) | Service ports, health endpoints, live A0 API surface |
 
-## Current Closeout Truth (2026-05-27)
+## Current Closeout & Governance Truth (2026-12-20)
 
-- Main includes PR #1633 (`fix: address PR 1603 review feedback`) and PR #1638 (`chore: advance transcribe submodule lfs cleanup`).
-- Dependabot PR #1561 (`sigstore/cosign-installer` 4.1.1 -> 4.1.2 pinned action bump) was reviewed and merged with green checks.
-- Tokenism settlement is still approval/deployment-gated, not production-live. The next artifact is `pmoves/docs/TOKENISM_PRODUCTION_ACTIVATION_PACK_2026-05-27.md`.
-- 5090 validation evidence lives in `pmoves/docs/operations/5090_CODEX_VALIDATION_2026-05-27.md`.
+- **Root merges (`main`):** Governed by [`pmoves/docs/operations/PR_CLOSEOUT.md`](../operations/PR_CLOSEOUT.md) (`pr_closeout.py` — head-pinned, fail-closed audit, required CI settled, zero unresolved threads; `#3595`).
+- **Register & CHIT provenance:** File claims/releases via `make -C pmoves register-claim` / `register-release` (`#3574`); compose trail signing via `make -C pmoves sign-trail` (`pmoves-chit-sign`, `#3578`).
+- **ToKenism:** Verified `2026-11-06` (`#3421`, `#3422`, `#3469`, `PMOVES_TOKENISM_MULTI_STATUS.md` — 52/52 pytest, 21/21 + 34/34 Jest); live settlement remains `tokenism.activation.pack.v1` operator-gated.
 
 ## Cipher Marco/Polo
 
-When you need cross-session context, use Cipher Memory via **skills with local fallback**.
+When you need cross-session context, use Cipher Memory via **MCP-first with local fallback**:
 
-```
-# Marco (store intent) - use the skill
-/cipher:store Agent orientation: current claims, active lanes, last session handoff
+- **Live transport:** **streamable-http `POST http://localhost:8105/mcp`** (`Pmoves-cipher` gitlink `a63831e9`, `#3590` / `#3339`; legacy `/mcp/sse` superseded). REST CRUD at `/api/memory`; health at `GET /health`.
+- **Auth & verification:** `Authorization: Bearer ${CIPHER_API_TOKEN}` with `CIPHER_AUTH_REQUIRED` passthrough (`#3342`). Verify via `make -C pmoves cipher-auth-check` (`#3433`); mint per-agent tokens via `make -C pmoves cipher-mint-token` (`#3540`/`#3576`).
+- **MCP tools:** `pmoves_cipher_store`, `pmoves_cipher_search`, `pmoves_cipher_store_reasoning`, `pmoves_cipher_reasoning_patterns`.
+- **Full context:** `pmoves/docs/TAC/TAC_CIPHER.md`.
 
-# Polo (retrieve by intent) - use the skill
-/cipher:search what is currently claimed in AGNOTE4482
-```
+## Cross-Node Context Gap & Node Capacity Quick Reference
 
-The key: **store with one phrasing, search with another**. When Cipher is fully online, its embedding model bridges the gap across phrasings.
+Each node (Z890 / 5090 / 4090 / SPARK / Knuckles / KVM4-1 / KVM4-2 / KVM2 / Jetsons) may hold different running containers, worktrees, and uncommitted state. **Always verify locally before assuming.**
 
-**Intended MCP tools** (resolved 2026-07-13, see below):
-- `pmoves_cipher_store` - persist findings, decisions, session summaries
-- `pmoves_cipher_search` - recall context from prior sessions
-- `pmoves_cipher_store_reasoning` - multi-step reasoning traces
-- `pmoves_cipher_reasoning_patterns` - reusable reasoning patterns
+Per PR `#1378` (MOF architecture invariant), every PMOVES node is a **pore in the MOF lattice** — capable of running any PMOVES workload up to its physical capacity. Capacity class is **advisory**, not gating; no row is a hard domain silo.
 
-> **Known issue (3-layer gap, 2026-04-01) - RESOLVED 2026-07-13:**
-> - **Layer 1 (skills):** Fixed - skills use MCP-first with local MEMORY.md fallback
-> - **Layer 2 (MCP client):** The `pmoves-cipher-mcp/cipher_mcp/client.py` REST calls were originally reported as broken - that finding was based on a **stale vendored copy** at `PMOVES-BoTZ/features/cipher/pmoves_cipher/` (predated PR #5). The **live gitlink** (`1c9b2851`) DID register `/api/memory` routes (PR #5 by B850-CLAUDE, 2026-07-01).
-> - **Layer 3 (cipher-api):** Routes exist on the live gitlink. The A1-Shim re-fork (2026-07-13, PR #2116) re-implemented them on the new ByteRover v3.16.1 architecture via `src/pmoves/memory-routes.ts`. All 8 contracts smoke-tested green.
-> - **Working path today:** Direct SSE at `:8105/mcp/sse` (Claude Code, Agent Zero) + REST `/api/memory` CRUD (semantic-cache, analyze_beats). Python bridge disabled since 2026-05-15.
-> - **Full context:** `pmoves/docs/TAC/TAC_CIPHER.md` §Current State + §A1-Shim Workorder
-
-## Cross-Node Context Gap
-
-Claude's context is NOT consistent across z890/4090/5090. Each node may have:
-- Different containers running
-- Different worktrees checked out
-- Different claim register state (if uncommitted changes exist)
-
-**Always verify before assuming.** Run the health check above, then check the claim register.
-
-## Node Capacity Quick Reference
-
-Prior to PR #1378 (MOF architecture invariant, 2026-04-24), nodes were described by expertise
-lane - Z890 "owned" infra, 4090 "owned" provider cascade, 5090 "owned" GPU/voice. That framing
-was a pre-MOF mental model: it implied hard domain ownership and discouraged cross-node delegation.
-
-After the Grand Convergence merge, every PMOVES node is a **pore in the MOF lattice** - capable
-of running any PMOVES workload up to its physical capacity. Capacity class is **advisory**, not
-gating: it tells you what a node can sustain under load, not what work it is permitted to do.
-
-Cross-node delegation is the primary mechanism for matching workload to capacity:
-1. Agent Zero `/mcp/*` - synchronous MCP tool call to a peer node
-2. A2A `/.well-known/agent-card.json` - async agent-to-agent via the A2A spec (partially mounted; disabled by default)
-3. NATS `agent.peer.heartbeat.v1` - presence/capability announcement (Phase D
-   mutual-watching skill, not yet live)
-
-The table below shows physical constraints and soft-priority notes per node.
-No row is a hard lane assignment.
+Cross-node delegation mechanisms (live vs pending):
+1. **Agent Zero REST facade (`:8080`)** — `GET http://localhost:8080/mcp/commands` and `POST http://localhost:8080/mcp/execute` (`{cmd, arguments}`; no `/mcp/*` wildcard mount; canonical: `pmoves/docs/operations/AGENT_ZERO_API.md`).
+2. **Agent Zero MCP protocol server (`:8081`)** — `/t-{MCP_SERVER_TOKEN}/sse`, `/http`, `/messages/` (`X-API-KEY`).
+3. **A2A (`/.well-known/agent-card.json`)** — gated by `A2A_DISCOVERY_PUBLIC` / `A2A_TASKS_PUBLIC` (disabled by default).
+4. **NATS comms roads (`#3521`)** — `claw.task.assign.v1` and `make -C pmoves nats-pub` (`agent.peer.heartbeat.v1` Phase D still pending).
 
 | Node | Capacity Class | Physical Constraints | Notes |
 |------|----------------|---------------------|-------|
-| Z890 (Sonic) | Workstation / multi-boot | 24GB VRAM; high core count; multi-OS | Most recent compose + CI runbook context |
-| 5090 | Workstation / GPU-heavy | 32GB VRAM; CUDA primary | GPU inference workhorse; Opus 4.7 mirror active |
-| 4090 laptop | Laptop / GPU-medium | 16GB VRAM; mobile; island-capable | Current operator node; provider proximity |
-| SPARK (GB10 Blackwell) | Edge / unified-memory-large | 128GB unified memory; Blackwell | Island-mode capable; 3-phi relay candidate |
-| Knuckles (AMD) | Workstation / CPU-heavy | 64GB RAM; AMD; no discrete GPU | Batch/CPU overflow; high-RAM non-GPU tasks |
+| Z890 (Sonic) | Workstation / multi-boot | 24GB VRAM; high core count; multi-OS | Compose + CI runbook context; `TS_Z890` fleet host |
+| 5090 | Workstation / GPU-heavy | 32GB VRAM; CUDA primary; Win 11 | GPU workhorse; `pmoves-5090` profile & Windows host quirks (`#3451`/`#3485`); Mavis `minimax-code` passport + `minimax-pmoves` (`#3596`/`#3602`) |
+| 4090 laptop | Laptop / GPU-medium | 16GB VRAM; mobile; island-capable | Mobile operator workstation; provider cascade proximity |
+| SPARK (GB10 Blackwell) | Edge / unified-memory-large | 128GB unified memory; ARM64 Blackwell (`sm_121`) | Island-capable; `spark-claude` (`#3331`), `spark-crush` (`#3352`), local A0 presets (`#3405`), `PMOVES-Mike` (`#3397`), Composio proxy (`#3399`), Open Notebook `:8503` + OpenRoom `:5173` + P7 `:8120` |
+| Knuckles (B850 / 9850X3D) | Workstation / RDNA4 + data-tier | 64GB RAM; AMD 9850X3D + Radeon AI Pro R9700 RDNA4 (`gfx1201`) | `9850x3d-rdna4.room.studio` (`#3165`), NVMe + JuiceFS (`#3150`), Open Notebook + `notebook-mcp` (`#3575`), `kimi-knuckles` (`#3384`), `CF-a-CLiZE` (`#3543`) |
 | KVM4-1 | VPS / API-gateway | Network-primary; low VRAM | External API gateway; `self-hosted, kvm4` CI runner |
-| KVM4-2 | VPS / data-storage | Storage-optimized | Data/storage tier |
-| KVM2 | VPS / exit-proxy | Minimal compute; network-only | Exit proxy; RustDesk ScaleTail relay |
-| (floating) | Inherits host node | Varies | CODEX-GPT5, CLAUDE-OPUS, PMOVES-MINIMAX - no fixed node |
-| MISSLING-LINK | Laptop / light-GPU dev (legacy) | i7-7700HQ 4c/8t; 16GB RAM; GTX 1070 8GB (Pascal sm_61); Win 11 Pro | **Hermes Agent** host node (not Claude Code/Codex); small/quantized model inference + CPU dev/ops; node doc: [`AGNOTE-pmoves-missling-link.md`](./AGNOTE-pmoves-missling-link.md) |
+| KVM4-2 | VPS / data-storage | Storage-optimized | Fleet NATS hub (`nats.pmoves.ai`) + data/storage tier |
+| KVM2 | VPS / exit-proxy + edge | Minimal compute; network-only | Exit proxy; Option D direct edge; RustDesk ScaleTail relay |
+| Jetson Orin Nano Super (×3) | Edge cluster | ARM64 Jetson; JetPack 7 | `jons-edge.room.control` paired with SPARK (distributed STT, lightweight LLM, NATS relay) |
+| MISSLING-LINK | Laptop / light-GPU dev (legacy) | i7-7700HQ 4c/8t; 16GB RAM; GTX 1070 8GB; Win 11 Pro | Hermes Agent host + first-class `miSSingLinc` compose service (`:60939`, `#3519`); node doc: [`AGNOTE-pmoves-missling-link.md`](./AGNOTE-pmoves-missling-link.md) |
+| (floating) | Inherits host node | Varies | `CODEX-GPT5`, `CLAUDE-OPUS`, `EM-FLASH`, `bunny-mcode` (`#3581`), `DARKXSIDEnMiNiMaXX44` (`#3586`), `pmoves-hermes-elder` (`#3366`), `ANTIGRAVITY-GEMINI` |
 
 ---
 
-## Current P7 / Room Truth (2026-07-17)
+## Current P7 / Room Truth (2026-12-20)
 
-- Catalog version `1.2.0` contains nine rooms; all are explicitly `rehearsal`.
-- `python pmoves/scripts/validate_room_manifests.py` reports 9/9 valid and also
-  fails on uncataloged room-manifest files.
-- Registry/team coupling is clean after adding the P7 orchestrator,
-  `darkxside_persona`, and the intended `implementation` team for `kilocode_glm`.
-- `p7-room-orchestrator` is wired on port 8122 under the `agents` and
-  `orchestration` Compose profiles.
-- Promotion to `live` is not implied by a healthy container. It requires an
-  active session, valid signing card, reachable dependencies, durable Supabase
-  audit persistence, and operator acceptance of the room activation checklist.
-- That gate is proven for `4090-field.room.control`: session
-  `0db7c6ff-8e93-44a5-a1bb-3a749c314c34` reached `live`, emitted the expected
-  NATS facts, persisted signed history, then ended safely at `review` on
-  2026-07-17. Git seeds remain rehearsal; this is evidence, not bulk promotion.
-- Persistent deployment still needs service-role credential reconciliation: the
-  current shared service-role variables fail PostgREST auth. Use the canonical
-  `make -C pmoves secrets-funnel` path before bringing P7 up permanently.
-- A2UI PRs #2132/#2133/#2134 remain a separate stacked lane and do not establish
-  room activation by themselves.
+- Catalog version `1.2.0` (`pmoves/config/rooms/catalog.json`) contains **16 rooms**: **15 `rehearsal`** and **1 `live`** (`persona.room.livingdoc`). Stage-sourcing hardened `2026-09-08` (typical-stage table seeding withdrawn; `current_stage` must reflect manifest `stage` or a verified P7 transition).
+- `python3 pmoves/scripts/validate_room_manifests.py` validates all cataloged rooms and fails on uncataloged room-manifest files.
+- `p7-room-orchestrator` runs on **port `8120`** (`p7` in `docker-compose.core.yml` + code default; legacy `:8122` stanza remains in `docker-compose.agents.yml` pending cleanup), fronting OpenRoom on `:5173/webuiapps/` (`PMOVES-OpenRoom @ aec292e`, `#3527`) and `/rooms/` (`#3385`, `#3471`).
+- Registry/team coupling includes `p7_room_orchestrator`, `darkxside_persona`, `kilocode_glm`, and `minimax_code` (`#3601`).
+- Promotion from `rehearsal` to `live` requires an active session, a schema-valid CHIT signing card, fresh nonce-bound Ed25519 SSH proof-of-possession, durable Supabase audit persistence, and confirmed NATS fact delivery (`room.session.updated.v1`).
+- Stale self-generated Supabase JWTs auto-refresh through `make -C pmoves secrets-funnel` (`#3410`, `#3434`, `#3498`).
 
 ## Restore Safety
 
-> **Incident**: 2026-04-23 - file-level backup restore of AGNOTE4482_SIGNOFF_CHECKLIST.md silently overwrote 7 committed checkmarks (§1.1-1.3, §3.1-3.3). File-level restores bypass git merge/conflict detection.
+> **Incident**: 2026-04-23 — file-level backup restore of `AGNOTE4482_SIGNOFF_CHECKLIST.md` silently overwrote 7 committed checkmarks (§1.1–1.3, §3.1–3.3). File-level restores bypass git merge/conflict detection.
 >
 > **Rule**: Before restoring ANY AGNOTE file from backup, run:
 > ```bash
 > git diff HEAD -- <file>
+> git diff origin/main -- <file>
 > ```
-> Verify no checkmarks (`- [x]`) would be lost. If the backup is older than HEAD, the restore MUST be a manual merge, not a file copy.
+> Verify no checkmarks (`- [x]`) would be lost. If the backup is older than `HEAD`/`origin/main`, merge manually rather than copying.
 
 *If you're Husk and you just dropped in: welcome. Start at the top.*

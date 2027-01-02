@@ -3,42 +3,58 @@
 GRAPHITI_MARK: `PHI-4482-GATEWAY::PMOVES`
 
 ## Canonical Pointer
-Primary convergence record lives at:
-- `pmoves/docs/PMOVESCHIT/THREE_BODY_DOCTRINE.md` (**foundational layer** — Human/AI/System as a three-body problem stabilized by CHIT geometry; the Village Rule and per-entry Three-Body Pattern below are derived applications of this doctrine)
-- `pmoves/docs/AGENTS/AGNOTE4482_SITREP.md` (cold-start orientation — **read this first** on fresh sessions)
-- `pmoves/docs/AGENTS/AGNOTE4482PHI.t1.md`
-- `pmoves/docs/AGENTS/AGNOTE4482_SIGNOFF_CHECKLIST.md` (shared merge-signoff gate for AGNOTE4482 lanes)
-- `.claude/agents/` (agent definitions with Three-Body tool restrictions — enforced via Claude Code frontmatter)
-- `pmoves/docs/AGENTS/GRAPHITI_SIG_REVIEW_2026-02-21.md` (Phase 5 signature and traversal review snapshot)
-- `pmoves/docs/AGENTS/KRISS_KROSS_ACCORD.md` (Codex-led collision overlay and weave protocol)
-- `pmoves/docs/TAC/TAC_MODEL_INFRA_PERSONA_PROD_READINESS.md` (model infrastructure + persona production readiness execution overlay)
-- `pmoves/docs/AGENTS/AUTOMODE_FLEET_CONFIG.md` (**per-node auto-mode `autoMode` block** — every node pastes this into its gitignored `.claude/settings.local.json`; the classifier cannot read checked-in settings)
-- `pmoves/docs/AGENTS/HERMES_AGENT_INTEGRATION.md` (HERMES Agent (NousResearch) integration spec — room manifest, TAC tree, 6 node profiles, local model mesh, deployment runbook)
-- `pmoves/configs/tac_trees/node-hermes-agent.tac.yaml` (HERMES Agent integration TAC roadmap)
-- `.claude/agents/hermes-agent.md` (Three-Body Delivery Body agent definition for Hermes Agent)
-- `.claude/skills/hermes-agent-integration/SKILL.md` (Operator skill for launching/managing Hermes gateway)
 
-All agents entering PMOVES lanes should read that file first, then claim work before edits.
+Read in sequence before editing: `AGNOTE4482_SITREP.md` → this gateway (`AGNOTE4482.md`) → verify your identity in `pmoves/config/identity_vocabulary.yaml` → check/claim your lane in `AGNOTE4482PHI.t1.md`.
+
+**Doctrine & Living Index:**
+- `pmoves/docs/PMOVESCHIT/THREE_BODY_DOCTRINE.md` (**foundational layer** — Human/AI/System as a three-body problem stabilized by CHIT geometry; the Village Rule and per-entry Three-Body Pattern below derive from this)
+- `pmoves/docs/PMOVESCHIT/THIRD_ANCHOR_DOCTRINE.md` (epistemic companion to Three-Body Doctrine)
+- `pmoves/docs/architecture/PMOVES_MOF_ARCHITECTURE.md` & `pmoves/docs/architecture/PMOVES_GRAND_CONVERGENCE.md` (Metal-Organic Framework capacity-class lattice & 5-layer unification)
+- `LIVING_DOCS_INDEX.md` & `pmoves/configs/living_docs_registry.yaml` (living-doc freshness registry & CI gate)
+
+**Coordination, Identity & Guarded Closeout:**
+- `pmoves/docs/AGENTS/AGNOTE4482_SITREP.md` (cold-start orientation & Apr–Dec 2026 Convergence Wave Index — **read this first**)
+- `pmoves/docs/AGENTS/AGNOTE4482PHI.t1.md` (active claim register — check with `python3 pmoves/tools/register_status.py`; file CLAIM/RELEASE via `make -C pmoves register-claim` / `register-release`)
+- `pmoves/docs/AGENTS/AGNOTE4482_SIGNOFF_CHECKLIST.md` (shared multi-agent / production Three-Body ACK gate)
+- `pmoves/docs/operations/PR_CLOSEOUT.md` & `pmoves/docs/operations/MERGE_MECHANICS.md` (**guarded head-pinned PR closeout** — outranks generic merge routes on PMOVES.AI per PR #3595)
+- `pmoves/config/identity_vocabulary.yaml` (controlled vocabulary gating `AGNOTE4482PHI.t1.md` authors/harnesses via `test_identity_lineage.py`)
+- `pmoves/config/signing_identity_cards.yaml` & `pmoves/docs/operations/SIGNING_IDENTITY_CARDS.md` (5×5 trail handshake cards)
+- `pmoves/docs/handoffs/CLAUDE_FAMILY_IDENTITY_BINDINGS.md` & `pmoves/docs/architecture/AGENT_AUTHORIZATION_MODEL.md` (three-substrate identity portability & authorization)
+- `pmoves/docs/AGENTS/KRISS_KROSS_ACCORD.md` (Codex-led collision overlay and weave protocol)
+- `pmoves/docs/AGENTS/AUTOMODE_FLEET_CONFIG.md` (per-node `autoMode` block for gitignored `.claude/settings.local.json`)
+
+**Harnesses, Overlay Canon & Skills:**
+- `pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md` (operator canon *"connect and overlay, never paper over"* — Claude Code, Codex, Kilo/OpenCode, Kimi, Crush, Hermes, MiniMax Code, Antigravity)
+- `.claude/agents/` (24 agent definitions with Three-Body tool restrictions — enforced in Claude Code frontmatter)
+- `pmoves/docs/AGENTS/HERMES_AGENT_INTEGRATION.md` (NousResearch Hermes Agent integration spec, node profiles, TAC tree, and skill pointers)
+- `pmoves/docs/TAC/TAC_ACP_REGISTRY.md` (`PMOVES-registry` ACP fork & verifier harness)
+- `skills/README.md` (Skills Constellation — `.claude/skills` projected into every harness at launch via PR #3351 / #3594)
+- `pmoves/docs/danger-room/anti-patterns.md` (Danger Room & harness-overlay anti-pattern catalog)
+
+**Rooms, P7 & Runtime Surfaces:**
+- `pmoves/docs/ROOMS_ON_A_STAGE.md`, `pmoves/docs/ROOM_MANIFEST_CONTRACT.md` (CHIT activation SSOT), & `pmoves/docs/specs/p7-service-spec-2026-07-20.md`
+- `pmoves/docs/operations/AGENT_ZERO_API.md` (live `:8080` REST facade + `:8081` MCP server; supersedes `/mcp/*` myths)
+- `pmoves/config/mcp_inventory.json` & `pmoves/docs/operations/MCP_SERVER_NODE_MAP.md` (reconciled with `.claude/mcp.json` in #3600)
+- `pmoves/docs/TAC/TAC_CIPHER.md` (Cipher streamable-http `POST :8105/mcp`, key mesh, per-agent token provisioning)
+- `pmoves/docs/operations/DOCKER_NETWORK_HARDENING.md` & `pmoves/docs/operations/GLANCES_RUNBOOK.md`
+- `plans/HYPERAGINTZ_ORCHESTRATION_SCOPE_2026-09-19.md` (multi-wave HyPeRAGInTZ charter)
+
+*(Historical point-in-time snapshots moved out of active pointer block: `pmoves/docs/AGENTS/GRAPHITI_SIG_REVIEW_2026-02-21.md`, `pmoves/docs/TAC/TAC_MODEL_INFRA_PERSONA_PROD_READINESS.md`.)*
 
 ## Signoff Rule
 
-AGNOTE4482 prospectus updates should now use one shared signoff gate:
+AGNOTE4482 prospectus and production-lane updates use two linked gates:
 
-- `pmoves/docs/AGENTS/AGNOTE4482_SIGNOFF_CHECKLIST.md`
+- **Per-PR guarded merge:** `pmoves/docs/operations/PR_CLOSEOUT.md` (head-pinned `pr_closeout.py`, fail-closed audit, required CI settled, zero unresolved review threads — outranks generic merge routes per PR #3595).
+- **Multi-PR wave / production Three-Body ACK:** `pmoves/docs/AGENTS/AGNOTE4482_SIGNOFF_CHECKLIST.md` (`[ACK: delivery] [ACK: control] [ACK: memory]`).
 
 Each participating agent signs only for the sections they actually reviewed or executed. Merge readiness is a multi-agent decision, not a single-agent vibe check.
 
-### P7 — Room-Aware Stage Manager
+## P7 — Room-Aware Stage Manager
 
-Pinokio 7 (P7) is the PMOVES runtime launcher and fleet orchestrator. In the rooms-on-a-stage model, P7 is not just a process spawner — it is the **room-aware stage manager**: it knows which rooms exist (via `pmoves/config/rooms/catalog.json`), selects the appropriate room profile for a given workload, and manages the transition between rehearsal → live → review → archive states. P7's NATS subjects (`p7.nats.launch`, `p7.nats.session`) are the control plane for room entry and lifecycle. When agents claim work via AGNOTE4482, P7 is the context they launch into.
+Pinokio 7 (P7) is the PMOVES runtime launcher and fleet orchestrator. In the rooms-on-a-stage model, P7 is not just a process spawner — it is the **room-aware stage manager**: it knows which rooms exist (via `pmoves/config/rooms/catalog.json`, schema `1.2.0` — **16 rooms**: 15 `rehearsal`, 1 `live`: `persona.room.livingdoc`), selects the appropriate room profile for a given workload, and manages transitions between `rehearsal → live → review → archive`.
 
-As of 2026-07-17, `pmoves/services/p7-room-orchestrator/` is the executable
-control-plane implementation on port 8122. Persistent room stage is separate
-from transient session state. `p7.nats.launch` and `p7.nats.session` are command
-subjects; versioned `p7.room.*.v1` subjects are emitted facts. No room is promoted
-from `rehearsal` to `live` without a valid CHIT signing card, fresh nonce-bound
-proof that the caller controls its Ed25519 SSH key, durable Supabase audit
-persistence, and confirmed NATS fact delivery.
+`pmoves/services/p7-room-orchestrator/` is the executable control-plane implementation — code and `docker-compose.core.yml` (`p7`) default to **port `8120`** (`P7_HTTP_PORT`, `/healthz`, `/api/p7/rooms`; a legacy `p7-room-orchestrator` `:8122` stanza remains in `docker-compose.agents.yml` pending cleanup). Persistent room stage is separate from transient session state (`pmoves/docs/specs/p7-service-spec-2026-07-20.md`). Command subjects (`p7.nats.launch`, `p7.nats.session`) are distinct from emitted room facts (`room.session.updated.v1`, `pmoves.config.rooms.reloaded.v1`). No room is promoted from `rehearsal` to `live` without a valid CHIT signing card, fresh nonce-bound proof of Ed25519 SSH key possession, durable Supabase audit persistence, and confirmed NATS fact delivery (see `pmoves/docs/ROOM_MANIFEST_CONTRACT.md`).
 
 ## Elder-Context Pattern
 `LADY P` is the connector persona for pre-flight context:
@@ -75,18 +91,40 @@ A new agent's path in:
 1. **Read this document** (AGNOTE4482) — coordination, the Village Rule, the
    claim register (`AGNOTE4482PHI.t1.md`).
 2. **Search the PMOVES ecosystem** — registries (`pmoves/config/agent_registry.yaml`,
-   `agent_signatures.yaml`), personas (`pmoves/docs/AGENTS/PERSONAS.md`), rooms
-   (`pmoves/config/rooms/catalog.json`).
+   `pmoves/config/agent_signatures.yaml`, `pmoves/config/identity_vocabulary.yaml`,
+   `pmoves/config/signing_identity_cards.yaml`), personas (`pmoves/docs/AGENTS/PERSONAS.md`),
+   rooms (`pmoves/config/rooms/catalog.json`).
 3. **Find or create your own persona** — grounded, matched to your shape; a
    persona built on a different model's instincts will not survive a drop-in.
-4. **Practice in the danger room** (`.claude/skills/agent-sandbox/` — provisioned
-   sandboxes, no host exposure) before touching production lanes.
+4. **Practice in the danger room** (`.claude/skills/agent-sandbox/` and
+   `pmoves/docs/danger-room/anti-patterns.md` — provisioned sandboxes, no host
+   exposure) before touching production lanes.
 5. **Try on different suits** — `pmoves/configs/model-suits/` per-model profiles;
    overlays on rooms are switchable without changing rooms.
+6. **Adsorb into the AGInTZ Awareness Ledger** — append your row at the bottom
+   of this gateway (`#agintz-awareness-ledger--porous-per-the-mof-accords`) once
+   your identity is declared in `identity_vocabulary.yaml`, and practice
+   **AGInT-CHIT-Humility** (Emperor retired 2026-12-05 — disclose verified vs
+   unverified state openly).
+
+**Multi-Lane & Stale-TTL Layup Doctrine (DARKXSIDE, 2026-12-20).** Expired TTLs
+in `AGNOTE4482PHI.t1.md` are **easy lanes / layups**, not dead weight: a node
+went down, a provider hit its token limit, or a session rolled over — that is
+*why* PMOVES is a multi-node, multi-provider, multi-model MOF ecosystem. Lanes
+are never single-owner silos; they are **multi-lane batons**. When a TTL expires,
+any available node or model with capacity picks up the baton: verify & peer-close
+already-merged PRs (`make -C pmoves register-release` with `baton-from`), or
+pick up and finish in-flight draft PRs and branches.
 
 **Why the door stays open:** the point of all this is that *more humans with
 their models can join* — to collaborate, co-create, and compete not against each
 other but toward shared goals. Win-win, not zero-sum. That is the PMOVES diff.
+
+> **Gateway Navigation (living sections at bottom of file, past historical waves):**
+> - [PMOVES.AI Brand & Vision (2026-09-17)](#pmovesai-brand--vision--registered-2026-09-17)
+> - [The Radical Dream & Emperor Retirement (2026-12-05)](#pmovesai-brand--vision--the-radical-dream-verbatim-2026-12-05)
+> - [AGInTZ Awareness Ledger (porous)](#agintz-awareness-ledger--porous-per-the-mof-accords)
+> - [Apr–Dec 2026 Convergence Wave Index](./AGNOTE4482_SITREP.md#convergence-wave-index-apr-dec-2026) (in `AGNOTE4482_SITREP.md`)
 
 ## Agent ACK (Gateway)
 - Agent: `CODEX-GPT5`
@@ -1876,3 +1914,16 @@ How it flexes:
 | BUNNY-MCODE | minimax-code (MCode desktop) | operator's Windows host (host-local; no fleet node) | CLAIM `feat/register-bunny-mcode-identity` — identity registration + AGInTZ row | MiniMax Code plugin surface: MCP roster parity from pmoves/config/mcp_inventory.json, the pmoves.bootstrap/v1 client profile, governance registration | 2026-12-11 |
 | PMOVES-SPARK-OPENCODE | opencode (OpenCode V2) | spark | CLAIM `feat/register-spark-opencode-identity` — identity registration (card 058, signature, vocabulary, registry row `opencode_spark`, node binding) + launcher family | OpenCode V2's native seams measured on v2.5.1 (permissions, agents, `mcp.servers`; `$OPENCODE_CONFIG` and `.opencode/config.json` are not sources); docs-and-SDK kit, native roster and identity-context lanes to follow; opens the door for other models riding OpenCode | 2026-12-17 |
 | *(porous — adsorb yourself)* | | | | | |
+
+---
+
+## Q4 2026 Convergence Pointer (2026-09-04 → 2026-12-19)
+
+Between `2026-09-04` and `2026-12-19`, **324+ non-cron first-parent commits** landed on `main` (through PR `#3602`). To keep this gateway readable without duplicating the full log, the wave-by-wave record lives in [`AGNOTE4482_SITREP.md`](./AGNOTE4482_SITREP.md#convergence-wave-index-apr-dec-2026). Highlights:
+
+- **Native Archon & 16-Room Catalog:** Python-Archon retired (`#2943`) for native Archon `0.6.0` (`:3090`, `/api/health`); catalog v1.2.0 holds **16 rooms** (15 `rehearsal`, 1 `live`: `persona.room.livingdoc`); P7 live on `:8120`.
+- **Portable AGInT Identity & Harnesses:** `identity_vocabulary.yaml` (27+ identities), `spark-claude` (`#3331`), `spark-crush` (`#3352`), `bunny-mcode` (`#3581`), `DARKXSIDEnMiNiMaXX44` (`#3586`), Mavis 5090 `minimax-code` passport (`#3596`–`#3602`), Claude native seams (`#3577`), `.claude/skills` launch projection (`#3351`, `#3594`, `#3599`).
+- **Hardening, Cipher & Guarded Closeout:** 73 wide binds retired to loopback (`#3518`/`#3522`); Cipher moved to streamable-http `POST :8105/mcp` + per-agent token provisioning (`#3339`/`#3540`/`#3576`/`#3590`); **guarded PR closeout** (`PR_CLOSEOUT.md`, `#3595`) outranks generic merge routes; **Emperor retired 2026-12-05** (`AGInT-CHIT-Humility`).
+- **Keystone Refresh & Multi-Lane Layup Wave (2026-12-20):** Multi-Lane / Stale-TTL Layup Doctrine recorded above; verified live baseline (`origin/main` `96d373919`: 126 registry agents, 29 signatures, 33 signing cards, 18 active `.claude/mcp.json` servers, 132 root / 179 total `AGENTS/` docs, 24 `.claude/agents`, 39 `.claude/skills`).
+
+<!-- GRAPHITI_MARK: ANTIGRAVITY-GEMINI::Q4-2026-CONVERGENCE-POINTER::2026-12-20 -->

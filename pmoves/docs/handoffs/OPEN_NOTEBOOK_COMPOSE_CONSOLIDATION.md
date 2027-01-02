@@ -1,5 +1,8 @@
 # Handoff: Open Notebook compose consolidation + healthcheck
 
+> [!IMPORTANT]
+> **Status: PARTIALLY SUPERSEDED (2026-12-20).** Both July 10 P1 claims below have since changed: `docker-compose.open-notebook.yml` now co-locates `open-notebook-surrealdb` (`#2324`), and `docker-compose.external.yml` is now Traefik-only (`notebook.pmoves.ai`, no host ports). **Still open:** adding `healthcheck:` + `stop_grace_period: 30s` + explicit `SSO_FORWARD_AUTH_SECRET` to `docker-compose.open-notebook.yml`, rotating off the default `OPEN_NOTEBOOK_ENCRYPTION_KEY`, and keeping `up-open-notebook` vs `up-external` mutually exclusive (`surreal_data` dual-writer hazard). Canonical guide: [`pmoves/docs/services/open-notebook/README.md`](../services/open-notebook/README.md).
+
 **Status:** apply-ready. The compose edits below are **Known-Road-gated** (editing `docker-compose*.yml`
 trips the damage-control guard). Apply with this brief as the provable reason:
 

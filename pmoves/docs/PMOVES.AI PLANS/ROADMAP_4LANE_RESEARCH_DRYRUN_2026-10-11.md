@@ -1,7 +1,17 @@
 # 4-Lane Operator Roadmap — Research + Dry-Run Plan
 
-_Date: 2026-10-11 · Author: CRUSH-SPARK (KIMI) · Claim: `docs/roadmap-4lane-research-dryrun` (TTL 96h)_
+_Date: 2026-10-11 (landed 2026-12-17 via PR #3353) · Author: CRUSH-SPARK (KIMI) · Claim: `docs/roadmap-4lane-research-dryrun` (TTL 96h)_
 _Operator directive (DARKXSIDE 2026-10-09): Composio MCP on KVMs, VSS comfy-voice stand-up, Jetson combiner updates, voice+sentinel fleet sweep, auto-research pipeline. All planned and dry-run before execution._
+
+> [!NOTE]
+> **2026-12-20 Precondition Reconciliation (post-Oct-11 merges on `origin/main`):**
+> - **Lane 1 (Composio MCP on KVMs):** PR `#3399` (`2026-11-12`) landed the Composio MCP fleet proxy kit (`supergateway 4.2.0`) staged for SPARK then KVM2, and `34d3a7541` (`2026-10-07`) delivered KVM2 direct edge Option D. Start dry-run steps 3–4 from `#3399`'s proxy kit rather than raw `@composio/mcp` scratch setup.
+> - **Lane 2 (`PMOVES-Spark-VSS`):** Verified clean and populated on `pmoves-spark` at `7640d917` (`2026-12-20`); cross-check `755d366d5` (`2026-10-07` register NOTE by `elder-melchor`: `PMOVES-Spark-VSS measured-closed`) before re-initializing `elder-melchor`. Route VSS skills through the `#3351`/`#3594` Skills Constellation launch projection.
+> - **Lane 4 (Voice + Sentinel + Open Jev + Cipher):**
+>   - `1645423ed` (`2026-10-11`) landed the `pmoves_voice_router` scaffold (OmniVoice / Flute / UTTS builders).
+>   - PR `#3375` (`2026-10-15`) promoted **OPEN JEV DeBERTa** to PRIMARY default-ON (CUDA-first) intent classifier in `runbook_drift` (no longer research-corpus-only).
+>   - PR `#3352` (`2026-12-17`) landed the dedicated **`spark-crush`** Cipher identity on SPARK, PR `#3503` fixed Crush MCP entry gates, and PRs `#3540`/`#3576` landed `cipher-token-provision` per-agent token minting/binding.
+> - **Cross-lane (`crush-acp`):** `PMOVES-crush` promoted `'crush acp'` (`#3209`) and `acp_registry_map` now fails closed on empty (`#3361`).
 
 ## Lane 1 — Composio MCP on KVMs
 

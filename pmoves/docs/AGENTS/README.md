@@ -1,18 +1,19 @@
 # PMOVES.AI Agents Documentation
 
-**Last updated:** 2026-04-01
-**Files:** 109 documents across 7 tiers (67 root + 41 SUBMODULE_CODEX_HOMES)
-**Registry:** 76 agents in `pmoves/config/agent_registry.yaml` (taxonomy v1.4.0)
+**Last updated:** 2026-12-20
+**Files:** 179 documents across 7 tiers (132 root + 47 subdirectory docs, measured on `origin/main` `96d373919`)
+**Registry:** 126+ agents (+ 19 external contributors) in `pmoves/config/agent_registry.yaml` (taxonomy v1.5.0)
 
 ---
 
 ## Start Here
 
-1. **[agent_registry.yaml](../../config/agent_registry.yaml)** — Single source of truth for all 76 agents (class, type, port, NATS, CHIT toggles)
-2. **[PMOVES_AGENT_CLASS_TAXONOMY.md](./PMOVES_AGENT_CLASS_TAXONOMY.md)** — 4 classes (legendary/standard/specialized/utility), 7 service tiers, evolution stages
-3. **[AGENT_TAXONOMY_CROSS_REFERENCE.md](./AGENT_TAXONOMY_CROSS_REFERENCE.md)** — Maps 18 documents with change-impact matrix
-4. **[IMPLEMENTATION_GAP_ANALYSIS.md](./IMPLEMENTATION_GAP_ANALYSIS.md)** — What's built vs. what's planned
-5. **[CODEX_ECOSYSTEM_TRAVERSAL.md](./CODEX_ECOSYSTEM_TRAVERSAL.md)** — Codex-first traversal path across skills, memory, personas, voice, services, and submodules
+1. **[AGNOTE4482_SITREP.md](./AGNOTE4482_SITREP.md)** & **[AGNOTE4482.md](./AGNOTE4482.md)** — Cold-start orientation, Apr–Dec 2026 Convergence Wave Index, Three-Body / Village Rule, Multi-Lane Layup Doctrine, and AGInTZ Awareness Ledger
+2. **[AGNOTE4482PHI.t1.md](./AGNOTE4482PHI.t1.md)** & **[AGNOTE4482_SIGNOFF_CHECKLIST.md](./AGNOTE4482_SIGNOFF_CHECKLIST.md)** — Active claim register (`python3 pmoves/tools/register_status.py`) & multi-agent production ACK gate (per-PR merges governed by [`PR_CLOSEOUT.md`](../operations/PR_CLOSEOUT.md))
+3. **[agent_registry.yaml](../../config/agent_registry.yaml)**, **[identity_vocabulary.yaml](../../config/identity_vocabulary.yaml)**, & **[signing_identity_cards.yaml](../../config/signing_identity_cards.yaml)** — Single source of truth for agents, harnesses, claim-register authors, and 5×5 signing cards
+4. **[PMOVES_AGENT_CLASS_TAXONOMY.md](./PMOVES_AGENT_CLASS_TAXONOMY.md)** — 4 classes (legendary/standard/specialized/utility), 7 service tiers, evolution stages (v1.5.0)
+5. **[AGENT_TAXONOMY_CROSS_REFERENCE.md](./AGENT_TAXONOMY_CROSS_REFERENCE.md)** — Cross-reference hub with change-impact matrix
+6. **[ROOMS_ON_A_STAGE.md](../ROOMS_ON_A_STAGE.md)** & **[CODEX_ECOSYSTEM_TRAVERSAL.md](./CODEX_ECOSYSTEM_TRAVERSAL.md)** — Rooms-on-a-stage topology and Codex traversal path
 
 ### External Contributor Lanes
 
@@ -62,7 +63,7 @@ Foundation documents defining the agent classification system.
 | File | Purpose |
 |------|---------|
 | [PMOVES_AGENT_CLASS_TAXONOMY.md](./PMOVES_AGENT_CLASS_TAXONOMY.md) | Class definitions, evolution stages, layer model (v1.5.0) |
-| [PMOVES_UNIFIED_AGENT_TAXONOMY.md](./PMOVES_UNIFIED_AGENT_TAXONOMY.md) | Unified view across all 76 agents |
+| [PMOVES_UNIFIED_AGENT_TAXONOMY.md](./PMOVES_UNIFIED_AGENT_TAXONOMY.md) | ~~Unified view~~ **DEPRECATED (2026-05-08)** — use `agent_registry.yaml` + `PMOVES_AGENT_CLASS_TAXONOMY.md` (v1.5.0) |
 | [PERSONAS.md](./PERSONAS.md) | Persona framework: schema, inheritance, CHIT attribution, 325+ catalog vision |
 | [PMOVES_AGENT_TOPOLOGY.md](./PMOVES_AGENT_TOPOLOGY.md) | Network topology and inter-agent communication patterns |
 
@@ -85,7 +86,9 @@ Machine-readable configuration referenced by scripts and services.
 
 | File | Location | Purpose |
 |------|----------|---------|
-| `agent_registry.yaml` | `pmoves/config/` | Single source of truth (76 agents) |
+| `agent_registry.yaml` | `pmoves/config/` | Single source of truth (`126+` agents + `19` external contributors) |
+| `identity_vocabulary.yaml` | `pmoves/config/` | Controlled author/harness vocabulary gating `AGNOTE4482PHI.t1.md` |
+| `signing_identity_cards.yaml` | `pmoves/config/` | 5×5 trail handshake signing cards |
 | `model_strengths.yaml` | `pmoves/config/` | Model capability ratings for routing |
 | `skill-pairings.yaml` | `pmoves/configs/` | 7 FlOO$ skill pairings with dependencies |
 

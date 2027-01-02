@@ -33,17 +33,18 @@ events (`agent.notes.saved.v1` / `agent.notes.searched.v1`).
 |---|---|---|
 | `OPEN_NOTEBOOK_API_URL` | `http://open-notebook:5055` | internal alias |
 | `OPEN_NOTEBOOK_API_TOKEN` | _(empty)_ | Bearer; warns on plain-http |
-| `MCP_HOST` / `MCP_PORT` | `0.0.0.0` / `8092` | streamable-http bind |
+| `MCP_HOST` / `MCP_PORT` | `0.0.0.0` / `8092` (container) | Host-published on loopback `${NOTEBOOK_MCP_BIND:-127.0.0.1}:${NOTEBOOK_MCP_PORT:-8207}` -> `/mcp` (**do not** publish host `:8092` — collides with PDF Ingest `:8092`) |
 | `MCP_TRANSPORT` | `streamable-http` | `sse` \| `stdio` also supported |
-| `NATS_URL` | `nats://nats:pmoves@nats:4222` | best-effort events |
+| `NATS_URL` | `${NATS_URL}` (required in compose) | best-effort events (`agent.notes.saved.v1` / `.searched.v1`) |
 
-## Multi-tenancy
+## Multi-tenancy & auth
 
-This server is a **thin, stateless REST→MCP bridge** reading one Open Notebook
-token from env. The per-tenant seam — mapping an agent's workspace/session identity
-to that tenant's Notebook credential — lives in the **mounting harness** (dsh
-`ctx.credentials`, or an A0 per-context header), not here. Keep it that way so the
-same wrapper serves every tenant.
+This server is a **thin, stateless REST→MCP bridge**: if a caller supplies an
+`Authorization: Bearer ...` header, `server.py` forwards it verbatim; otherwise it
+falls back to `OPEN_NOTEBOOK_API_TOKEN`. Keep `OPEN_NOTEBOOK_API_TOKEN` aligned
+with `OPEN_NOTEBOOK_PASSWORD` via `make -C pmoves secrets-funnel` (mismatch causes
+`HTTP 401 Invalid password` — see `pmoves/docs/services/open-notebook/README.md`).
+Bring up / recreate cleanly via `make -C pmoves recreate-svc SVC=notebook-mcp`.
 
 > Open Notebook `surreal_data` dual-writer hazard: this server and the standalone
 > Open Notebook UI both write one SurrealDB. Prefer a single writer per data path.

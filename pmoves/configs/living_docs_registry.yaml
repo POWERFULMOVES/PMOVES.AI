@@ -32,10 +32,14 @@ tracked:
     description: "pmoves/ subtree agent contract — service layout, ports, bring-up order, smoke commands; narrows root AGENTS.md rather than replacing it. Was unregistered and drifted a month while 6 files referenced it, carrying pip guidance that contradicted the uv rule."
 
   # ── .claude tier ──────────────────────────────────────────────────────
+  - path: GEMINI.md
+    freshness_days: 60
+    severity: P2
+    description: "Gemini & Antigravity companion keystone — delegates shared rules to AGENTS.md + BOOTSTRAP.md"
   - path: .claude/BOOTSTRAP.md
     freshness_days: 90
     severity: P1
-    description: "Flat foundation — Emperor-CHIT-Humility, Known Roads, MCP entrypoints"
+    description: "Flat foundation — AGInT-CHIT-Humility, Known Roads, MCP entrypoints"
   - path: .claude/CATALOG.md
     freshness_days: 30
     severity: P1
@@ -270,6 +274,22 @@ tracked:
     freshness_days: 90
     severity: P2
     description: "TAC integration topology map -- index of TAC trees + cross-repo integration points; v2.2 dated 2026-03-15, refresh lane pending after #3345"
+  - path: pmoves/docs/AGENTS/README.md
+    freshness_days: 60
+    severity: P2
+    description: "PMOVES.AI agents documentation index across tiers"
+  - path: pmoves/docs/operations/PR_CLOSEOUT.md
+    freshness_days: 60
+    severity: P2
+    description: "Guarded head-pinned PR closeout contract (outranks generic merge routes on PMOVES.AI per PR #3595)"
+  - path: pmoves/docs/services/open-notebook/README.md
+    freshness_days: 60
+    severity: P2
+    description: "Canonical Open Notebook service guide (v1.8->v1.14->v1.16 upgrade, notebook-mcp :8207, Traefik SSO, token alignment)"
+  - path: plans/HYPERAGINTZ_ORCHESTRATION_SCOPE_2026-09-19.md
+    freshness_days: 60
+    severity: P2
+    description: "Active HyPeRAGInTZ multi-wave orchestration charter"
 
 renderable:
   - id: chit-visual-tour-walkthrough

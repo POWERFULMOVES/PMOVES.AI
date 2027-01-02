@@ -2,29 +2,27 @@
 
 Status: optional external integration (UI + API), with PMOVES automation hooks.
 
-Last verified: 2026-03-06.
+Last verified: 2026-12-20.
 
 ## Official documentation references
 - Upstream repo: `https://github.com/lfnovo/open-notebook`
-- API reference (v1.8.0): `https://github.com/lfnovo/open-notebook/blob/v1.8.0/docs/7-DEVELOPMENT/api-reference.md`
-- Environment reference (v1.8.0): `https://github.com/lfnovo/open-notebook/blob/v1.8.0/docs/5-CONFIGURATION/environment-reference.md`
-- Docker install guide (v1.8.0): `https://github.com/lfnovo/open-notebook/blob/v1.8.0/docs/1-INSTALLATION/docker-compose.md`
+- API reference: `https://github.com/lfnovo/open-notebook/blob/main/docs/7-DEVELOPMENT/api-reference.md`
+- Environment reference: `https://github.com/lfnovo/open-notebook/blob/main/docs/5-CONFIGURATION/environment-reference.md`
+- Docker install guide: `https://github.com/lfnovo/open-notebook/blob/main/docs/1-INSTALLATION/docker-compose.md`
 
-## Image policy for PMOVES
-- **Default in PMOVES compose/env templates: `ghcr.io/powerfulmoves/pmoves-open-notebook:pmoves-latest`** (Phase 9L, 2026-04-15)
-- Upstream reference image: `ghcr.io/lfnovo/open-notebook:1.8.0` (use only as a comparison/escape hatch)
-- Current version state (verified 2026-04-15):
-  - Upstream latest release: `v1.8.0` (published 2026-02-27)
-  - PMOVES fork base: upstream 1.8 + 70 upstream commits merged via `5cc0ba4`, plus
-    TensorZero provider mode, fail-closed auth, USER directive, /healthz + /metrics,
-    Fernet credential encryption, Phase C hardening (NATS auth, no root SurrealDB defaults)
-  - Fork commit tracked by submodule gitlink at `PMOVES-Open-Notebook @ 0533c8a`
-
-Recommendation:
-- Use the PMOVES fork image as the default. The `OPEN_NOTEBOOK_IMAGE` env var still exists as
-  an override for pinning to a specific SHA tag or testing an upstream build.
-- When bumping the PMOVES fork, bump the gitlink on `PMOVES.AI-Edition-Hardened`
-  and let the GHCR build workflow publish a fresh `:pmoves-latest` + `:YYYYMMDD-sha7` tag.
+## Image policy & version state for PMOVES
+- **Default in PMOVES compose/env templates: `ghcr.io/powerfulmoves/pmoves-open-notebook:pmoves-latest`**
+- **Version reality (measured 2026-12-20 on `PMOVES-SPARK`):**
+  - Live GHCR `:pmoves-latest` container: `v1.8.0`
+  - Local fork checkout (`PMOVES-Open-Notebook @ c73faa9`): **`v1.14.0`** (carries `pmoves_health/`, `pmoves_provider/`, `/metrics`, fail-closed `PasswordAuthMiddleware` + `RemoteUserMiddleware` secret proof `7e67910`, `USER opennotebook` UID 1000, `prometheus-client` lock fix `#18`; SurrealDB migrations `12→23`)
+  - Upstream `lfnovo/open-notebook` latest tag: **`v1.16.0`** (`556f25b4`)
+- **Pre-upgrade requirements (`v1.8.0` → `v1.14.0` → `v1.16.0`):**
+  1. Stop cleanly (`make -C pmoves down-open-notebook`) and back up `pmoves/data/open-notebook/{surreal_data,notebook_data}` before running SurrealDB migrations `12→23`.
+  2. `chown -R 1000:1000 pmoves/data/open-notebook/notebook_data` for non-root `USER opennotebook` (UID/GID 1000).
+  3. Rotate `OPEN_NOTEBOOK_ENCRYPTION_KEY` off any placeholder via `make -C pmoves secrets-funnel` **before** writing encrypted SurrealDB `credential` rows (fail-closed in `v1.11+`).
+  4. Point `TENSORZERO_BASE_URL` at `http://tensorzero-gateway:3000/openai/v1` (not `/v1`).
+  5. Set `OPEN_NOTEBOOK_WORKER_MAX_TASKS=1` (or `2`) on GPU hosts; use `FRONTEND_BIND_HOST` instead of `HOSTNAME`; pass `SSO_FORWARD_AUTH_SECRET` when Traefik `TRUST_REMOTE_USER_HEADER=true` is enabled.
+  6. Bump the submodule gitlink on PMOVES.AI **`main`** (guarded via `PR_CLOSEOUT.md`; fork work lands on `PMOVES.AI-Edition-Hardened`).
 
 ## Compose wiring
 - File: `pmoves/docker-compose.open-notebook.yml`
@@ -156,5 +154,5 @@ curl -s -H "Authorization: Bearer ${OPEN_NOTEBOOK_API_TOKEN}" \
 - Port conflict: adjust `OPEN_NOTEBOOK_UI_PORT` and/or `OPEN_NOTEBOOK_API_PORT`.
 - Auth failures (401): ensure `OPEN_NOTEBOOK_API_TOKEN` matches `OPEN_NOTEBOOK_PASSWORD`.
 - Missing embeddings provider: run sync helpers with `--no-embed`, or configure local provider (`OLLAMA_API_BASE`) and rerun `make notebook-seed-models`.
-- Missing notebook-sync updates: confirm `NOTEBOOK_SYNC_MODE=live`, then restart worker:
-  `docker compose -f pmoves/docker-compose.yml --profile workers restart notebook-sync`
+- Missing notebook-sync updates: confirm `NOTEBOOK_SYNC_MODE=live`, then recreate worker via Known Road:
+  `make -C pmoves recreate-svc SVC=notebook-sync`

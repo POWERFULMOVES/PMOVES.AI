@@ -1,5 +1,10 @@
 # P7 Site/Docs Language Alignment Draft
 
+> [!WARNING]
+> **ARCHIVED / SUPERSEDED (2026-12-20) — DO NOT RE-APPLY.**
+> - Delivered on `2026-05-03` via **PR `#1420`** (signed in `AGNOTE4482_SIGNOFF_CHECKLIST.md` §1.4).
+> - **Regression hazard:** This May 2 draft seeds `Stage: live` from a "Typical Stage" table — that practice was **explicitly withdrawn on `2026-09-08`** in `pmoves/config/rooms/catalog.json` (`16 rooms`: 15 `rehearsal`, 1 `live`). Live room authority lives in [`pmoves/docs/ROOM_MANIFEST_CONTRACT.md`](../pmoves/docs/ROOM_MANIFEST_CONTRACT.md) and [`pmoves/docs/ROOMS_ON_A_STAGE.md`](../pmoves/docs/ROOMS_ON_A_STAGE.md).
+
 **Purpose**: Close AGNOTE4482 signoff checklist item 1.4 — P7, Discord, and site/docs language pointing at the same frame.
 **Date**: 2026-05-02
 **Status**: Draft — operator review required

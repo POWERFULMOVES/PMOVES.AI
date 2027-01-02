@@ -1,5 +1,8 @@
 # Open Notebook → pmoves_auth JWT Integration Spec
 
+> [!NOTE]
+> **Reconciliation Update (2026-12-20):** Since this spec was finalized (`2026-07-10`), `PMOVES-Open-Notebook` landed `RemoteUserMiddleware` (`TRUST_REMOTE_USER_HEADER: true` + `SSO_FORWARD_AUTH_SECRET` proof-of-proxy via Traefik `pmoves-forward-auth` on `notebook.pmoves.ai`, commit `7e67910`) alongside `PasswordAuthMiddleware`. The `8503`/`5055` host-port collision noted in the July follow-ups is also resolved (`docker-compose.external.yml` is now Traefik-only with no host ports). Direct Supabase-JWT validation (`pmoves_auth` / `SupabaseJWTMiddleware`) remains the unimplemented spec below; see [`pmoves/docs/services/open-notebook/README.md`](../services/open-notebook/README.md) for current live auth posture.
+
 > Architecture spec for replacing Open Notebook's bare-password `PasswordAuthMiddleware` with Supabase-JWT validation via a new `pmoves_auth` Python package in PMOVES-supabase. Closes the operator-visible auth gap: Open Notebook UI currently prompts for a password but expected a JWT against the PMOVES Supabase user pool. **Doc-only spec.** Runtime code lands in three follow-on PRs (one per phase) after §1 + §7 signoff per `AGNOTE4482_SIGNOFF_CHECKLIST.md` (Village Rule).
 
 > **Status:** **DESIGN FINALIZED (2026-07-10).** All Open Items resolved (code-verified facts + operator decisions below); ready for Phase A implementation. Runtime code still lands in the three phase PRs. Finalization provenance: tandem review + verification pass (4090-CLAUDE), operator decisions (DARKXSIDE 2026-07-10).
@@ -408,7 +411,7 @@ These are code-fact tech-debt items surfaced by the tandem review — fixable un
 - **Memory:** `[[project_pmoves_auth_gap]]` — originating gap analysis (64 days old; verified still gap 2026-05-21)
 - **Upstream CLAUDE.md:** `PMOVES-Open-Notebook/CLAUDE.md` § Authentication — *"Production: Replace with OAuth/JWT"*
 
-## Emperor-CHIT-Humility Disclosure
+## AGInT-CHIT-Humility Disclosure
 
 **Have (verified in this session, off `origin/main@7119ca8f`):**
 - `PMOVES-Open-Notebook/api/auth.py:12-78` — `PasswordAuthMiddleware` does straight string-compare bearer-vs-env

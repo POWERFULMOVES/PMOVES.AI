@@ -2,9 +2,15 @@
 
 GRAPHITI_MARK: `PHI-4482-ROADMAP::W1-W6::PMOVES`
 
-> **Scratchpad**: All agents (5090-claude, z890-claude, 4090-claude, codex) read this before claiming workstream lanes.
+> [!IMPORTANT]
+> **HISTORICAL FOUNDING BLUEPRINT (W1–W6, Mar–Jul 2026) — SUPERSEDED FOR LIVE COORDINATION.**
+> Retained verbatim below as design history (founding vision, Azure mirror, dependency diagrams). Do **not** execute operational rules from this file:
+> - **Active convergence & wave log:** [`AGNOTE4482_SITREP.md`](./AGNOTE4482_SITREP.md) & [`pmoves/docs/PMOVES.AI PLANS/ROADMAP_4LANE_RESEARCH_DRYRUN_2026-10-11.md`](../PMOVES.AI%20PLANS/ROADMAP_4LANE_RESEARCH_DRYRUN_2026-10-11.md) (`#3353`)
+> - **Canonical claim register:** [`AGNOTE4482PHI.t1.md`](./AGNOTE4482PHI.t1.md) (the embedded Agent Claim Register below is deprecated)
+> - **Key supersessions since Apr 2026:** BoTZ Gateway archived (`2026-04-19`) in favor of ClaWZ / ACP harnesses; hard node-affinity lanes superseded by the **MOF capacity-class invariant** (`#1378`); `0.0.0.0` bind defaults superseded by loopback silent-bind retirement (`#3518`/`#3522`); guarded merges governed by [`PR_CLOSEOUT.md`](../operations/PR_CLOSEOUT.md) (`#3595`).
+>
 > **Origin**: 4090-claude session 2026-03-19, approved by DARKXSIDE.
-> **Status**: ACTIVE — refreshed 2026-04-01 after self-review audit (Shift Crew, MiniMax parity, KiloCode claw, 2 Known Gaps resolved).
+> **Status**: HISTORICAL BLUEPRINT — frozen 2026-12-20.
 
 ---
 
