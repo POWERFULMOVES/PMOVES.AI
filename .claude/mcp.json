@@ -24,10 +24,16 @@
       ]
     },
     "agent-zero": {
-      "_purpose": "Agent Zero orchestrator for cross-agent task dispatch and memory operations.",
+      "_purpose": "Agent Zero orchestrator for cross-agent task dispatch and memory operations. Node-local first: every node publishes its own A0 MCP on 8081 (AGENT_ZERO_BIND tailnet IP); peer nodes are named backup entries.",
+      "type": "sse",
+      "url": "http://${TS_LOCAL_IP}:8081/mcp/t-${AGENT_ZERO_MCP_TOKEN}/sse",
+      "description": "Agent Zero orchestrator, local node (SSE with MCP token auth)"
+    },
+    "agent-zero-z890": {
+      "_purpose": "Backup A0 peer on z890 - used only when the local node's A0 is down.",
       "type": "sse",
       "url": "http://${TS_Z890}:8081/mcp/t-${AGENT_ZERO_MCP_TOKEN}/sse",
-      "description": "Agent Zero orchestrator (SSE with MCP token auth)"
+      "description": "Agent Zero backup peer (z890)"
     },
     "docker": {
       "description": "Docker Engine MCP via local Docker socket (mcp/docker)",
@@ -94,7 +100,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@llmindset/hf-mcp-server@0.5.8"
+        "@llmindset/hf-mcp-server@0.3.30"
       ],
       "env": {
         "HF_TOKEN": "${HF_TOKEN}"
@@ -106,7 +112,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@supabase/mcp-server-postgrest@0.2.1",
+        "@supabase/mcp-server-postgrest@0.1.1",
         "--apiUrl",
         "${SUPABASE_REST_URL:-http://localhost:8000/rest/v1}",
         "--apiKey",
