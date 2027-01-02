@@ -44,11 +44,22 @@ def load_env_file(path: Path, keys: set[str] | None = None) -> Dict[str, str]:
         # downstream ever overwrote the placeholder. (NATS_EVENT_BUS_TOKEN had the
         # same line shape but is minted, which is why it never surfaced.)
         #
-        # Only the unambiguous case is handled here: the value, once stripped, is
-        # entirely a comment. `KEY=real  # note` is deliberately left alone -- a
-        # secret may legitimately contain '#', and guessing would corrupt it.
-        # The template no longer emits that shape, which is where it belongs.
-        secrets[key] = "" if value.strip().startswith("#") else value
+        # Two shapes, both handled below:
+        #   * the value is NOTHING BUT a comment -> empty string (the placeholder
+        #     class above, already treated as unset by the mint path);
+        #   * the value is a real value followed by a compose-style trailing
+        #     comment -> the value itself, because Compose already dropped the
+        #     comment and every service sees the short value. Keeping the comment
+        #     here made the funnel carry a different password than the broker.
+        # `strip_inline_comment` only strips a WHITESPACE-preceded `#` outside
+        # quotes, so a secret that legitimately contains '#' (a#b) is untouched; a
+        # quoted value keeps its '#' literal.
+        if value.strip().startswith("#"):
+            secrets[key] = ""
+        else:
+            from pmoves.tools._secrets_common import strip_inline_comment
+
+            secrets[key] = strip_inline_comment(value)
     if not secrets:
         raise RuntimeError(f"{path} did not contain any key=value pairs")
     return secrets

@@ -58,13 +58,55 @@ PLACEHOLDER_VALUES: frozenset[str] = frozenset({
 })
 
 
+# Docker Compose env-file parsing strips a `#` comment only when the `#` is
+# preceded by whitespace and sits OUTSIDE quotes. env.shared IS a compose
+# env_file, so this is the effective value every service sees; Python readers
+# that keep the comment disagree with the broker and every client.
+#
+# Measured on pmoves-kvm4-2 (2026-12-26): env.shared line 32 was the legacy
+# template line `NATS_PASSWORD=pmoves  # REQUIRED — change in production` (41
+# chars). Compose stripped the comment, so nats-server and NATS_URL ran on
+# `pmoves`, while chit_encode_secrets / bootstrap_env.read_env_value carried
+# the 41-char string into the funnel and the tier files' NATS_URL stayed on
+# the short value — a silent split between what the bus accepts and what the
+# secrets pipeline thinks the password is.
+_INLINE_COMMENT_RE = re.compile(r"\s+#")
+
+
+def strip_inline_comment(value: str) -> str:
+    """Return *value* with a compose-style trailing `#` comment removed.
+
+    Quoted values keep `#` literal (compose does not strip inside quotes), but
+    anything after the closing quote is dropped when it is a comment.
+    A value that is nothing but a comment becomes the empty string.
+    """
+    v = value.strip()
+    if not v:
+        return v
+    if v.startswith("#"):
+        # Nothing but a comment: the template's `KEY=   # REQUIRED ...` shape.
+        return ""
+    quote = v[0] if v[0] in {"'", '"'} else None
+    if quote:
+        end = v.find(quote, 1)
+        if end != -1:
+            rest = v[end + 1:]
+            if not rest.strip() or rest.lstrip().startswith("#"):
+                return v[: end + 1]
+        return v
+    m = _INLINE_COMMENT_RE.search(v)
+    if m:
+        return v[: m.start()].rstrip()
+    return v
+
+
 def normalize_env_value(value: str) -> str:
-    """Strip whitespace and unquote matching outer single/double quotes.
+    """Strip whitespace, compose-style trailing comments, then outer quotes.
 
     Also unescapes \\" → " so repeated _set_kv calls are idempotent
     (Codex P2: quote escaping must not accumulate on re-runs).
     """
-    value = value.strip()
+    value = strip_inline_comment(value.strip())
     if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
         value = value[1:-1].strip()
     # Unescape any backslash-escaped quotes from prior _set_kv runs
