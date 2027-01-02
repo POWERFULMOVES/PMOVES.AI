@@ -70,22 +70,23 @@ def test_audit_json_mode_emits_summary() -> None:
 
 @pytest.mark.skipif(not SCRIPT.exists(), reason="audit script not present")
 def test_cards_summary_active_count_matches_seed() -> None:
-    """Snapshot of active cards (refreshed 2026-12-19: 29 -> 30).
+    """Snapshot of active cards (refreshed 2027-01-01: 30 -> 31).
 
     The previous snapshot (23 active / 14 agent) had already drifted by five
     active cards on main before this change; main now carries 28 active cards
     and 17 agent-role cards. The 2026-12-18 Mavis passport card ...0057 adds
     one more agent card, bringing active to 29 and agent to 18. The
     spark-opencode card ...0058 (PR #3588) adds one more agent card, bringing
-    active to 30 and agent to 19.
+    active to 30 and agent to 19. The knuckles-crush card ...0059 adds one
+    more agent card, bringing active to 31 and agent to 20.
     """
     _run_audit()
     data = json.loads(DRIFT_REPORT.read_text(encoding="utf-8"))
-    assert data["cards_summary"]["active"] == 30
+    assert data["cards_summary"]["active"] == 31
     by_role = data["cards_summary"]["by_role"]
     assert by_role.get("operator") == 1
-    # 17 agent cards + mavis (...0057) + spark-opencode (...0058)
-    assert by_role.get("agent") == 19
+    # 17 agent cards + mavis (...0057) + spark-opencode (...0058) + knuckles-crush (...0059)
+    assert by_role.get("agent") == 20
     assert by_role.get("service-account") == 1
     assert by_role.get("runner") == 5
     assert by_role.get("ci-bot") == 1
