@@ -17,6 +17,7 @@ Primary convergence record lives at:
 - `pmoves/configs/tac_trees/node-hermes-agent.tac.yaml` (HERMES Agent integration TAC roadmap)
 - `.claude/agents/hermes-agent.md` (Three-Body Delivery Body agent definition for Hermes Agent)
 - `.claude/skills/hermes-agent-integration/SKILL.md` (Operator skill for launching/managing Hermes gateway)
+- `pmoves/docs/reviews/A0_DARKXSIDE_INSTANCE_REVIEW_2026-12-13.md` (point-in-time review of the old DARKXSIDE A0 instance: PR material rescue, verdicts, measured preset drift, convergence layers. D44, 2026-12-13)
 
 All agents entering PMOVES lanes should read that file first, then claim work before edits.
 

@@ -28,6 +28,7 @@
 | Doc | Path | Role | Freshness budget |
 |-----|------|------|------------------|
 | Known Roads + dev patterns | [`.claude/PATTERNS.md`](./.claude/PATTERNS.md) | CHIT, skill pairings, hook recovery, debug recipes | 30d / P2 |
+| A0 DARKXSIDE instance review | [`pmoves/docs/reviews/A0_DARKXSIDE_INSTANCE_REVIEW_2026-12-13.md`](./pmoves/docs/reviews/A0_DARKXSIDE_INSTANCE_REVIEW_2026-12-13.md) | Point-in-time: PR material rescue, verdicts, measured preset drift, convergence layers (D44) | 30d / P2 |
 | Pinokio launcher guide | [`.claude/PINOKIO_LAUNCHER_GUIDE.md`](./.claude/PINOKIO_LAUNCHER_GUIDE.md) | On-demand for `D:\pinokio\` work | 60d / INFO |
 | Harness overlay map | [`pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md`](./pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md) | Per-harness native surface vs PMOVES overlay seam; check BEFORE writing a launcher, cite in the PR | 30d / P2 |
 | Danger Room anti-patterns | [`pmoves/docs/danger-room/anti-patterns.md`](./pmoves/docs/danger-room/anti-patterns.md) | Room catalog + matching index (`overlay-paper-over` et al.); reviewer surfaces point here | 60d / P2 |
