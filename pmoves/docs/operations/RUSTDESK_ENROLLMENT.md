@@ -22,7 +22,7 @@ You already have the server host + key, so skip the token and pass them directly
 Retrieve the server values (from any Tailscale-enrolled box):
 ```bash
 HOST=pmoves-kvm2                                              # Tailscale hostname (fleet)
-KEY=$(ssh root@pmoves-kvm2 "cat /root/id_ed25519.pub")       # server public key
+KEY=$(ssh root@pmoves-kvm2 "cat /opt/rustdesk-server/id_ed25519.pub")       # server public key
 ```
 
 **Linux / macOS node** (run on the node; use sudo if RustDesk runs as a systemd service):

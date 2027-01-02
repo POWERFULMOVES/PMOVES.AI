@@ -18,7 +18,7 @@ Canonical operator runbook: `pmoves/docs/operations/FLEET_REMOTE_ACCESS_RUNBOOK.
 
 **Retrieve public IP:** `ssh root@pmoves-kvm2 "curl -sf ifconfig.me"` (needed for hbbs `-r` flag and client config)
 
-**Retrieve relay key:** `ssh root@pmoves-kvm2 "cat /root/id_ed25519.pub"` (distribute to fleet clients via secure channel)
+**Retrieve relay key:** `ssh root@pmoves-kvm2 "cat /opt/rustdesk-server/id_ed25519.pub"` (distribute to fleet clients via secure channel)
 
 ---
 
@@ -88,7 +88,7 @@ All other ports are denied by default.
 
 1. Open RustDesk → Settings → Network
 2. Set **ID Server:** `pmoves-kvm2` (Tailscale hostname resolves on enrolled nodes)
-3. Set **Key:** `<RUSTDESK_KEY>` — retrieve via `ssh root@pmoves-kvm2 "cat /root/id_ed25519.pub"`
+3. Set **Key:** `<RUSTDESK_KEY>` — retrieve via `ssh root@pmoves-kvm2 "cat /opt/rustdesk-server/id_ed25519.pub"`
 4. Leave Relay Server blank (server auto-relays via `-r` flag)
 
 **Non-Tailscale clients (external):** use the KVM2 public IP (`ssh root@pmoves-kvm2 "curl -sf ifconfig.me"`) as ID Server.
@@ -121,7 +121,7 @@ This script:
 To regenerate the QR locally:
 ```bash
 KVM2_IP=$(ssh root@pmoves-kvm2 "curl -sf ifconfig.me")
-KVM2_KEY=$(ssh root@pmoves-kvm2 "cat /root/id_ed25519.pub")
+KVM2_KEY=$(ssh root@pmoves-kvm2 "cat /opt/rustdesk-server/id_ed25519.pub")
 python -c "
 import qrcode, json, os
 ip = os.environ['KVM2_IP']; key = os.environ['KVM2_KEY']
@@ -159,7 +159,7 @@ SSH hostname for all KVM2 operations: `root@pmoves-kvm2` (Tailscale — no raw I
 ```bash
 # Get KVM2 public IP first (use pmoves-kvm2 Tailscale hostname for SSH)
 KVM2_IP=$(ssh root@pmoves-kvm2 "curl -sf ifconfig.me")
-KVM2_KEY=$(ssh root@pmoves-kvm2 "cat /root/id_ed25519.pub")
+KVM2_KEY=$(ssh root@pmoves-kvm2 "cat /opt/rustdesk-server/id_ed25519.pub")
 
 # Owner device (full access, 5-minute window)
 RUSTDESK_RELAY_HOST=$KVM2_IP RUSTDESK_PUBLIC_KEY=$KVM2_KEY CHIT_PASSPHRASE=<secret> \
