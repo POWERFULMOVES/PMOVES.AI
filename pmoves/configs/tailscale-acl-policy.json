@@ -226,11 +226,15 @@
     {"src": "tag:pmoves", "accept": ["tag:pmoves:22", "tag:pmoves:4222"]},
     // T2 — user-identity gap (the 2026-09-09 spark denial, encoded): plain
     // member users (user-authenticated devices with no admin/owner role and no
-    // fleet tag) must NOT reach fleet SSH or fleet ports. The elder-melchor
-    // Windows node presents exactly this identity class (per-node user login,
-    // not tag-authenticated) — which is why its spark SSH was denied while
-    // tagged spark was allowed. If the operator ever grants member access
-    // deliberately, this test breaks and forces the review.
+    // fleet tag) must NOT reach fleet SSH or fleet ports. The historical
+    // example was the elder-melchor Windows node while it was untagged (its
+    // 2026-09-09 spark denial motivated this test). It has since been
+    // fleet-tagged — tag:gpu + tag:lab + tag:pmoves, per the 2026-10-30
+    // tailnet device inventory — so it no longer presents this identity
+    // class, and is now a tag:gpu destination in the partner/guest rules
+    // above. This test now guards any FUTURE user-authenticated untagged
+    // device. If the operator ever grants member access deliberately, this
+    // test breaks and forces the review.
     {"src": "russellrich44@gmail.com", "deny": ["tag:pmoves:22", "tag:vps:4222"]},
     // T3 — partner is scoped: inference ports only, no fleet SSH.
     {"src": "tag:partner", "accept": ["tag:gpu:3030", "tag:gpu:8080", "tag:gpu:8081"]},
