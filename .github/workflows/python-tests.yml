@@ -46,6 +46,27 @@ name: Python Tests
 # and it was not previously a trigger.
 #
 # The pairing is enforced by pmoves/tests/test_python_tests_workflow_scope.py.
+#
+# THE LIST ABOVE IS NOT THE WHOLE STORY (2026-12-21). The pytest invocation at the
+# bottom names 12 of the 33 `pmoves/services/*/tests` directories by hand and
+# `--ignore`s a 13th, so the other 20 were never collected here, and nothing said
+# so. Two additions:
+#
+#   * "Service test collection gate" (last step of `tests`) runs
+#     pmoves/tools/service_test_gate.py. It FAILS when a service has tests but no
+#     locked test cassette and is not declared as a gap, and when a cassette suite
+#     does not collect in the environment built from its own lock. With
+#     --probe-gaps it also collects the gap suites in this job's union env and
+#     PRINTS what each one is missing, so an untargeted suite is visible rather
+#     than absent.
+#   * `submodule-tests` runs the Python suite of a submodule at its pinned commit.
+#     PMOVES-Spark-VSS/services/agent (137 files) is invisible to every other
+#     PMOVES.AI gate: this workflow and merge-gate.yml both check out with
+#     `submodules: false`, so the directory is empty and pytest_ratchet.py
+#     discovers none of its files.
+#
+# Their triggers follow the same rule as the rest of this file -- a path is listed
+# only if the job runs something that reads it.
 
 on:
   push:
@@ -62,6 +83,12 @@ on:
       - 'pmoves/tests/conftest.py'
       - 'pmoves/pyproject.toml'
       - '.github/workflows/python-tests.yml'
+      # Read by the "Service test collection gate" step: the gate, and every
+      # service's test cassette.
+      - 'pmoves/tools/service_test_gate.py'
+      - 'pmoves/services/**/requirements-dev.*'
+      # The gitlink: `submodule-tests` checks it out and runs what it pins.
+      - 'PMOVES-Spark-VSS'
   pull_request:
     branches: [main, PMOVES.AI-Edition-Hardened]
     paths:
@@ -72,6 +99,9 @@ on:
       - 'pmoves/tests/conftest.py'
       - 'pmoves/pyproject.toml'
       - '.github/workflows/python-tests.yml'
+      - 'pmoves/tools/service_test_gate.py'
+      - 'pmoves/services/**/requirements-dev.*'
+      - 'PMOVES-Spark-VSS'
   workflow_dispatch:
 
 concurrency:
@@ -267,3 +297,99 @@ jobs:
             pmoves/services/jellyfin-bridge/tests \
             --ignore=pmoves/services/media-audio/tests \
             --ignore=pmoves/services/media-video/tests
+
+      - name: Install uv (pinned)
+        # The gate builds each service's test environment from that service's
+        # committed lock. pypi.org and files.pythonhosted.org are on the allowlist;
+        # a managed Python, if one is downloaded, comes from github.com.
+        run: python -m pip install "uv==0.12.18"
+
+      - name: Service test collection gate
+        # tools/service_test_gate.py, in three parts:
+        #   DECLARED  every pmoves/services/*/tests carries requirements-dev.txt +
+        #             requirements-dev.lock, or is listed in the tool's KNOWN_GAPS --
+        #             a list that may only shrink. A new suite with undeclared
+        #             dependencies fails here, in the job that used to skip it.
+        #   CHECKED   each cassette suite is built FROM ITS LOCK (uv venv + uv pip
+        #             sync, cached by lock hash) and must collect: pytest exit 0 and
+        #             at least one test. A missing dependency is a red build.
+        #   REPORTED  --probe-gaps collects the gap suites in THIS job's union
+        #             environment and prints, per suite, what it is missing.
+        #             --check-locks asserts each lock still satisfies its
+        #             requirements file.
+        run: python pmoves/tools/service_test_gate.py --probe-gaps --check-locks
+
+  submodule-tests:
+    # A submodule's Python suite, run at the commit the gitlink pins.
+    #
+    # This is the only PMOVES.AI job that executes any of PMOVES-Spark-VSS's 137
+    # test files. `tests` above and merge-gate.yml's `python-tests` both run on a
+    # checkout with `submodules: false`, so the directory is empty there and
+    # pytest_ratchet.py -- which rglobs test_*.py from the repo root -- finds
+    # nothing in it. The submodule's own CI does run the suite, but only on push
+    # to main / develop (its ci.yml), not on PMOVES.AI-Edition-Hardened, the branch
+    # .gitmodules says it tracks.
+    #
+    # The command is the submodule's own (ci.yml "Install dev dependencies"):
+    # `uv sync --group dev --frozen`, into a cache directory outside the tree.
+    # The gate asserts the checkout is at the pin and that the suite collects --
+    # a collection or import error fails the job -- and then runs it with
+    # upstream's marker filter.
+    name: submodule tests (${{ matrix.submodule }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        submodule: [PMOVES-Spark-VSS]
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2
+        with:
+          egress-policy: audit
+          # pypi.nvidia.com and download.pytorch.org are the project's own
+          # package indexes (services/agent/pyproject.toml, [tool.uv.index]).
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            pypi.org:443
+            files.pythonhosted.org:443
+            pypi.nvidia.com:443
+            download.pytorch.org:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the submodule at its pinned commit (this one only, shallow)
+        # Not `submodules: recursive` on the checkout: measured on PR #3482, that
+        # clones all 84 submodules at full history and timed out at 45 minutes.
+        run: git submodule update --init --depth 1 "${{ matrix.submodule }}"
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          # services/agent requires >=3.13,<3.15.
+          python-version: '3.13'
+
+      - name: Install pycairo's system build dependencies
+        # The same two packages the submodule's own ci.yml installs before
+        # `uv sync`: xhtml2pdf -> svglib -> rlpycairo -> pycairo, which ships no
+        # wheels and builds from source. Without them the sync fails.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libcairo2-dev pkg-config
+
+      - name: Install uv (pinned)
+        run: python -m pip install "uv==0.12.18"
+
+      - name: Collection gate, then the suite
+        # No --check-locks here, on purpose. `uv lock --check` has to reach every
+        # index the project declares, and one of them (urm.nvidia.com, for the
+        # eval-only nvdataset) is not publicly reachable; on a cold runner that
+        # is a false red about a lock that is upstream's to keep current.
+        # `make -C pmoves submodule-test-collect` runs it where the cache is warm.
+        env:
+          # Upstream's own filter (ci.yml "pytest"): slow and integration tests
+          # need services this job does not have.
+          PYTEST_ARGS: -m "not slow and not integration"
+        run: python pmoves/tools/service_test_gate.py --submodule "${{ matrix.submodule }}" --run
