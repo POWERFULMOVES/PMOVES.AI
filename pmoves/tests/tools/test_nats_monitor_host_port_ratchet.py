@@ -85,6 +85,10 @@ ALLOWLIST = {
         "pmoves/docs/specs/mesh-live-collaboration-layer-plan-2026-08-08.md",
         "z890 could not reach `localhost:8222`",
     ): "dated plan quoting a 2026-08-08 observation; history, not instruction",
+    (
+        "pmoves/docs/operations/NATS_BROKER_CREDENTIAL_ROTATION_RUNBOOK.md",
+        "docker exec pmoves-nats-1 wget -qO- 'http://localhost:8222/connz?limit=1024'",
+    ): "runs through docker exec inside the broker container, where 8222 is correct",
 }
 
 
