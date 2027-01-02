@@ -23,3 +23,61 @@ services:
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
+
+  # vllm serving lane (registry slot: vllm-orchestrator, host 8117).
+  # ARM64/GB10 (DGX Spark): use the NGC build.nvidia.com/spark/vllm image via
+  # VLLM_IMAGE - the CUDA-on-ARM build. AMD nodes: the ROCm vllm image + the
+  # amd-voice device override pattern (/dev/kfd + /dev/dri) instead of the
+  # NVIDIA device reservation. Model served is registry-driven: VLLM_MODEL
+  # (defaults to the spark profile's P0 brain). Ollama stays the primary
+  # serving path on this node; vllm is the high-throughput/NVFP4 lane.
+  vllm:
+    profiles: ["gpu"]
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
+    container_name: pmoves-vllm
+    restart: unless-stopped
+    # The NGC vLLM entrypoint already prepends `vllm serve` - a command list
+    # that repeats it is passed as unrecognized arguments to the inner vllm
+    # (measured live on spark). Bare serve flags only.
+    command:
+      - --host=0.0.0.0
+      - --port=8000
+      - --model=${VLLM_MODEL:-Qwen/Qwen3-30B-A3B-Instruct-2507}
+      # Coexist with the rest of the node on unified memory: 0.9 demands the
+      # whole device (fails when anything else is resident); weights alone are
+      # ~57G of the 121G, so KV cache needs headroom above the 0.45 that fit
+      # the download but not the serve.
+      - --gpu-memory-utilization=${VLLM_GPU_MEM_UTIL:-0.6}
+      # 262k max seq len demands 24G KV (exceeds the 13.8G the 0.6 utilization
+      # yields after the 57G weights); 32k covers the serving lane use cases.
+      - --max-model-len=${VLLM_MAX_MODEL_LEN:-32768}
+    ipc: host
+    ulimits:
+      memlock: -1
+      stack: 67108864
+    ports:
+      - ${VLLM_BIND:-127.0.0.1}:${VLLM_PORT:-8117}:8000
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - HF_TOKEN=${HF_TOKEN:-}
+    volumes:
+      - ${VLLM_HF_CACHE_DIR:-./data/vllm/hf-cache}:/root/.cache/huggingface
+      - ${VLLM_MODELS_DIR:-./data/vllm/models}:/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - capabilities: ["gpu"]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8000/health\", timeout=5)'"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 600s
+    networks:
+      - pmoves_api
+      # Egress lane for model pulls (HF). pmoves_api is internal by design;
+      # pmoves_public is the sanctioned egress network per the silent-bind tier
+      # decision (see AGNOTE4482PHI.t1.md silent-bind remediation).
+      - pmoves_public
