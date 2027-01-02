@@ -101,6 +101,10 @@ EXPECTED_STREAMS: List[ExpectedStream] = [
         ("mesh.node.announce.>", "compute.nodes.>"),
         "limits",
     ),
+    # Signed CHIT events (chit.signed.v1 from sign-trail, chit.economics.*).
+    # Sovereign-node spec 2026-12-01. Until nats-init re-runs on a node, this
+    # row reports MISSING there -- that is the true state, not a guard bug.
+    ExpectedStream("CHIT", ("chit.>",), "limits"),
 ]
 
 # Streams the validator does NOT require (control-plane / p7.* / voice.*) — present
