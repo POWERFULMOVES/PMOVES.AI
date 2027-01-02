@@ -15,7 +15,7 @@ requests. Scaffold phase per CLAIM 2026-10-11T09:25:00Z (register:
 
 | Var | Purpose |
 | --- | --- |
-| `default` param on `build_route()` | fallback engine when no hint/keyword matches (code param, not env var) |
+| `VOICE_ROUTER_DEFAULT_ENGINE` | fallback engine when no hint/keyword matches |
 | `OMNIVOICE_BASE_URL` / `OMNIVOICE_API_KEY` | OmniVoice endpoint + key |
 | `FLUTE_BASE_URL` / `FLUTE_API_KEY` | Flute relay endpoint + key |
 | `UTTS_BASE_URL` / `UTTS_API_KEY` | Ultimate TTS Studio endpoint + key |
@@ -23,5 +23,5 @@ requests. Scaffold phase per CLAIM 2026-10-11T09:25:00Z (register:
 ## Tests
 
 ```bash
-python -m pytest pmoves_voice_router/tests -q  # from repo root; conftest bootstraps sys.path
+/opt/venv/bin/python -m pytest pmoves_voice_router/tests -q
 ```

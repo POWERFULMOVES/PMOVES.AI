@@ -14,7 +14,7 @@ def build_flute_request(
     """Build a Flute relay speak request (pure builder, no network)."""
     if not text:
         raise ValueError("text is required")
-    url = (base_url or "http://flute.invalid").rstrip("/") + DEFAULT_PATH
+    url = (base_url or "http://flute.invalid") + DEFAULT_PATH
     accept = "text/event-stream" if stream else "audio/wav"
     return {
         "method": "POST",
