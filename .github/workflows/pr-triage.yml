@@ -1,17 +1,24 @@
 # PR Triage — path-based labels + CHIT control-body routing
 # (P0 Automated PR Triage, ARCHON_ENHANCEMENT_ROADMAP §4).
 #
-# SECURITY: runs on pull_request_target so fork PRs get labeled too — the
-# token is therefore writable, so this workflow must NEVER check out or
-# execute PR head code (same stance as dependabot-auto-merge.yml). Both jobs
-# are metadata-only: actions/labeler reads changed-file NAMES via the API,
-# and the routing job posts a single advisory comment. Advisory only — the
-# blocking CHIT gate remains chit-contract.yml.
+# TRIGGER: `pull_request`, NOT `pull_request_target`. Since 2026-12-02 GitHub
+# blocks pull_request_target by default in public repositories; every run of
+# this workflow ended in startup_failure from 2026-12-03 00:25Z with no job
+# started (about 180 failure alerts on open PR branches). On `pull_request`
+# the token honours the `permissions:` block below for same-repo branches, but
+# is read-only for fork PRs, so the label job is skipped for forks rather than
+# failing. Fork PRs go unlabeled; to label them again, re-allow this file in the
+# repo's Actions event policy and switch the trigger back.
+#
+# SECURITY: both jobs stay metadata-only and must NEVER check out or execute PR
+# head code: actions/labeler reads changed-file NAMES via the API, and the
+# routing job posts a single advisory comment. Advisory only — the blocking
+# CHIT gate remains chit-contract.yml.
 
 name: PR Triage
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -26,6 +33,8 @@ concurrency:
 jobs:
   label:
     name: pr-triage
+    # Fork PRs get a read-only token on `pull_request`; skip instead of failing.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
