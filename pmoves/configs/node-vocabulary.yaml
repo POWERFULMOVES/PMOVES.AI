@@ -39,6 +39,16 @@ version: 1
 # DELIBERATELY ABSENT -- crush_glm52 still signs as the nodeless `crush` card,
 # and choosing between that and a new knuckles-crush card is unmeasured.
 #
+# minimax-code on 5090 RESOLVED 2026-12-18: 5090's `minimax-code` carries
+# cipher_agent_id `mavis` (card 00000000-0000-4000-8000-000000000057, registry
+# key mavis), declared in #3596. This is the one passport identity whose card
+# and registry key share a spelling (test_node_identity.PASSPORT_IDENTITIES).
+# The launcher binding landed in #3602: deploy/provision/minimax-pmoves.{sh,ps1}
+# call pm_node_identity with harness minimax-code. Operator approval: the
+# operator confirmed on 2026-12-19 that the passport was approved in the 5090
+# on-node session that declared it; the original approval line is still to be
+# quoted from that session.
+#
 # NAMING RULE FOR EVERY AGInTZ ON PMOVES.AI (operator, 2026-10-11): the FULL
 # ident carries PMOVES -- PMOVES-<NODE>-<HARNESS> -- the "PMOVES-approved"
 # stamp that goes with a minted token and a passport (AGInT passport design,
