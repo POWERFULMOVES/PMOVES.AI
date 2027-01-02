@@ -32,6 +32,7 @@
 | Harness overlay map | [`pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md`](./pmoves/docs/TAC/TAC_HARNESS_OVERLAY_MAP.md) | Per-harness native surface vs PMOVES overlay seam; check BEFORE writing a launcher, cite in the PR | 30d / P2 |
 | Danger Room anti-patterns | [`pmoves/docs/danger-room/anti-patterns.md`](./pmoves/docs/danger-room/anti-patterns.md) | Room catalog + matching index (`overlay-paper-over` et al.); reviewer surfaces point here | 60d / P2 |
 | TAC integration topology | [`pmoves/docs/TAC/TAC_INTEGRATION_TOPOLOGY.md`](./pmoves/docs/TAC/TAC_INTEGRATION_TOPOLOGY.md) | Index of TAC trees + cross-repo integration points (refresh pending after #3345; Jev plugins not yet indexed) | 90d / P2 |
+| Pytest ratchet burn-down ledger | [`pmoves/docs/audit/PYTEST_RATCHET_BURNDOWN_2027-01-01.md`](./pmoves/docs/audit/PYTEST_RATCHET_BURNDOWN_2027-01-01.md) | Complete 163-entry catalog & 4-wave burn-down tracker for `pmoves/configs/pytest_ratchet/_known_failures.yaml` (Path A companion to #3672) | 30d / P2 |
 
 ## Tier 3 — Architecture thesis (slow-changing)
 
