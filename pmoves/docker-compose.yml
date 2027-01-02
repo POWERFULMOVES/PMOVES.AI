@@ -1505,7 +1505,8 @@ services:
       resources:
         limits:
           cpus: '0.5'
-          memory: 256M
+          # Phase 2 (2026-12-29): peak reached the 256M cap and 144 MB sat in swap.
+          memory: 512M
   qdrant:
     # Graceful stop: Segment flush.
     stop_grace_period: 30s
@@ -2277,7 +2278,8 @@ services:
       resources:
         limits:
           cpus: '1.0'
-          memory: 512M
+          # Phase 2 (2026-12-29): peak reached the 512M cap and 432 MB sat in swap.
+          memory: 1G
   spark-shape-worker:
     <<: *tier-worker-hardened
     build: ./services/spark-shape-worker
@@ -4406,6 +4408,11 @@ services:
     image: pmoves-openroom:latest
     container_name: pmoves-openroom
     restart: unless-stopped
+    # Phase 2 (2026-12-29): was unbounded; measured cgroup peak 19 MB.
+    deploy:
+      resources:
+        limits:
+          memory: 512M
     volumes:
     - ./config/rooms:/etc/pmoves/rooms:ro
     ports:
@@ -5135,7 +5142,7 @@ services:
     healthcheck:
       test:
       - CMD-SHELL
-      - wget --spider --tries=1 --timeout=5 http://$${CLICKHOUSE_USER:-default}:$${CLICKHOUSE_PASSWORD:-}@127.0.0.1:8123/ping
+      - wget -q -O /dev/null --tries=1 --timeout=5 http://$${CLICKHOUSE_USER:-default}:$${CLICKHOUSE_PASSWORD:-}@127.0.0.1:8123/ping
       start_period: 90s
       interval: 10s
       timeout: 10s

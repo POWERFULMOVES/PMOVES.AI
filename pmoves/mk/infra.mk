@@ -887,3 +887,36 @@ svc-status: ## Show compose status for one service. Usage: make svc-status SVC=f
 .PHONY: room-catalog-stage-check
 room-catalog-stage-check: ## Assert every catalog current_stage was earned (P7 receipt) or matches its manifest
 	@python scripts/validate_room_catalog.py
+
+
+# ── ClickHouse post-deploy (fleet, 2026-12-29) ──────────────────────
+# The drop-in config/clickhouse/pmoves-system-log-limits.xml disables
+# metric_log with remove="1". That stops NEW writes but leaves the old
+# table in place, and its TTL-expired merges are forced to the Horizontal
+# algorithm and fail with MEMORY_LIMIT_EXCEEDED until someone drops it
+# once after the restart (source lines in the drop-in comment). Making
+# that step a target is what keeps it from being forgotten on the next
+# node. Idempotent: run after every ClickHouse (re)deploy.
+.PHONY: clickhouse-post-deploy
+clickhouse-post-deploy: ## Finish a ClickHouse (re)deploy: drop the disabled system.metric_log, fail on orphan _N system log tables, print the effective memory cap
+	@echo "== clickhouse-post-deploy =="
+	@$(DC) --profile tensorzero exec -T tensorzero-clickhouse clickhouse-client -q "DROP TABLE IF EXISTS system.metric_log"
+	@$(DC) --profile tensorzero exec -T tensorzero-clickhouse clickhouse-client -q "SELECT throwIf(count() > 0, 'orphaned system.*_log_N tables present; drop them by hand (see drop-in note)') FROM system.tables WHERE database = 'system' AND match(name, '_[0-9]+$$') FORMAT Null"
+	@echo "orphan system log tables: none"
+	@$(DC) --profile tensorzero exec -T tensorzero-clickhouse clickhouse-client -q "SELECT 'max_server_memory_usage', formatReadableSize(toUInt64OrZero(value)) FROM system.server_settings WHERE name = 'max_server_memory_usage' FORMAT TSV"
+
+
+# ── GPU lane start order (2026-12-29) ───────────────────────────────
+# No compose file orders pmoves-ollama after gpu-orchestrator, and on AMD the
+# orchestrator sits behind the gpu profile, so a depends_on across profiles
+# would make `up` fail on nodes that do not enable it. The order is this
+# target instead: nats, gpu-orchestrator, wait for its health, pmoves-ollama.
+# AMD nodes append the overlay:
+#   make gpu-lane-up STACK_FILES="$(STACK_FILES) -f docker-compose.amd.yml"
+.PHONY: gpu-lane-up
+gpu-lane-up: ## Start the local GPU lane in order: nats, gpu-orchestrator (wait healthy), pmoves-ollama
+	@echo "== gpu-lane-up =="
+	@$(DC) --profile gpu up -d --no-deps nats
+	@$(DC) --profile gpu up -d --no-deps gpu-orchestrator
+	@s=; for i in $$(seq 1 60); do s=$$($(DC) --profile gpu ps --format "{{.Health}}" gpu-orchestrator 2>/dev/null | head -1); [ "$$s" = healthy ] && break; sleep 3; done; echo "gpu-orchestrator health=$$s"; [ "$$s" = healthy ] || { echo "gpu-orchestrator not healthy; pmoves-ollama not started"; exit 1; }
+	@$(DC) --profile gpu up -d --no-deps pmoves-ollama

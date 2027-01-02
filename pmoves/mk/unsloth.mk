@@ -1,7 +1,7 @@
 # unsloth.mk — Unsloth fine-tuning and model distillation targets
 # For DGX Spark (128GB) and 5090 (32GB) nodes.
 
-.PHONY: unsloth-finetune unsloth-status unsloth-upload unsloth-list-adapters
+.PHONY: unsloth-finetune unsloth-install unsloth-status unsloth-upload unsloth-list-adapters
 
 UNSLOTH_MODEL ?= unsloth/gemma-4-31B-it
 UNSLOTH_DATASET ?= DARKXSIDE/pmoves-agent-traces
@@ -15,6 +15,12 @@ unsloth-finetune: ## Fine-tune a LoRA adapter with Unsloth
 	  --dataset $(UNSLOTH_DATASET) \
 	  --output $(UNSLOTH_OUTPUT) \
 	  --rank $(UNSLOTH_RANK)
+
+unsloth-install: ## Install Unsloth into the bring-up venv (uv pip, never pip; GPU node required)
+	@test -x .venv-pmoves/bin/python || { echo "ERROR: pmoves/.venv-pmoves missing. Run: make -C pmoves venv"; exit 1; }
+	@which uv >/dev/null 2>&1 || { echo "ERROR: uv not on PATH. Install: curl -LsSf https://astral.sh/uv/install.sh | sh"; exit 1; }
+	uv pip install --python .venv-pmoves/bin/python unsloth
+	@echo "Unsloth installed. Verify: make -C pmoves unsloth-status"
 
 unsloth-status: ## Check Unsloth installation + GPU readiness
 	@python3 -c "import unsloth; print('Unsloth:', unsloth.__version__)" 2>/dev/null || echo "Unsloth not installed"

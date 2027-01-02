@@ -40,7 +40,8 @@ services:
         reservations:
           devices: !reset []
         limits:
-          memory: 16G
+          # Phase 2 (2026-12-29): 16G was a guess; measured cgroup peak 3138 MB.
+          memory: 8G
           cpus: '8.0'
     devices:
     - /dev/kfd:/dev/kfd

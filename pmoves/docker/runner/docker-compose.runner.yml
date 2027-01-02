@@ -25,6 +25,12 @@
 x-runner-base: &runner-base
   image: myoung34/github-runner:ubuntu-jammy
   restart: unless-stopped
+  # Phase 2 (2026-12-29): was unbounded. The runner process peaks under 400 MB;
+  # job workloads run in sibling containers through the docker socket, not here.
+  deploy:
+    resources:
+      limits:
+        memory: 4G
   network_mode: host
   extra_hosts:
     - "host.docker.internal:host-gateway"

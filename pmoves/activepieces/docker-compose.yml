@@ -24,6 +24,11 @@ services:
   activepieces-app:
     image: *ap-image
     restart: unless-stopped
+    # Phase 2 (2026-12-29): was unbounded; measured cgroup peak 692 MB.
+    deploy:
+      resources:
+        limits:
+          memory: 2G
     ports:
       - "${AP_BIND:-127.0.0.1}:${AP_APP_PORT:-8087}:80"
     environment:
@@ -62,6 +67,11 @@ services:
   activepieces-worker:
     image: *ap-image
     restart: unless-stopped
+    # Phase 2 (2026-12-29): was unbounded; measured cgroup peak 244 MB.
+    deploy:
+      resources:
+        limits:
+          memory: 1G
     environment:
       AP_CONTAINER_TYPE: WORKER
       AP_ENGINE_EXECUTABLE_PATH: dist/packages/engine/main.js
@@ -89,6 +99,11 @@ services:
   activepieces-postgres:
     image: pgvector/pgvector:0.8.0-pg14
     restart: unless-stopped
+    # Phase 2 (2026-12-29): was unbounded; measured cgroup peak 119 MB.
+    deploy:
+      resources:
+        limits:
+          memory: 1G
     environment:
       POSTGRES_DB: ${AP_POSTGRES_DATABASE:-activepieces}
       POSTGRES_USER: ${AP_POSTGRES_USERNAME:-activepieces}
@@ -106,6 +121,11 @@ services:
   activepieces-redis:
     image: redis:7.0.7
     restart: unless-stopped
+    # Phase 2 (2026-12-29): was unbounded; measured cgroup peak 5 MB.
+    deploy:
+      resources:
+        limits:
+          memory: 512M
     command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
     volumes:
       - activepieces-redis-data:/data

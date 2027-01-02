@@ -13,8 +13,15 @@
   runs TensorZero + ClickHouse.
 -->
 <clickhouse>
+    <!-- Phase 0 (2026-12-29): bind the on-disk logs. The healthcheck flood
+         (fixed in compose the same day: the spider probe was replaced by a
+         real GET to /ping) filled 2 x 726 MB in 11 days under the image
+         default of 1000M x 10, i.e. up to 20 GB inside the container
+         writable layer on a 98 percent full disk. -->
     <logger>
         <level>warning</level>
+        <size>100M</size>
+        <count>3</count>
     </logger>
     <text_log>
         <level>warning</level>

@@ -32,3 +32,53 @@ services:
     # reservation since #3358); reset it so container creation does not fail
     # on a host with no nvidia runtime installed.
     runtime: !reset null
+
+  # gpu-orchestrator: base service (docker-compose.media.yml:731) reserves
+  # `driver: nvidia` and sets NVIDIA_VISIBLE_DEVICES=all. Measured on the B850
+  # (RDNA4) node 2026-12-28: no nvidia-smi, no pynvml, rocm-smi present -- the
+  # container cannot schedule with the nvidia reservation at all. Reset both so
+  # it runs and reads VRAM through the amdgpu sysfs path (vram_tracker).
+  # /sys must be visible for that read; the base service does not mount it.
+  gpu-orchestrator:
+    deploy:
+      resources:
+        reservations:
+          devices: !reset []
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=void
+    volumes:
+      - /sys/class/drm:/sys/class/drm:ro
+
+  # vllm: there is NO vllm service in the default stack to override. The only
+  # `vllm:` key elsewhere is a profile stub in docker-compose.vps.override.yml,
+  # and that stub declares no image either. An override for a service the base
+  # does not define makes the whole overlay invalid (service vllm has neither an
+  # image nor a build context). That is what the first cut of this block did
+  # (b9052ff8b) and why `compose config` failed whenever this file was included.
+  # On AMD, either point VLLM_BASE_URL at a vLLM endpoint that exists, or leave it
+  # and let gpu-orchestrator report vLLM as unreachable.
+
+  # pmoves-ollama: the base reserves NVIDIA and pins the CUDA build of 0.31.2.
+  # Neither works on this class: the reservation cannot schedule and the CUDA
+  # image has no ROCm runtime. Same release, ROCm build, pinned by digest; the
+  # render and kfd nodes are passed the way docker-compose.amd-voice.yml does.
+  # gfx1201 support inside this image is NOT yet verified on this node; check it
+  # after the first pull (docker run --rm --device /dev/kfd --device /dev/dri
+  # <image> rocminfo | grep gfx) before loading models.
+  # Start order lives in `make gpu-lane-up`: nats, gpu-orchestrator, pmoves-ollama.
+  pmoves-ollama:
+    image: ${PMOVES_OLLAMA_ROCM_IMAGE:-ollama/ollama:0.31.2-rocm@sha256:b718f6b4f86fe27ac36791af72edce3cc2b5b5ada5089b78efd715bd2d8851f8}
+    deploy:
+      resources:
+        reservations:
+          devices: !reset []
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    group_add:
+      - '${RENDER_GID:-110}'
+  # gpu-orchestrator / vllm / resource_detector read GPU facts through pynvml
+  # and nvidia-smi only (gpu-orchestrator/services/vram_tracker.py has an
+  # amdgpu sysfs fallback as of 2026-12-28; resource_detector/hardware.py does
+  # not yet). NVIDIA_VISIBLE_DEVICES=void above documents that no CUDA device
+  # is expected on this class.

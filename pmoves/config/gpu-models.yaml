@@ -348,6 +348,20 @@ models:
     description: "Default vLLM model"
     priority_default: 8
 
+
+  # Looped MoE model — see docs/models/LOCAL_ENGINE_STRATEGY_2026-12-28.md
+  # 12 GB is a PARTIAL-OFFLOAD lane: the model is ~3.4B active params per
+  # token, but a looped model runs each token through the same weights three
+  # times and the model card asks for 32 GB for full residency. 4-bit does not
+  # fit 12 GB, so every engine must park part of it. Do NOT serve on mainline
+  # llama.cpp (measured ~4 tok/s vs ~30 on NInfer).
+  - id: "inkling-2-mini"
+    provider: vllm
+    vram_mb: 32768
+    description: "Inkling 2 Mini (looped MoE, ~3.4B active/token, Apache-2.0, up to 1M ctx) — full-residency figure; 12GB runs are partial offload"
+    priority_default: 6
+    quantization: "Q4"
+    context_length: 32768
 # Thresholds for automatic actions
 thresholds:
   vram_warning_percent: 80
@@ -429,3 +443,31 @@ radeon-ai-pro-r9700:
   split_mode: "row"
   cpu_companion: "AMD Ryzen 9850X3D (8C / 3D V-Cache)"
   hostname: "pmoves-rdna4"
+
+# ---------------------------------------------------------------------------
+# Local inference engine guidance (informational — NOT read by gpu-orchestrator;
+# it reads only `models`, `thresholds` and `rtx5090`). Source:
+# docs/models/LOCAL_ENGINE_STRATEGY_2026-12-28.md, derived from transcripts
+# fcujVHb1hI0 / L2ejF8OCFUo / W8MYFyGxSas (claims attributed there).
+# ---------------------------------------------------------------------------
+inference_engines:
+  looped_models:
+    # Measured on a 12 GB card, 32K context, reasoning effort none:
+    #   mainline llama.cpp ~4 tok/s | Unsloth fork ~10 | mid engine ~26 | NInfer ~30
+    # Quality on the same runs: NInfer 99, Strata 97, Unsloth fork 96, mainline 91.
+    prefer: [ninfer, strata, unsloth-fork]
+    avoid: [mainline-llama-cpp]
+    notes: >
+      Avoid mainline llama.cpp for looped models: the measured spread is ~7x.
+      The reported loops (one sentence repeated 658x/833x) were caused by GREEDY
+      decoding — temperature 0 forces the most likely token and repetition
+      becomes mathematically likely. Setting temperature to the model card's
+      recommended 1 made every loop vanish in the reporter's test.
+    greedy_decoding: forbidden
+  vram_pack_tiers:
+    # Strata pack sizing by card (the pack NAME is not the size).
+    "8gb": "never balanced (sized for ~3x larger cards; ran at ~half speed)"
+    "12gb": compact
+    "16gb": compact
+    "24gb": balanced
+    "mac_unified_16gb": compact

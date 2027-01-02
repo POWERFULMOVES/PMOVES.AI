@@ -870,7 +870,8 @@ services:
       resources:
         limits:
           cpus: '0.5'
-          memory: 256M
+          # Phase 2 (2026-12-29): peak reached the 256M cap and 144 MB sat in swap.
+          memory: 512M
   supabase-analytics:
     <<: *tier-supabase-hardened
     image: supabase/logflare:1.30.3
@@ -1347,7 +1348,7 @@ services:
     healthcheck:
       test:
       - CMD-SHELL
-      - wget --spider --tries=1 --timeout=5 http://$${CLICKHOUSE_USER:-default}:$${CLICKHOUSE_PASSWORD:-}@127.0.0.1:8123/ping
+      - wget -q -O /dev/null --tries=1 --timeout=5 http://$${CLICKHOUSE_USER:-default}:$${CLICKHOUSE_PASSWORD:-}@127.0.0.1:8123/ping
       start_period: 90s
       interval: 10s
       timeout: 10s

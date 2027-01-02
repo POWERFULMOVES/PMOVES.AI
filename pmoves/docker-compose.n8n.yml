@@ -20,6 +20,11 @@ services:
     image: pmoves/n8n:2.1.5-runtime
     container_name: pmoves-n8n
     restart: unless-stopped
+    # Phase 2 (2026-12-29): was unbounded; measured cgroup peak 762 MB.
+    deploy:
+      resources:
+        limits:
+          memory: 2G
     <<: *env-tier-worker
     environment:
       - N8N_PORT=5678

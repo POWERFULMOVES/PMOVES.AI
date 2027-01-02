@@ -216,6 +216,57 @@ host_clis:
       linux: "ships with node"
     check: "npm --version"
 
+  blood:
+    purpose: "Blood language toolchain (anomalyco/blood) — zero-unsafe systems language + self-hosting compiler. Verified 2026-12-28: release tarball blood-0.0.25-linux-x86_64.tar.gz (sha256 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84) ships `blood` 0.0.25 and `blood-dev` 0.4.0. NOTE: the per-tool install scripts on blood-lang.org/install-<tool>.sh 404 (measured 2026-12-28) — install from GitHub release assets, not the README curl lines"
+    required: false
+    install:
+      windows: "download blood-<version>-windows-x86_64.zip from https://github.com/anomalyco/blood/releases (the README's blood-lang.org/install-*.sh 404s)"
+      linux: "gh release download v0.0.25 -R anomalyco/blood -p 'blood-0.0.25-linux-x86_64.tar.gz' -p 'SHA256SUMS.txt' && sha256sum -c SHA256SUMS.txt && tar xzf blood-0.0.25-linux-x86_64.tar.gz && cp blood blood-dev ~/.local/bin/"
+    check: "blood --version"
+  crush:
+    purpose: "Charm Crush — terminal coding harness behind the crush-pmoves launcher (CRUSH.md playbook)"
+    required: false
+    install:
+      windows: "go install github.com/charmbracelet/crush@latest  # or download from github.com/charmbracelet/crush releases"
+      linux: "go install github.com/charmbracelet/crush@latest  # or download from github.com/charmbracelet/crush releases"
+    check: "crush --version"
+  hf:
+    purpose: "Hugging Face CLI (huggingface_hub[cli]) — dataset mirror/publish + model onboarding (mk/hf.mk)"
+    required: false
+    install:
+      windows: "uv pip install --python .venv-pmoves/Scripts/python.exe huggingface_hub[cli]"
+      linux: "uv pip install --python .venv-pmoves/bin/python huggingface_hub[cli]"
+    check: "hf version"
+  pinokio:
+    purpose: "Pinokio app server — per-node launcher plane. The install root is a PER-NODE value: resolve it with .claude/scripts/pinokio-root.sh, never hardcode D:/pinokio (nine call sites broke that way, 2026-09-02)"
+    required: false
+    install:
+      windows: "install Pinokio from https://pinokio.computer, then verify the root: bash .claude/scripts/pinokio-root.sh"
+      linux: "install Pinokio from https://pinokio.computer, then verify the root: bash .claude/scripts/pinokio-root.sh"
+    # No check: on purpose. Measured 2026-12-27: pinokio --version is not a
+    # version flag — it boots the app server (ELECTRON startup lines) and the
+    # doctor 10 s timeout would fire on every make cli-check. Presence is what
+    # this row validates; the install root is validated by pinokio-root.sh.
+
+python_tools:
+  # Python LIBRARIES, not host binaries. check_host_clis runs a check only
+  # after shutil.which() finds a binary, so a library listed under host_clis
+  # would be silently unvalidated forever. These are validated with
+  # make -C pmoves python-tools-check (install_tools.py --check-python-tools)
+  # against the shared bring-up venv, and installed into that venv only
+  # (uv pip install --python .venv-pmoves/bin/python ...).
+  venv: "pmoves/.venv-pmoves"
+  vllm:
+    purpose: "vLLM inference server — the VLLM_BASE_URL default (http://pmoves-vllm:8000); GPU nodes only"
+    required: false
+    install: "uv pip install --python .venv-pmoves/bin/python vllm  # CUDA node required"
+    check: "import vllm; print(vllm.__version__)"
+  unsloth:
+    purpose: "Unsloth LoRA fine-tuning (mk/unsloth.mk targets, tools/unsloth_finetune.py); GPU nodes only"
+    required: false
+    install: "make -C pmoves unsloth-install"
+    check: "import unsloth; print(getattr(unsloth, '__version__', 'installed'))"
+
 project_devtools:
   # Tools pinned by package.json (NOT host CLIs — always run via the owning
   # workspace's npm scripts so every node gets the version from ITS lockfile;
