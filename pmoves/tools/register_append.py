@@ -948,6 +948,7 @@ def amend_co_owners(owner, branch, co_owners, register=None, gate=None):
         print(new_row)
         print(f"register-append: amended line {lineno}; {len(after)} ledger rows, "
               "one row changed by insertion only.", file=sys.stderr)
+        _refresh_row_mark(target)
         return EXIT_OK
 
 
@@ -1378,6 +1379,12 @@ def sync_register(repo: Path, ref: str, apply: bool, hold: bool) -> int:
                 "PARTIAL APPLY - post-write check failed: the register is not "
                 f"HEAD{'' if hold else ' + KEEP'} byte-for-byte. The full original "
                 f"is in {pre_path}; KEEP is in {keep_path}")
+        # THE ROW MARK (see the note beside `_refresh_row_mark`). This road
+        # took lines OUT on purpose -- the dropped ones, and under --hold the
+        # KEEP ones until REAPPLY -- and every one of them is in a sidecar.
+        # Named here so the hold window is not reported as a loss; a row that
+        # was already missing before this sync stays carried and reported.
+        _refresh_row_mark(register, removed_on_purpose=_row_keys_of(m["work"]))
     print(f"register-sync: APPLIED - the working diff vs HEAD now adds "
           f"{0 if hold else n_keep} line(s) and removes 0; {n_drop} dropped"
           f"{f', {n_keep} KEEP held in the sidecar' if hold else ''}.")
@@ -1619,6 +1626,8 @@ def reapply_sidecar(repo: Path, sidecar: Path, ref: str, apply: bool,
             return EXIT_OK
         if payload:
             _append_bytes(register, payload)
+    if apply:
+        _refresh_row_mark(register)   # rows came back: the mark follows the register
     print(f"register-sync: APPLIED - appended {len(todo)} row(s).")
     return EXIT_OK
 
@@ -1669,6 +1678,208 @@ def _print_lane_delta(before: dict, after: dict) -> None:
         if was != now:
             print(f"  - `{owner}`: {was} open lane(s) before, {now} after",
                   file=sys.stderr)
+
+
+# --- row mark: make a plain-shell revert of uncommitted rows loud -------------
+#
+# THE 2026-12-24 LOSS, and why this lives here. A lane committed the working
+# register to its own feature branch from a /tmp worktree (7bec57ff9, the lane
+# behind PR 3658), then ran `git checkout -- <register>` in the main checkout.
+# Eighteen rows filed that day by every other lane left the working register;
+# git printed nothing, exited 0, and `git status` came back clean. The rows were
+# rebuilt by hand.
+#
+# The collision gate refuses exactly that command -- when it sees it. It is a
+# Claude Code PreToolUse hook, so a session that runs git through a plain shell
+# never passes through it. Measured in a scratch clone with no hook wired: seven
+# revert shapes (checkout, restore, stash, checkout -- ., reset --hard) all exit
+# 0 and none names the rows. A git-level guard was measured too and cannot
+# close this: post-checkout fires AFTER the tree is rewritten, so its exit code
+# is a message and not a block; `git reset --hard` fires no hook at all; and
+# core.hooksPath is per-checkout config that does not travel with a clone.
+#
+# So the mark is kept by the road every harness already walks. register_append,
+# register_status and the make targets above them are plain processes; nothing
+# here depends on which tool surface issued the command.
+#
+# WHAT THE MARK IS. One file per checkout, `pmoves/data/register-sync/rows.mark`
+# (that directory is gitignored and its ignore is verified before use, as the
+# sync road already does). It holds the ledger rows this checkout's WORKING
+# register carries that HEAD does not -- not a copy of the register and not a
+# second ledger. It is rewritten on every sanctioned write (claim, release,
+# note, amend, sync) from the register itself, plus any earlier-marked row that
+# is still absent from both the working register and HEAD. A lost row therefore
+# stays in the mark, and keeps being reported, until it is back in the working
+# register or in HEAD.
+#
+# WHAT IS REPORTED, AND WHERE. A marked row absent from the working register is
+# LOST. It is printed on stderr by register_append (before anything is written)
+# and by register_status, naming each row's head and the recovery roads. It is
+# REPORTED, never a refusal: a missing row is a fact about this checkout, not a
+# verdict on the row being filed, and refusing here would stop the fleet
+# claiming work because of a loss it did not cause. register_status returns 1
+# when rows are lost -- the lane verdict is unchanged, and 1 is this tool's
+# code for a finding.
+#
+# WHAT IS NOT A LOSS. Rows a sanctioned road took out on purpose: `sync` drops
+# ON-MAIN and RE-FILED rows (they are on the ref) and parks KEEP rows in a
+# sidecar until REAPPLY. Sync names them when it refreshes the mark, so the
+# hold window between `HOLD=1 APPLY=1` and `REAPPLY` does not read as a loss.
+#
+# NEVER RAISES. Same rule as `_warn_if_invisible`: it runs beside a written row,
+# and an exception here would turn an appended row into a retry that files it
+# twice. The mark is derived data; losing it costs the report, never a row.
+
+ROW_MARK_NAME = "rows.mark"
+
+
+def _repo_of(register: Path) -> Path:
+    """The checkout a register belongs to: `<repo>/pmoves/docs/AGENTS/<name>`."""
+    return register.resolve().parents[3]
+
+
+def _rows_of(data: bytes) -> list[tuple]:
+    """(key, line) for every ledger row in `data`, in order. The one reader.
+
+    Rows are compared in the sync road's MATCH form and keyed by its own
+    `_row_key` (ts, kind, owner, header branch), so a row that `amend` later
+    gave a `co-owners:` field is the row it was, and a CRLF or doubled-bullet
+    copy of a row is not a loss. A non-ledger line is never keyed and never
+    reported: nothing here guesses about a line it cannot read as a row.
+    """
+    out = []
+    for ln in _split_lines(data):
+        text = _match_form(_as_text(ln))
+        if _SYNC_ROW_RE.match(text):
+            out.append((_row_key(text) or text, ln))
+    return out
+
+
+def _row_keys_of(data: bytes) -> frozenset:
+    """Every ledger-row key in `data` -- the rows a road had before it wrote."""
+    return frozenset(k for k, _ in _rows_of(data))
+
+
+def _mark_dir(repo: Path) -> Path | None:
+    """The sidecar directory, only once git confirms it can never be committed."""
+    probe = f"{SYNC_SIDECAR_REL}/{ROW_MARK_NAME}"
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo), "check-ignore", "-q", probe],
+            capture_output=True)
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None      # not ignored, or not a checkout: no mark, no report
+    d = repo / SYNC_SIDECAR_REL
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    return d
+
+
+def _mark_state(register: Path, repo: Path) -> dict:
+    """Read the working register, HEAD and the mark; classify each marked row."""
+    state = {"register": register, "repo": repo,
+             "mark": repo / SYNC_SIDECAR_REL / ROW_MARK_NAME,
+             "lost": [], "head": set(), "head_ok": False, "ok": False}
+    try:
+        work = register.read_bytes()
+    except OSError:
+        return state            # nothing readable: no report, no write
+    state["work_rows"] = _rows_of(work)
+    work_keys = {k for k, _ in state["work_rows"]}
+    try:
+        head = _git(repo, "cat-file", "blob", f"HEAD:{REGISTER_REL}")
+        state["head"], state["head_ok"] = {k for k, _ in _rows_of(head)}, True
+    except Exception:  # noqa: BLE001 -- no commit yet, no git, no blob: unmeasured
+        state["head"], state["head_ok"] = set(), False
+    try:
+        marked = _rows_of(state["mark"].read_bytes())
+    except OSError:
+        marked = []              # no mark yet: nothing was ever recorded here
+    state["lost"] = [(k, ln) for k, ln in marked
+                     if k not in work_keys
+                     and not (state["head_ok"] and k in state["head"])]
+    state["ok"] = True
+    return state
+
+
+def _report_lost_rows(lost, where: str) -> None:
+    """Say it on stderr, name each row's head, and name the recovery roads."""
+    if not lost:
+        return
+    print(f"{where}: WARNING - {len(lost)} register row(s) recorded by this "
+          "checkout are NO LONGER in the working register. Nothing in git "
+          "reports this: a `git checkout`/`restore`/`reset`/`stash` on the "
+          "register drops them silently. The rows:", file=sys.stderr)
+    for _k, ln in lost:
+        print(f"  LOST  {_show(ln)}", file=sys.stderr)
+    print("  Recover: `git stash list` / `git stash pop` if a stash holds them; "
+          "else `git log --all -S '<row text>' -- pmoves/docs/AGENTS/"
+          "AGNOTE4482PHI.t1.md` (a lane branch usually still carries them), or "
+          "the sidecar if `register-sync HOLD=1` preceded the loss. Re-append "
+          "through `make -C pmoves register-claim`/`register-note`. Do NOT "
+          "restore or revert the register in the main checkout.", file=sys.stderr)
+
+
+def _write_mark(path: Path, lines: list[bytes]) -> None:
+    """Replace the mark atomically. It is derived data, so it is overwritten."""
+    tmp = path.with_name(f"{path.name}.tmp.{os.getpid()}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _o_binary(), 0o644)
+    try:
+        os.write(fd, b"".join(ln if ln.endswith(b"\n") else ln + b"\n"
+                              for ln in lines))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+
+
+def _refresh_row_mark(register: Path, removed_on_purpose=None) -> None:
+    """After a sanctioned write: record the working register's rows that HEAD
+    does not carry, carrying forward every earlier-marked row still absent.
+
+    UNCOMMITTED MEANS NOT IN HEAD, by row key and not by byte offset: a pull
+    that landed other rows above this checkout's own leaves the register a
+    non-prefix of HEAD, and those own rows are exactly what a later revert
+    must not lose silently.
+
+    `removed_on_purpose` names the row keys a road took OUT on purpose, and only
+    a road that removes rows passes it (`sync`): a row that was in the working
+    register and is gone after a sync was dropped or held deliberately and is
+    not carried forward. A row already absent before the write was lost by
+    something else and is carried, whatever this write does.
+
+    NEVER RAISES (see the note above this section).
+    """
+    try:
+        repo = _repo_of(register)
+        if _mark_dir(repo) is None:
+            return
+        st = _mark_state(register, repo)
+        if not st["ok"]:
+            return
+        gone = removed_on_purpose or frozenset()
+        lines = [ln for k, ln in st["work_rows"]
+                 if not (st["head_ok"] and k in st["head"])]
+        lines += [ln for k, ln in st["lost"] if k not in gone]
+        _write_mark(st["mark"], lines)
+    except Exception:  # noqa: BLE001 -- a mark failure must never cost a row
+        return
+
+
+def warn_if_rows_lost(register: Path, label: str = "register-append") -> int:
+    """Report marked rows absent from the working register; how many. Never raises."""
+    try:
+        st = _mark_state(register, _repo_of(register))
+        if st["ok"]:
+            _report_lost_rows(st["lost"], label)
+            return len(st["lost"])
+    except Exception:  # noqa: BLE001 -- the report is lost, never the row
+        pass
+    return 0
 
 
 class ArgsRefused(ValueError):
@@ -1912,6 +2123,8 @@ def _dispatch(argv: list[str] | None = None) -> int:
                   f"be loaded ({exc}); the row could not be located.",
                   file=sys.stderr)
             return EXIT_UNMEASURED
+        # The loss is named before anything is written on this road too.
+        warn_if_rows_lost(REGISTER)
         return amend_co_owners(args.owner, args.branch, args.co_owner, gate=gate)
 
     if args.scope_file:
@@ -2015,6 +2228,12 @@ def _dispatch(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return EXIT_UNMEASURED
 
+    # A LOSS IS REPORTED BEFORE ANYTHING IS WRITTEN, once. Whatever this
+    # invocation does next, the filer sees it first; the post-write refresh
+    # below keeps the lost rows carried forward in the mark.
+    if not args.dry_run:
+        warn_if_rows_lost(REGISTER)
+
     try:
         gate = _load_gate()
     except Exception as exc:  # noqa: BLE001 -- report, never guess
@@ -2032,6 +2251,7 @@ def _dispatch(argv: list[str] | None = None) -> int:
         rc = append_note(row, gate, REGISTER)
         if rc == EXIT_OK:
             _warn_if_invisible(REGISTER)
+            _refresh_row_mark(REGISTER)
         return rc
 
     # THE WHOLE TRANSACTION, UNDER ONE LOCK. Reading the register, deciding,
@@ -2080,6 +2300,7 @@ def _dispatch(argv: list[str] | None = None) -> int:
             where = REGISTER
         print(f"register-append: appended to {where}", file=sys.stderr)
         _warn_if_invisible(REGISTER)
+        _refresh_row_mark(REGISTER)
         return EXIT_OK
 
 
