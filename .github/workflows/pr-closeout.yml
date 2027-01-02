@@ -54,17 +54,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  token:
-    uses: ./.github/workflows/_app-token.yml
-    secrets: inherit
-    with:
-      repositories: ${{ github.event.repository.name }}
-      permission-contents: write
-      permission-pull-requests: write
-      permission-administration: write
-
   closeout:
-    needs: token
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
@@ -73,17 +63,39 @@ jobs:
         with:
           egress-policy: audit
 
+      # The App token is minted IN this job, not in a `token` job that calls
+      # _app-token.yml. A token cannot cross jobs: GitHub drops a job output
+      # that holds a secret ("Outputs containing secrets are redacted on the
+      # runner and not sent to GitHub Actions" -- workflow syntax docs,
+      # jobs.<job_id>.outputs), and create-github-app-token revokes the token
+      # when its own job ends. Run 50390682065 (2026-12-18) showed both: the
+      # mint job logged "Skip output 'token' since it may contain secret" and
+      # "Token revoked", and checkout failed with "Input required and not
+      # supplied: token". Same pinned action and secrets as _app-token.yml and
+      # the in-job mints in branch-protection-sync.yml.
+      - name: Mint scoped App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        with:
+          client-id: ${{ secrets.GH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GH_APP_SEC }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-administration: write
+
       - name: Checkout trusted main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 1
           persist-credentials: false
-          token: ${{ needs.token.outputs.token }}
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Audit and optionally merge exact PR head
         env:
-          GH_TOKEN: ${{ needs.token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_NUMBER: ${{ inputs.pr_number }}
           EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
           CLOSEOUT_ACTION: ${{ inputs.action }}
