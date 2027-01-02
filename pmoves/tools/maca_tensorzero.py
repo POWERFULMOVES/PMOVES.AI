@@ -101,7 +101,7 @@ class MACATensorZeroConsensus:
     """
     MACA Consensus with TensorZero LLM-backed voting.
 
-    Uses TensorZero gateway (port 3030) for:
+    Uses TensorZero gateway (container port 3000; host publishes 3030) for:
     - LLM-based consensus voting on geometric proposals
     - Structured output parsing for transformation suggestions
     - Observability via ClickHouse metrics collection
@@ -110,7 +110,9 @@ class MACATensorZeroConsensus:
         If tensorzero_url is None or "auto", the URL is resolved via:
         1. TENSORZERO_URL environment variable
         2. Service catalog (Supabase) via service registry
-        3. Docker DNS fallback (http://tensorzero:3030)
+        3. Last-resort Docker DNS fallback http://tensorzero:3000 -- does NOT
+           resolve on the current network (only `tensorzero-gateway` exists);
+           set TENSORZERO_URL, which is the working path
 
     Attributes:
         agent_id: This agent's identifier for voting
@@ -184,7 +186,7 @@ Response format (JSON):
         if tensorzero_url is None or tensorzero_url == "auto":
             tensorzero_url = os.getenv("TENSORZERO_URL")
             if not tensorzero_url:
-                tensorzero_url = get_service_url_sync("tensorzero", default_port=3030)
+                tensorzero_url = get_service_url_sync("tensorzero", default_port=3000)
 
         self._base_url = tensorzero_url.rstrip("/")
         self._client: Optional[httpx.AsyncClient] = None

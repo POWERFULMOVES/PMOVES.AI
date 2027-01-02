@@ -42,7 +42,7 @@ if not SUPABASE_KEY:
         "BoTZ Gateway cannot start without a valid service role key. "
         "Set SUPABASE_SERVICE_ROLE_KEY in the environment and restart."
     )
-TENSORZERO_URL = os.getenv("TENSORZERO_URL", "http://tensorzero:3030")
+TENSORZERO_URL = os.getenv("TENSORZERO_URL", "http://tensorzero-gateway:3000")
 HEARTBEAT_INTERVAL = int(os.getenv("BOTZ_HEARTBEAT_INTERVAL", "30"))
 STALE_THRESHOLD_MINUTES = int(os.getenv("BOTZ_STALE_THRESHOLD", "5"))
 AGENT_SIGNATURES_PATH = os.getenv("AGENT_SIGNATURES_PATH", "/app/config/agent_signatures.yaml")

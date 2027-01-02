@@ -65,7 +65,7 @@ agent-zero:
     - DOCKED_MODE=true
     - PARENT_SYSTEM=PMOVES.AI
     - NATS_URL=nats://nats:4222              # Use parent's NATS
-    - TENSORZERO_URL=http://tensorzero:3030  # Use parent's TensorZero
+    - TENSORZERO_URL=http://tensorzero-gateway:3000  # Parent TensorZero (container port)
     - SUPABASE_URL=http://supabase:8000     # Use parent's Supabase
 ```
 
@@ -114,7 +114,7 @@ PARENT_SYSTEM = os.getenv("PARENT_SYSTEM", "standalone")
 if DOCKED_MODE:
     # Use parent services
     NATS_URL = os.getenv("NATS_URL", "nats://nats:4222")
-    TENSORZERO_URL = os.getenv("TENSORZERO_URL", "http://tensorzero:3030")
+    TENSORZERO_URL = os.getenv("TENSORZERO_URL", "http://tensorzero-gateway:3000")
 else:
     # Use local services
     NATS_URL = os.getenv("NATS_URL", "nats://localhost:4222")
@@ -134,7 +134,7 @@ export const config = {
     ? process.env.NATS_URL || 'nats://nats:4222'
     : process.env.NATS_URL || 'nats://localhost:4222',
   tensorzeroUrl: DOCKED_MODE
-    ? process.env.TENSORZERO_URL || 'http://tensorzero:3030'
+    ? process.env.TENSORZERO_URL || 'http://tensorzero-gateway:3000'
     : process.env.TENSORZERO_URL || 'http://localhost:3030',
 };
 ```
@@ -253,7 +253,7 @@ PARENT_VERSION=1.0.0-hardened
 # Integration endpoints
 NATS_URL=nats://nats:4222
 AGENT_ZERO_MCP_URL=http://agent-zero:8080/mcp
-TENSORZERO_URL=http://tensorzero:3030/v1
+TENSORZERO_URL=http://tensorzero-gateway:3000/v1
 SUPABASE_URL=http://supabase:8000
 MINIO_ENDPOINT=http://minio:9000
 ```
@@ -556,7 +556,7 @@ curl http://localhost:8080/healthz | jq '.docked'  # Should be false
 | `PARENT_SYSTEM` | Name of parent system | `PMOVES.AI` |
 | `PARENT_VERSION` | Parent version for compatibility | `1.0.0-hardened` |
 | `NATS_URL` | NATS connection URL | `nats://nats:4222` (docked) / `nats://localhost:4222` (standalone) |
-| `TENSORZERO_URL` | TensorZero gateway URL | `http://tensorzero:3030` (docked) / `http://localhost:3030` (standalone) |
+| `TENSORZERO_URL` | TensorZero gateway URL | `http://tensorzero-gateway:3000` (docked) / `http://localhost:3030` (standalone) |
 | `SUPABASE_URL` | Supabase API URL | `http://supabase:8000` (docked) / `http://localhost:8000` (standalone) |
 | `AGENT_ZERO_MCP_URL` | Agent Zero MCP endpoint | `http://agent-zero:8080/mcp` (docked) / `http://localhost:8080/mcp` (standalone) |
 

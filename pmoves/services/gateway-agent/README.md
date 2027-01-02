@@ -227,7 +227,7 @@ gateway-agent:
   environment:
     - AGENT_ZERO_URL=http://agent-zero:8080
     - CIPHER_URL=http://cipher-api:8105
-    - TENSORZERO_URL=http://tensorzero-gateway:3030
+    - TENSORZERO_URL=http://tensorzero-gateway:3000
   profiles: ["agents", "gateway"]
 ```
 

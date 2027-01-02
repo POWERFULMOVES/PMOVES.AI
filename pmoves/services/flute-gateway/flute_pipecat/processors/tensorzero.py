@@ -6,7 +6,9 @@ and observability. Supports streaming for faster TTS handoff.
 Service URL resolution (in order of priority):
 1. TENSORZERO_URL environment variable (explicit override)
 2. Service catalog (Supabase) via service registry
-3. Docker DNS fallback (tensorzero:3030)
+3. Last-resort Docker DNS fallback http://tensorzero:3000 -- does NOT
+   resolve on the current network (only `tensorzero-gateway` exists);
+   set TENSORZERO_URL, which is the working path
 """
 
 from __future__ import annotations
@@ -66,7 +68,7 @@ except ImportError:
 class TensorZeroLLMProcessor(FrameProcessor):
     """Pipecat LLM processor using TensorZero gateway.
 
-    This processor routes LLM calls through TensorZero (port 3030) for:
+    This processor routes LLM calls through TensorZero (container port 3000; host publishes 3030) for:
     - Unified access to multiple model providers (OpenAI, Anthropic, etc.)
     - Observability and metrics via ClickHouse
     - Token tracking and latency monitoring
@@ -80,7 +82,9 @@ class TensorZeroLLMProcessor(FrameProcessor):
         If base_url is None or "auto", the URL is resolved via:
         1. TENSORZERO_URL environment variable
         2. Service catalog (Supabase) via service registry
-        3. Docker DNS fallback (tensorzero:3030)
+        3. Last-resort Docker DNS fallback http://tensorzero:3000 -- does NOT
+           resolve on the current network (only `tensorzero-gateway` exists);
+           set TENSORZERO_URL, which is the working path
 
     Example:
         >>> llm = TensorZeroLLMProcessor(model="claude-sonnet-4-5")
@@ -120,7 +124,7 @@ class TensorZeroLLMProcessor(FrameProcessor):
             import os
             base_url = os.getenv("TENSORZERO_URL")
             if not base_url:
-                base_url = get_service_url_sync("tensorzero", default_port=3030)
+                base_url = get_service_url_sync("tensorzero", default_port=3000)
 
         self._base_url = base_url.rstrip("/")
         self._model = model

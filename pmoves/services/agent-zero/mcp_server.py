@@ -596,7 +596,7 @@ async def e2b_surf_scrape(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def a2a_strategic_handoff(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Handoff complex reasoning to the Gemini Cognitive Core via TensorZero."""
-    tz = os.environ.get("TENSORZERO_URL", "http://tensorzero-gateway:3030")
+    tz = os.environ.get("TENSORZERO_URL", "http://tensorzero-gateway:3000")
     context = payload.get("context", "")
     task = payload.get("task", "")
     

@@ -27,7 +27,7 @@ Usage:
     await register_model_with_tensorzero(
         model_name="llama-3-70b",
         vllm_url="http://vllm-70b:8000",
-        tensorzero_url="http://tensorzero:3030",
+        tensorzero_url="http://tensorzero-gateway:3000",
     )
 """
 
@@ -497,7 +497,7 @@ def generate_docker_compose_override(
 
     Args:
         vllm_models: List of {name, model, url} dicts
-        tensorzero_port: TensorZero gateway port
+        tensorzero_port: HOST port to publish (container side is always 3000)
 
     Returns:
         YAML content for docker-compose.override.yml
@@ -511,7 +511,7 @@ def generate_docker_compose_override(
         "services:",
         "  tensorzero-gateway:",
         "    ports:",
-        f'      - "{tensorzero_port}:3030"',
+        f'      - "{tensorzero_port}:3000"',  # host:container; gateway listens on 3000
         "    environment:",
         "      - TENSORZERO_MODEL_CONFIG_FILE=/config/tensorzero.json",
         "    volumes:",

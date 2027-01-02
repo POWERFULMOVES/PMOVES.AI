@@ -108,7 +108,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://tensorzero-gateway:3030/v1/audio/transcriptions",
+        "url": "http://tensorzero-gateway:3000/v1/audio/transcriptions",
         "sendBody": true,
         "contentType": "multipart-form-data",
         "bodyParameters": {
@@ -172,7 +172,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://tensorzero-gateway:3030/v1/chat/completions",
+        "url": "http://tensorzero-gateway:3000/v1/chat/completions",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"model\": \"claude-sonnet-4-5\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are a helpful voice assistant for PMOVES.AI. Keep responses concise and conversational, suitable for voice output. Aim for 1-3 sentences unless more detail is specifically requested.{{ $json.context }}\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"{{ $json.user_message }}\"\n    }\n  ],\n  \"max_tokens\": 500\n}",

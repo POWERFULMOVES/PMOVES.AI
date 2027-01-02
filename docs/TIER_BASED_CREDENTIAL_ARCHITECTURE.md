@@ -206,7 +206,7 @@ TIER=${TIER:-worker}
 
 # Service URLs (defaults)
 NATS_URL=${NATS_URL:-nats://nats:4222}
-TENSORZERO_URL=${TENSORZERO_URL:-http://tensorzero-gateway:3030}
+TENSORZERO_URL=${TENSORZERO_URL:-http://tensorzero-gateway:3000}
 
 # Credentials (empty - inherited from parent tier files)
 OPENAI_API_KEY=${OPENAI_API_KEY:-}
@@ -230,7 +230,7 @@ PMOVES.AI provides **branded defaults** that work out of the box:
 
 ```bash
 NATS_URL=nats://nats:4222              # Internal message bus
-TENSORZERO_URL=http://tensorzero-gateway:3030  # LLM gateway
+TENSORZERO_URL=http://tensorzero-gateway:3000  # LLM gateway (container port; host publishes 3030)
 SUPABASE_URL=http://supabase_kong_PMOVES.AI:8000  # Database
 QDRANT_URL=http://qdrant:6333         # Vector DB
 NEO4J_URL=http://neo4j:7474            # Graph DB
