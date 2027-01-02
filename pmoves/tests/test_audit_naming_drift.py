@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "pmoves" / "scripts" / "audit_naming_drift.py"
@@ -126,6 +127,151 @@ def test_pem_misuse_count_matches_sitrep() -> None:
     data = json.loads(DRIFT_REPORT.read_text(encoding="utf-8"))
     pem_findings = [f for f in data["findings"] if f["check"] == "workflow.pem_misuse"]
     assert len(pem_findings) == 16
+
+
+# Unit tests for signing-card multi-key schema / ssh_keys checks
+
+
+def _load_audit_module():
+    sys.path.insert(0, str(REPO_ROOT / "pmoves" / "scripts"))
+    try:
+        import audit_naming_drift as aud
+    finally:
+        sys.path.pop(0)
+    return aud
+
+
+def _card(card_id="00000000-0000-4000-8000-000000000057", agent="mavis", ml=None):
+    return {
+        "card_id": card_id,
+        "issued_at": "2026-12-18T00:00:00Z",
+        "active": True,
+        "ml": ml or {
+            "primary_method": "ssh",
+            "ssh_fingerprint": None,
+            "ssh_allowed_signers_line": None,
+            "ssh_keys": [],
+        },
+        "h": {
+            "agent_id": agent,
+            "display_name": "Mavis",
+            "glyph": "M",
+            "color": "#7C3AED",
+            "role": "agent",
+        },
+    }
+
+
+@pytest.fixture()
+def audit_cards(tmp_path, monkeypatch):
+    """Run check_signing_cards against a temp cards/signatures pair."""
+    aud = _load_audit_module()
+    cards_path = tmp_path / "signing_identity_cards.yaml"
+    sigs_path = tmp_path / "agent_signatures.yaml"
+    sigs_path.write_text(
+        yaml.safe_dump({"signatures": {"mavis": {"glyph": "M"}}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(aud, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(aud, "SIGNING_CARDS", cards_path)
+    monkeypatch.setattr(aud, "AGENT_SIGNATURES", sigs_path)
+
+    def _run(cards):
+        cards_path.write_text(yaml.safe_dump({"cards": cards}), encoding="utf-8")
+        report = aud.Report()
+        aud.check_signing_cards(report)
+        return report
+
+    return _run
+
+
+def test_signing_card_schema_exposes_ssh_keys():
+    aud = _load_audit_module()
+    props = aud.SIGNING_CARD_V1_SCHEMA["properties"]["ml"]["properties"]
+    keys = props["ssh_keys"]
+    assert keys["type"] == "array"
+    item = keys["items"]
+    assert item["required"] == ["node", "ssh_fingerprint", "ssh_allowed_signers_line"]
+    assert item["additionalProperties"] is False
+    fallback = aud._SIGNING_CARD_V1_SCHEMA_LITERAL["properties"]["ml"]["properties"]
+    assert "ssh_keys" in fallback
+
+
+def test_ssh_keys_entries_validate_cleanly(audit_cards):
+    card = _card(ml={
+        "primary_method": "ssh",
+        "ssh_fingerprint": None,
+        "ssh_allowed_signers_line": None,
+        "ssh_keys": [
+            {
+                "node": "5090",
+                "ssh_fingerprint": "SHA256:aaa",
+                "ssh_allowed_signers_line": "mavis@pmoves.ai ssh-ed25519 AAAA m@example.com",
+            },
+            {
+                "node": "z890",
+                "ssh_fingerprint": "SHA256:bbb",
+                "ssh_allowed_signers_line": "mavis@pmoves.ai ssh-ed25519 BBBB m@example.com",
+            },
+        ],
+    })
+    report = audit_cards([card])
+    checks = [f.check for f in report.findings]
+    assert not any(c.startswith("card.ssh_key") for c in checks), checks
+    assert "card.schema" not in checks, [f.message for f in report.findings]
+
+
+def test_ssh_keys_duplicate_node_and_fingerprint_are_flagged(audit_cards):
+    card = _card(ml={
+        "primary_method": "ssh",
+        "ssh_keys": [
+            {
+                "node": "5090",
+                "ssh_fingerprint": "SHA256:same",
+                "ssh_allowed_signers_line": "mavis@pmoves.ai ssh-ed25519 AAAA m@example.com",
+            },
+            {
+                "node": "5090",
+                "ssh_fingerprint": "SHA256:same",
+                "ssh_allowed_signers_line": "mavis@pmoves.ai ssh-ed25519 AAAA m@example.com",
+            },
+        ],
+    })
+    report = audit_cards([card])
+    by_check = {f.check: f for f in report.findings}
+    assert by_check["card.ssh_keys.duplicate_node"].severity == "P0"
+    assert by_check["card.ssh_keys.duplicate_fingerprint"].severity == "P0"
+
+
+def test_ssh_keys_incomplete_and_mixed_shape_are_flagged(audit_cards):
+    card = _card(ml={
+        "primary_method": "ssh",
+        "ssh_fingerprint": "SHA256:legacy",
+        "ssh_allowed_signers_line": "mavis@pmoves.ai ssh-ed25519 LEGACY m@example.com",
+        "ssh_keys": [
+            {
+                "node": "5090",
+                "ssh_fingerprint": "SHA256:aaa",
+                "ssh_allowed_signers_line": "",
+            },
+        ],
+    })
+    report = audit_cards([card])
+    by_check = {f.check: f for f in report.findings}
+    assert by_check["card.ssh_key_shape"].severity == "P1"
+    assert by_check["card.ssh_keys.incomplete"].severity == "P1"
+    assert "ssh_allowed_signers_line" in by_check["card.ssh_keys.incomplete"].message
+
+
+@pytest.mark.skipif(not SCRIPT.exists(), reason="audit script not present")
+def test_live_cards_have_no_ssh_keys_drift() -> None:
+    _run_audit()
+    data = json.loads(DRIFT_REPORT.read_text(encoding="utf-8"))
+    ssh_key_findings = [
+        f for f in data["findings"]
+        if f["check"].startswith("card.ssh_keys") or f["check"] == "card.ssh_key_shape"
+    ]
+    assert not ssh_key_findings, ssh_key_findings
 
 
 # Unit tests for helpers — import directly

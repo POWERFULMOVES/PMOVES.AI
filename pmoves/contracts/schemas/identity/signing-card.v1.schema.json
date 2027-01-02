@@ -29,7 +29,33 @@
         },
         "ssh_allowed_signers_line": {
           "type": ["string", "null"],
-          "description": "allowed_signers file entry used by ssh-keygen -Y verify."
+          "description": "allowed_signers file entry used by ssh-keygen -Y verify. Single-key cards only; use ssh_keys for per-node keys."
+        },
+        "ssh_keys": {
+          "type": "array",
+          "description": "Per-node SSH signing keys for an identity that signs from more than one node with a distinct key per node. Mutually exclusive with the populated legacy ssh_fingerprint/ssh_allowed_signers_line pair. One entry per node: node ids and fingerprints must be unique within the card and a key must never be shared between nodes.",
+          "items": {
+            "type": "object",
+            "required": ["node", "ssh_fingerprint", "ssh_allowed_signers_line"],
+            "additionalProperties": false,
+            "properties": {
+              "node": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Node id this key is bound to (e.g. 5090, z890, 4090), matching node-vocabulary.yaml where declared."
+              },
+              "ssh_fingerprint": {
+                "type": "string",
+                "minLength": 1,
+                "description": "OpenSSH public-key fingerprint of this node's signing key."
+              },
+              "ssh_allowed_signers_line": {
+                "type": "string",
+                "minLength": 1,
+                "description": "allowed_signers file entry used by ssh-keygen -Y verify for this node's key."
+              }
+            }
+          }
         },
         "gpg_key_id": {
           "type": ["string", "null"],

@@ -17,8 +17,13 @@ Passphrases are resolved from (in order):
 Never a CLI argument, so they stay out of shell history and process
 listings.
 
+A card whose identity signs from more than one node stores one key per node
+under ``ml.ssh_keys``; pass ``--node <id>`` to write that shape instead of the
+legacy single-key pair.
+
 Usage:
     python3 -m pmoves.tools.keygen_cards generate --agent crush
+    python3 -m pmoves.tools.keygen_cards generate --agent mavis --node 5090
     python3 -m pmoves.tools.keygen_cards generate --agent hermes --dry-run
     python3 -m pmoves.tools.keygen_cards ssh-auth --name jetson-1
     python3 -m pmoves.tools.keygen_cards audit
@@ -128,8 +133,40 @@ def cmd_generate(args: argparse.Namespace) -> int:
         )
         return 1
 
+    node = (getattr(args, "node", None) or "").strip()
+    ml = card.get("ml") or {}
+    if node:
+        existing = [
+            k for k in (ml.get("ssh_keys") or [])
+            if isinstance(k, dict) and str(k.get("node") or "").strip() == node
+        ]
+        if existing:
+            print(
+                f"error: card for '{args.agent}' already has an ml.ssh_keys entry for "
+                f"node '{node}' (refusing to overwrite)",
+                file=sys.stderr,
+            )
+            return 1
+        if ml.get("ssh_fingerprint") or ml.get("ssh_allowed_signers_line"):
+            print(
+                f"error: card for '{args.agent}' still carries the legacy single-key "
+                "ml.ssh_fingerprint/ssh_allowed_signers_line pair; clear it before "
+                "adding per-node ml.ssh_keys entries",
+                file=sys.stderr,
+            )
+            return 1
+    elif ml.get("ssh_keys") is not None:
+        print(
+            f"error: card for '{args.agent}' already declares ml.ssh_keys; pass "
+            "--node <node> to add a per-node key (refusing legacy single-key "
+            "generation that would mix card shapes)",
+            file=sys.stderr,
+        )
+        return 1
+
     DEFAULT_KEY_DIR.mkdir(parents=True, exist_ok=True)
-    key_path = DEFAULT_KEY_DIR / f"{args.agent}-signing"
+    stem = f"{args.agent}-{node}-signing" if node else f"{args.agent}-signing"
+    key_path = DEFAULT_KEY_DIR / stem
     if key_path.exists():
         print(f"error: key already exists at {key_path} (refusing to overwrite)", file=sys.stderr)
         return 1
@@ -144,12 +181,20 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
     print(f"card_id:      {card.get('card_id')}")
     print(f"agent:        {args.agent}")
+    if node:
+        print(f"node:         {node}")
     print(f"fingerprint:  {artifacts.fingerprint}")
     print(f"private key:  {artifacts.private_key_path}")
     print(f"public key:   {artifacts.public_key_path}")
     print(f"ml patch:")
-    print(f"  ssh_fingerprint: \"{artifacts.fingerprint}\"")
-    print(f"  ssh_allowed_signers_line: \"{allowed_signers}\"")
+    if node:
+        print("  ssh_keys:")
+        print(f"    - node: \"{node}\"")
+        print(f"      ssh_fingerprint: \"{artifacts.fingerprint}\"")
+        print(f"      ssh_allowed_signers_line: \"{allowed_signers}\"")
+    else:
+        print(f"  ssh_fingerprint: \"{artifacts.fingerprint}\"")
+        print(f"  ssh_allowed_signers_line: \"{allowed_signers}\"")
 
     if args.dry_run:
         print("\n(dry-run: cards file untouched; private key kept for inspection)")
@@ -158,8 +203,18 @@ def cmd_generate(args: argparse.Namespace) -> int:
     if mode == "ruamel":
         ml = card.setdefault("ml", {})
         ml["primary_method"] = "ssh"
-        ml["ssh_fingerprint"] = artifacts.fingerprint
-        ml["ssh_allowed_signers_line"] = allowed_signers
+        if node:
+            keys = ml.setdefault("ssh_keys", [])
+            if keys is None:
+                keys = ml["ssh_keys"] = []
+            keys.append({
+                "node": node,
+                "ssh_fingerprint": artifacts.fingerprint,
+                "ssh_allowed_signers_line": allowed_signers,
+            })
+        else:
+            ml["ssh_fingerprint"] = artifacts.fingerprint
+            ml["ssh_allowed_signers_line"] = allowed_signers
         from ruamel.yaml import YAML
 
         yaml = YAML()
@@ -208,11 +263,18 @@ def cmd_audit(args: argparse.Namespace) -> int:
     for card in data.get("cards", []):
         agent = card.get("h", {}).get("agent_id", "?")
         ml = card.get("ml", {}) or {}
-        has_ssh = bool(ml.get("ssh_fingerprint") and ml.get("ssh_allowed_signers_line"))
-        (complete if has_ssh else pending).append(agent)
+        has_single = bool(ml.get("ssh_fingerprint") and ml.get("ssh_allowed_signers_line"))
+        has_nodes = any(
+            isinstance(k, dict)
+            and k.get("node")
+            and k.get("ssh_fingerprint")
+            and k.get("ssh_allowed_signers_line")
+            for k in (ml.get("ssh_keys") or [])
+        )
+        (complete if (has_single or has_nodes) else pending).append(agent)
     print(f"complete ({len(complete)}): {', '.join(sorted(complete)) or '-'}")
     print(f"pending-ml ({len(pending)}): {', '.join(sorted(pending)) or '-'}")
-    print("\nnext: python3 -m pmoves.tools.keygen_cards generate --agent <id>")
+    print("\nnext: python3 -m pmoves.tools.keygen_cards generate --agent <id> [--node <node>]")
     return 0
 
 
@@ -223,6 +285,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p_gen = sub.add_parser("generate", help="generate + patch a signing card's ml half")
     p_gen.add_argument("--agent", required=True, help="agent_id from signing_identity_cards.yaml")
+    p_gen.add_argument(
+        "--node",
+        help="node id for a per-node key; writes an ml.ssh_keys entry instead of the single-key pair",
+    )
     p_gen.add_argument("--dry-run", action="store_true")
     p_gen.set_defaults(func=cmd_generate)
 

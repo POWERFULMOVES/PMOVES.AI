@@ -4,7 +4,9 @@
 #
 #   ml — Machine-loadable (what the verifier checks):
 #        SSH fingerprint, OpenSSH allowed_signers entry, GPG key id,
-#        GitHub App installation id, CI runner label.
+#        GitHub App installation id, CI runner label. An identity that signs
+#        from more than one node keeps one key per node under ml.ssh_keys
+#        (entries: node, ssh_fingerprint, ssh_allowed_signers_line).
 #
 #   h  — Human-readable (what both sides recognize at a glance):
 #        agent_id, glyph, color, voice, role.
@@ -711,19 +713,20 @@ cards:
     MAVIS passport identity card — home node 5090, harness key minimax-code.
     Signs MAVIS on 5090 and MAVIS (<node>) on other nodes (identity_vocabulary
     register_form + node_identity.resolve_register_name). Keys are operator-
-    only and per node: this card is h-only / pending-ml until the operator
-    issues the key per pmoves/docs/operations/SIGNING_IDENTITY_CARDS.md.
-    PER-NODE KEY MATERIAL IS NOT EXPRESSED BY THIS CARD: the signing-card
-    schema carries one ssh_fingerprint/ssh_allowed_signers_line pair and
-    audit_naming_drift enforces one active card per h.agent_id, so one card
-    cannot hold a distinct key per node. Both key fields stay null as for any
-    unissued card. The operator must either issue the first node's key into
-    this card (SSH fingerprint + allowed_signers line) or approve a schema /
-    audit change for multiple keys; this lane did not invent a shape.
+    only and per node: this card is h-only / pending-ml (ssh_keys: []) until
+    the operator issues each node's key per
+    pmoves/docs/operations/SIGNING_IDENTITY_CARDS.md.
+    Multi-key schema: add one ml.ssh_keys entry per node (node, ssh_fingerprint,
+    ssh_allowed_signers_line). The legacy single-key ssh_fingerprint /
+    ssh_allowed_signers_line pair stays null — this passport signs from more
+    than one node. audit_naming_drift rejects mixed shapes, duplicate node ids
+    and duplicate fingerprints within ssh_keys; build_allowed_signers emits
+    every active entry into pmoves/config/allowed_signers.
   ml:
     primary_method: ssh
     ssh_fingerprint:
     ssh_allowed_signers_line:
+    ssh_keys: []
   h:
     agent_id: "mavis"
     display_name: "Mavis"

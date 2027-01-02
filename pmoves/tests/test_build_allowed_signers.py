@@ -88,3 +88,51 @@ def test_real_registry_renders():
         parts = line.split()
         assert len(parts) >= 3, line
         assert parts[1].startswith(("ssh-", "ecdsa-", "sk-")), line
+
+
+# ---------------------------------------------------------------- per-node keys
+def _card_multi(agent, keys, active=True):
+    return {"h": {"agent_id": agent}, "active": active, "ml": {"ssh_keys": keys}}
+
+
+def _ssh_key(node, fingerprint, line):
+    return {
+        "node": node,
+        "ssh_fingerprint": fingerprint,
+        "ssh_allowed_signers_line": line,
+    }
+
+
+def test_per_node_keys_render_every_node():
+    keys = [
+        _ssh_key("5090", "SHA256:a", "mavis@pmoves.ai ssh-ed25519 K5090 m@example.com"),
+        _ssh_key("z890", "SHA256:b", "mavis@pmoves.ai ssh-ed25519 KZ890 m@example.com"),
+    ]
+    text, warns = bas.render([_card_multi("mavis", keys)])
+    body = [l for l in text.splitlines() if l and not l.startswith("#")]
+    assert body == sorted(k["ssh_allowed_signers_line"] for k in keys)
+    assert not warns, warns
+
+
+def test_per_node_keys_on_inactive_card_are_not_trusted():
+    keys = [_ssh_key("5090", "SHA256:a", "mavis@pmoves.ai ssh-ed25519 K5090 m@example.com")]
+    text, warns = bas.render([_card_multi("mavis", keys, active=False)])
+    body = [l for l in text.splitlines() if l and not l.startswith("#")]
+    assert body == []
+    assert any("mavis (node 5090)" in w and "inactive" in w for w in warns), warns
+
+
+def test_non_email_principal_in_per_node_key_names_the_node():
+    keys = [_ssh_key("5090", "SHA256:a", "mavis ssh-ed25519 K5090 x@y.z")]
+    _, warns = bas.render([_card_multi("mavis", keys)])
+    assert any("mavis (node 5090)" in w and "not an email" in w for w in warns), warns
+
+
+def test_per_node_key_output_is_deterministic():
+    keys = [
+        _ssh_key("z890", "SHA256:b", "mavis@pmoves.ai ssh-ed25519 KZ890 m@example.com"),
+        _ssh_key("5090", "SHA256:a", "mavis@pmoves.ai ssh-ed25519 K5090 m@example.com"),
+    ]
+    one, _ = bas.render([_card_multi("mavis", keys)])
+    two, _ = bas.render([_card_multi("mavis", list(reversed(keys)))])
+    assert one == two

@@ -50,6 +50,8 @@ git config --global user.signingkey ~/.ssh/id_pmoves_signing.pub
 # 4. Edit pmoves/config/signing_identity_cards.yaml — fill in the operator's
 #    ml.ssh_fingerprint and ml.ssh_allowed_signers_line. Bump the rotated_at
 #    timestamp. Keep the same card_id.
+#    For an identity that signs from more than one node, populate ml.ssh_keys
+#    instead — one key per node; see "Per-node keys (multi-key cards)" below.
 
 # 5. Sign and push the card update — the very first signed commit is the
 #    operator's own card landing
@@ -59,6 +61,55 @@ git commit -S -m "feat(signing): land DARKXSIDE 5x5 identity card"
 git verify-commit HEAD
 make -C pmoves naming-drift-check  # cards parse + drift gate clean
 ```
+
+### Per-node keys (multi-key cards)
+
+An identity that signs from more than one node (for example the `mavis`
+passport: 5090, Z890, 4090, fresh nodes) must not share one private key
+between machines. Put one SSH key per node under `ml.ssh_keys` instead of the
+legacy single-key `ml.ssh_fingerprint` / `ml.ssh_allowed_signers_line` pair:
+
+```yaml
+ml:
+  primary_method: ssh
+  ssh_fingerprint:            # leave null on a multi-key card
+  ssh_allowed_signers_line:
+  ssh_keys:
+    - node: "5090"
+      ssh_fingerprint: "SHA256:..."
+      ssh_allowed_signers_line: "mavis ssh-ed25519 AAAA... pmoves@pmoves.ai"
+    - node: "z890"
+      ssh_fingerprint: "SHA256:..."
+      ssh_allowed_signers_line: "mavis ssh-ed25519 BBBB... pmoves@pmoves.ai"
+```
+
+Rules enforced by the schema and `audit_naming_drift.py`:
+
+- Each entry needs non-empty `node`, `ssh_fingerprint`, and
+  `ssh_allowed_signers_line`.
+- `node` ids are unique within a card, and fingerprints are unique within a
+  card — a key shared between two nodes is rejected (the per-node invariant).
+- Do not populate both the legacy single-key pair and `ml.ssh_keys` on the same
+  card; `card.ssh_key_shape` flags the mix.
+- Legacy single-key cards are unchanged and still valid.
+- `build_allowed_signers.py` adds every active entry's
+  `ssh_allowed_signers_line` to `pmoves/config/allowed_signers`, so
+  `git verify-commit` trusts each node's key.
+
+Generate one key per node with the operator tool:
+
+```bash
+python3 -m pmoves.tools.keygen_cards generate --agent mavis --node 5090
+python3 -m pmoves.tools.keygen_cards generate --agent mavis --node z890
+```
+
+The tool writes the new key at `pmoves/chit/keys/<agent>-<node>-signing`,
+refuses to overwrite an existing node entry or a card still carrying the
+legacy single-key pair, and appends the `ml.ssh_keys` entry. It also refuses
+legacy single-key generation (`generate --agent <id>` without `--node`) when
+the card already declares `ml.ssh_keys`, so an omission cannot turn a
+multi-key card into a mixed shape. Keys stay operator-only: nothing in CI
+generates, provisions or activates them.
 
 ## How agents use cards
 
@@ -291,6 +342,20 @@ The schema lives at `pmoves/contracts/schemas/identity/signing-card.v1.schema.js
         "primary_method": { "enum": ["ssh", "gpg", "github-app"] },
         "ssh_fingerprint": { "type": ["string", "null"], "description": "SHA256:... format" },
         "ssh_allowed_signers_line": { "type": ["string", "null"] },
+        "ssh_keys": {
+          "type": "array",
+          "description": "Per-node SSH signing keys (one entry per node; mutually exclusive with populated legacy single-key fields).",
+          "items": {
+            "type": "object",
+            "required": ["node", "ssh_fingerprint", "ssh_allowed_signers_line"],
+            "additionalProperties": false,
+            "properties": {
+              "node": { "type": "string", "minLength": 1 },
+              "ssh_fingerprint": { "type": "string", "minLength": 1 },
+              "ssh_allowed_signers_line": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
         "gpg_key_id": { "type": ["string", "null"] },
         "github_app_installation_id": { "type": ["integer", "null"] },
         "ci_runner_label": { "type": ["string", "null"] }
