@@ -398,7 +398,7 @@ def test_an_unidentified_node_is_could_not_measure(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("node,want", [
-    ("pmoves-b850-ai-top", {"b850-claude": "claude-code", "knuckles-kimi": "kimi"}),
+    ("pmoves-b850-ai-top", {"b850-claude": "claude-code", "knuckles-crush": "crush", "knuckles-kimi": "kimi"}),
     ("PMOVES-Z890", {"z890-claude": "claude-code"}),
     ("pmoves-4090", {"4090-claude": "claude-code"}),
 ])

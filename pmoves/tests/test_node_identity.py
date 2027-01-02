@@ -415,18 +415,30 @@ def test_a_cipher_agent_id_is_never_the_registry_identity():
 
 
 def test_an_undeclared_harness_gets_a_reason_not_a_guess():
-    """crush's registry identity is crush_glm52 and its card is plain `crush`.
+    """kimi on nano-1 is undeclared: the resolver returns nothing and says so.
 
-    The `claude_<x>` -> `<x>-claude` transform that fits all four claude-code
-    nodes yields `glm52-crush` here, which is no card at all. So the resolver
-    must return nothing and SAY SO, not derive.
+    RESOLVED 2026-12-21: crush-on-knuckles used to be THE undeclared case
+    (registry identity crush_glm52, plain `crush` card; the `claude_<x>` ->
+    `<x>-claude` transform yielded `glm52-crush`, no card at all). Card
+    00000000-0000-4000-8000-000000000059 + the knuckles vocabulary
+    declaration now resolve it (see the companion test below). This test
+    keeps covering the absence path with a genuinely undeclared pair, so
+    the resolver still refuses to derive rather than guess.
     """
     module = _module()
     vocab = module.load_vocabulary()
+    agent_id, why = module.resolve_cipher_agent_id("kimi", "nano-1", vocab=vocab, env={})
+    assert agent_id is None, f"invented a cipher agentId for kimi/nano-1: {agent_id!r}"
+    assert "declare" in why, why
+
+
+def test_crush_on_knuckles_resolves_to_the_declared_card():
+    """Card 00000000-0000-4000-8000-000000000059 + the knuckles vocabulary
+    declaration resolve crush to knuckles-crush (the 2026-12-21 carry fix)."""
+    module = _module()
+    vocab = module.load_vocabulary()
     agent_id, why = module.resolve_cipher_agent_id("crush", "knuckles", vocab=vocab, env={})
-    assert agent_id is None, f"invented a cipher agentId for crush: {agent_id!r}"
-    assert "crush" in why and "declare" in why, why
-    assert "glm52" not in why
+    assert agent_id == "knuckles-crush", why or "resolver returned no agentId"
 
 
 def test_an_unknown_node_yields_no_cipher_agent_id():
