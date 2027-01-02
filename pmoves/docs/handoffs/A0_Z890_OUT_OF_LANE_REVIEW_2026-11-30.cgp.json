@@ -1,0 +1,1593 @@
+{
+  "spec": "chit.cgp.v0.2",
+  "summary": "Handoff Z890-CLAUDE -> z890 compose Agent Zero: READ-ONLY review of open PRs against the claim register on origin/main 0be36f128. Classify each flagged item (legitimate-but-unregistered / stale-claim / scope-drift / false-positive) with evidence and a proposed register NOTE. Reply as a chit.cgp.v0.2 packet (A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.REPLY.cgp.json). Z890-CLAUDE files any register rows.",
+  "created_at": "2026-11-30T03:06:06.135282+00:00",
+  "meta": {
+    "packet_id": "a0-z890-out-of-lane-review-2026-11-30",
+    "profile": "pmoves.handoff/v1",
+    "kind": "handoff",
+    "subject": "Out-of-lane review: unclaimed PRs, expired claims, scope drift",
+    "from": "Z890-CLAUDE (Claude Code on node z890, signing card z890-claude)",
+    "to": "z890 compose Agent Zero (container pmoves-agent-zero-1, supervisor REST localhost:8080), read-only reviewer",
+    "lane": "ops/a0-z890-out-of-lane-review-2026-11-30 (register CLAIM 2026-11-30T02:47:45Z, filed on PR #3508)",
+    "channel": "POST /tasks on the supervisor with this packet attached as base64. The container mounts only pmoves/data/agent-zero/* and /secrets/env.shared, so the attachment is the copy it reviews.",
+    "source_of_truth": "this packet; the .md companion is for human readers only",
+    "register_basis": "origin/main 0be36f128, read 2026-11-30T02:51:28Z",
+    "signature": "make -C pmoves sign-trail AGENT=z890-claude; the trail entry sits beside this packet as A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.chit.json and its summary carries this packet's sha256",
+    "artifacts": {
+      "audit_tool": {
+        "path": "pmoves/tools/register_lane_audit.py"
+      },
+      "packet_builder": {
+        "path": "pmoves/tools/handoff_to_cgp.py"
+      },
+      "packet_input": {
+        "path": "pmoves/docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.cgp-input.json"
+      },
+      "signature_trail": {
+        "path": "pmoves/docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.chit.json"
+      },
+      "reply_packet": {
+        "path": "pmoves/docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.REPLY.cgp.json",
+        "status": "awaited"
+      },
+      "dataset": {
+        "path": "pmoves/docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.dataset.json",
+        "sha256": "91db8fccf651e60bca1e5fe2dbeb474e6cdc737826a0463407ae392077d4d882"
+      },
+      "companion_md": {
+        "path": "pmoves/docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.md",
+        "sha256": "e8d57403253a8d28e145095c495e5caf2acf18d759b5104b54ebb2b081f56f8a"
+      }
+    },
+    "encoding": {
+      "encoder": "make -C pmoves chit-encode (tools/chit_encode_hook.py)",
+      "version": "cgp.v2",
+      "timestamp": "2026-11-30T03:06:06.135282+00:00",
+      "checksum": "9df7db067f7f8b73c4dd0aee2473b43393086749799524971049358bd52cd0a8",
+      "over": "pmoves/docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.md",
+      "content_hash": "1706e75cf1f46fe5",
+      "hyperbolic_coords": {
+        "x": -0.474682,
+        "y": 0.017391,
+        "curvature": -1.0,
+        "radius": 0.475
+      },
+      "spectral_signature": [
+        15.404079,
+        21.937117,
+        27.404054,
+        33.300325,
+        34.123307,
+        40.991044
+      ],
+      "holographic_boundary": "iHsHYiVvsruFW1Cd9zEvbyV7wG1Da+DYGqmhS8Chpmw="
+    }
+  },
+  "attribution": {
+    "contributors": [
+      {
+        "address": "z890-claude",
+        "display_name": "Z890 Claude",
+        "weight": 0.7,
+        "role": "author: dataset, audit tool, handoff"
+      },
+      {
+        "address": "powerfulmoves",
+        "display_name": "POWERFULMOVES / DARKXSIDE",
+        "weight": 0.3,
+        "role": "control: direction, reviewer choice, CGP-bundle requirement"
+      }
+    ],
+    "participants": [
+      "z890-claude",
+      "powerfulmoves",
+      "z890-agent-zero"
+    ],
+    "weights_note": "Provenance weights for this handoff; not a market valuation."
+  },
+  "super_nodes": [
+    {
+      "id": "sn-dataset",
+      "label": "Dataset: open PRs versus the claim register",
+      "summary": "read_at 2026-11-30T02:51:29Z: 81 open PRs, 511 CLAIM rows. (a) unclaimed 75 (69 human, 6 bot); (b) expired open claims 57; (c) scope flags 1 (claims naming no paths 5).",
+      "constellations": [
+        {
+          "id": "c-a-unclaimed-nondraft",
+          "kind": "unclaimed",
+          "label": "(a) unclaimed, human, non-draft",
+          "points": [
+            {
+              "id": "a-001",
+              "label": "#3119",
+              "modality": "text",
+              "proj": 0.019608,
+              "conf": 1.0,
+              "summary": "feat/deterministic-hardening-ratchet-rfc @ 04dcc15b74c0"
+            },
+            {
+              "id": "a-002",
+              "label": "#3215",
+              "modality": "text",
+              "proj": 0.039216,
+              "conf": 1.0,
+              "summary": "docs/mcp-gateway-port-8189 @ 0af8d50757bf"
+            },
+            {
+              "id": "a-003",
+              "label": "#3230",
+              "modality": "text",
+              "proj": 0.058824,
+              "conf": 1.0,
+              "summary": "fix/tailnet-acl-drift-gate @ 5d7832a55bac"
+            },
+            {
+              "id": "a-004",
+              "label": "#3234",
+              "modality": "text",
+              "proj": 0.078431,
+              "conf": 1.0,
+              "summary": "ci/merge-group-triggers @ c0235f8cb487"
+            },
+            {
+              "id": "a-005",
+              "label": "#3238",
+              "modality": "text",
+              "proj": 0.098039,
+              "conf": 1.0,
+              "summary": "feat/control-approval-road @ e8d24667e119"
+            },
+            {
+              "id": "a-006",
+              "label": "#3244",
+              "modality": "text",
+              "proj": 0.117647,
+              "conf": 1.0,
+              "summary": "fix/redact-userinfo-in-logs @ 821336b9364c"
+            },
+            {
+              "id": "a-007",
+              "label": "#3258",
+              "modality": "text",
+              "proj": 0.137255,
+              "conf": 1.0,
+              "summary": "fix/tts-script-skip-under-pytest @ 82a99e2d5f03"
+            },
+            {
+              "id": "a-008",
+              "label": "#3260",
+              "modality": "text",
+              "proj": 0.156863,
+              "conf": 1.0,
+              "summary": "fix/a0-usr-perms-uid @ b022a152eae6"
+            },
+            {
+              "id": "a-009",
+              "label": "#3269",
+              "modality": "text",
+              "proj": 0.176471,
+              "conf": 1.0,
+              "summary": "fix/nats-auth-bridge @ eaabb1760d79"
+            },
+            {
+              "id": "a-010",
+              "label": "#3273",
+              "modality": "text",
+              "proj": 0.196078,
+              "conf": 1.0,
+              "summary": "docs/stranded-spark-deliverables @ a2bd09aaed07"
+            },
+            {
+              "id": "a-011",
+              "label": "#3278",
+              "modality": "text",
+              "proj": 0.215686,
+              "conf": 1.0,
+              "summary": "feat/pr-selfcheck-v1 @ f5d541d10c84"
+            },
+            {
+              "id": "a-012",
+              "label": "#3285",
+              "modality": "text",
+              "proj": 0.235294,
+              "conf": 1.0,
+              "summary": "fix/postgres-mcp-pin-mcp-lt2 @ cb86e7e647f1"
+            },
+            {
+              "id": "a-013",
+              "label": "#3299",
+              "modality": "text",
+              "proj": 0.254902,
+              "conf": 1.0,
+              "summary": "fix/nats-legacy-bind-loopback-default @ f524e5f86f47"
+            },
+            {
+              "id": "a-014",
+              "label": "#3302",
+              "modality": "text",
+              "proj": 0.27451,
+              "conf": 1.0,
+              "summary": "docs/nats-reconcile-2026-10-07 @ 212c1ace36df"
+            },
+            {
+              "id": "a-015",
+              "label": "#3338",
+              "modality": "text",
+              "proj": 0.294118,
+              "conf": 1.0,
+              "summary": "fix/a0-agint-skills-drop-submodule-pin @ 22a08f4d530b"
+            },
+            {
+              "id": "a-016",
+              "label": "#3345",
+              "modality": "text",
+              "proj": 0.313725,
+              "conf": 1.0,
+              "summary": "docs/tac-agintz-topology-walk @ c83cd2977c7c"
+            },
+            {
+              "id": "a-017",
+              "label": "#3346",
+              "modality": "text",
+              "proj": 0.333333,
+              "conf": 1.0,
+              "summary": "fix/5090-jwt-rotation-runbook-rollback @ e342cccbf628"
+            },
+            {
+              "id": "a-018",
+              "label": "#3351",
+              "modality": "text",
+              "proj": 0.352941,
+              "conf": 1.0,
+              "summary": "feat/skills-projection-at-launch @ c38b35b69901"
+            },
+            {
+              "id": "a-019",
+              "label": "#3352",
+              "modality": "text",
+              "proj": 0.372549,
+              "conf": 1.0,
+              "summary": "feat/spark-crush-identity @ c5b9b9e3ce8e"
+            },
+            {
+              "id": "a-020",
+              "label": "#3353",
+              "modality": "text",
+              "proj": 0.392157,
+              "conf": 1.0,
+              "summary": "docs/roadmap-4lane-research-dryrun @ ed32277225cf"
+            },
+            {
+              "id": "a-021",
+              "label": "#3354",
+              "modality": "text",
+              "proj": 0.411765,
+              "conf": 1.0,
+              "summary": "feat/hf-agents-model-index @ 82619913f160"
+            },
+            {
+              "id": "a-022",
+              "label": "#3367",
+              "modality": "text",
+              "proj": 0.431373,
+              "conf": 1.0,
+              "summary": "fix/known-roads-gh-trust-windows @ ba485991ac06"
+            },
+            {
+              "id": "a-023",
+              "label": "#3369",
+              "modality": "text",
+              "proj": 0.45098,
+              "conf": 1.0,
+              "summary": "fix/pipeline-bypass-single-service-road @ 8e18a6e55964"
+            },
+            {
+              "id": "a-024",
+              "label": "#3379",
+              "modality": "text",
+              "proj": 0.470588,
+              "conf": 1.0,
+              "summary": "feat/suit-ollama-applier @ ac9b8a5bbdbc"
+            },
+            {
+              "id": "a-025",
+              "label": "#3380",
+              "modality": "text",
+              "proj": 0.490196,
+              "conf": 1.0,
+              "summary": "ci/ollama-follow-releases @ 186d545e0dcb"
+            },
+            {
+              "id": "a-026",
+              "label": "#3381",
+              "modality": "text",
+              "proj": 0.509804,
+              "conf": 1.0,
+              "summary": "ci/ollama-host-channel @ ebdd9a36d00b"
+            },
+            {
+              "id": "a-027",
+              "label": "#3388",
+              "modality": "text",
+              "proj": 0.529412,
+              "conf": 1.0,
+              "summary": "fix/a0-healthz-redact-nats-url @ e025b1c6a62b"
+            },
+            {
+              "id": "a-028",
+              "label": "#3400",
+              "modality": "text",
+              "proj": 0.54902,
+              "conf": 1.0,
+              "summary": "feat/drop-folder-ingest @ e6ac4d58b669"
+            },
+            {
+              "id": "a-029",
+              "label": "#3424",
+              "modality": "text",
+              "proj": 0.568627,
+              "conf": 1.0,
+              "summary": "feat/agent-zero-release-watch @ ca2fadd91009"
+            },
+            {
+              "id": "a-030",
+              "label": "#3442",
+              "modality": "text",
+              "proj": 0.588235,
+              "conf": 1.0,
+              "summary": "docs/botz-canon-correction @ 11b31ff261c5"
+            },
+            {
+              "id": "a-031",
+              "label": "#3443",
+              "modality": "text",
+              "proj": 0.607843,
+              "conf": 1.0,
+              "summary": "docs/supabase-key-blast-radius @ c937538b792e"
+            },
+            {
+              "id": "a-032",
+              "label": "#3472",
+              "modality": "text",
+              "proj": 0.627451,
+              "conf": 1.0,
+              "summary": "fix/website-pillar2-assets-rooms-deploy @ a277dd0a9856"
+            },
+            {
+              "id": "a-033",
+              "label": "#3490",
+              "modality": "text",
+              "proj": 0.647059,
+              "conf": 1.0,
+              "summary": "fix/network-tier-reconcile @ 6359703fbfd2"
+            },
+            {
+              "id": "a-034",
+              "label": "#3500",
+              "modality": "text",
+              "proj": 0.666667,
+              "conf": 1.0,
+              "summary": "chore/register-release-merged-lanes-2026-11-20 @ 19a748b4ea87"
+            },
+            {
+              "id": "a-035",
+              "label": "#3501",
+              "modality": "text",
+              "proj": 0.686275,
+              "conf": 1.0,
+              "summary": "chore/register-release-spark-claude-2026-11-21 @ 1fbe272ce4a5"
+            },
+            {
+              "id": "a-036",
+              "label": "#3507",
+              "modality": "text",
+              "proj": 0.705882,
+              "conf": 1.0,
+              "summary": "fix/secrets-rotate-jwt-guard @ 451b273ecf9e"
+            },
+            {
+              "id": "a-037",
+              "label": "#3508",
+              "modality": "text",
+              "proj": 0.72549,
+              "conf": 1.0,
+              "summary": "docs/register-z890-2026-11-21 @ 9100dce297f5"
+            },
+            {
+              "id": "a-038",
+              "label": "#3509",
+              "modality": "text",
+              "proj": 0.745098,
+              "conf": 1.0,
+              "summary": "docs/rfc-register-fragmentation @ b7aa0c8a048a"
+            },
+            {
+              "id": "a-039",
+              "label": "#3511",
+              "modality": "text",
+              "proj": 0.764706,
+              "conf": 1.0,
+              "summary": "fix/pytest-ratchet-blind-chunk @ a3e1ad1c9a4e"
+            },
+            {
+              "id": "a-040",
+              "label": "#3512",
+              "modality": "text",
+              "proj": 0.784314,
+              "conf": 1.0,
+              "summary": "docs/four-agent-zero-shapes @ 7beab27b97f8"
+            },
+            {
+              "id": "a-041",
+              "label": "#3516",
+              "modality": "text",
+              "proj": 0.803922,
+              "conf": 1.0,
+              "summary": "fix/supabase-initdb-ladder @ 759bda1f580b"
+            },
+            {
+              "id": "a-042",
+              "label": "#3523",
+              "modality": "text",
+              "proj": 0.823529,
+              "conf": 1.0,
+              "summary": "chore/stale-pr-closeout-batch-a-2026-11-23 @ 27a151a520c0"
+            },
+            {
+              "id": "a-043",
+              "label": "#3524",
+              "modality": "text",
+              "proj": 0.843137,
+              "conf": 1.0,
+              "summary": "docs/botz-canon-correction-fresh @ b43fcb9487f8"
+            },
+            {
+              "id": "a-044",
+              "label": "#3525",
+              "modality": "text",
+              "proj": 0.862745,
+              "conf": 1.0,
+              "summary": "fix/tailscale-apikey-name-split-2026-11-23 @ 7a3b654aa1bd"
+            },
+            {
+              "id": "a-045",
+              "label": "#3526",
+              "modality": "text",
+              "proj": 0.882353,
+              "conf": 1.0,
+              "summary": "docs/nats-bus-provenance-tac-2026-11-24 @ a128b710905a"
+            },
+            {
+              "id": "a-046",
+              "label": "#3528",
+              "modality": "text",
+              "proj": 0.901961,
+              "conf": 1.0,
+              "summary": "chore/nats-2.15.3-2026-11-24 @ 5994cd9a4bf0"
+            },
+            {
+              "id": "a-047",
+              "label": "#3531",
+              "modality": "text",
+              "proj": 0.921569,
+              "conf": 1.0,
+              "summary": "docs/register-citation-convention @ 8d3ee79d7139"
+            },
+            {
+              "id": "a-048",
+              "label": "#3532",
+              "modality": "text",
+              "proj": 0.941176,
+              "conf": 1.0,
+              "summary": "docs/tf-masterplan-citation-fixes @ 7d8cf29ca645"
+            },
+            {
+              "id": "a-049",
+              "label": "#3539",
+              "modality": "text",
+              "proj": 0.960784,
+              "conf": 1.0,
+              "summary": "docs/launch-rebaseline-2026-11-27 @ 5ca4190ac83d"
+            },
+            {
+              "id": "a-050",
+              "label": "#3540",
+              "modality": "text",
+              "proj": 0.980392,
+              "conf": 1.0,
+              "summary": "feat/cipher-token-provision-2026-11-28 @ d446a62975eb"
+            },
+            {
+              "id": "a-051",
+              "label": "#3542",
+              "modality": "text",
+              "proj": 1.0,
+              "conf": 1.0,
+              "summary": "docs/register-wave-zero-renewal-cron @ 9f380fc4c617"
+            }
+          ],
+          "summary": "(a) unclaimed, human, non-draft"
+        },
+        {
+          "id": "c-a-unclaimed-draft",
+          "kind": "unclaimed",
+          "label": "(a) unclaimed, human, draft",
+          "points": [
+            {
+              "id": "ad-001",
+              "label": "#3159",
+              "modality": "text",
+              "proj": 0.055556,
+              "conf": 1.0,
+              "summary": "docs/voice-engine-lane-cards-2026-09-23 @ 6ab1e115c9dd"
+            },
+            {
+              "id": "ad-002",
+              "label": "#3161",
+              "modality": "text",
+              "proj": 0.111111,
+              "conf": 1.0,
+              "summary": "agintz/registry-role-class-skills @ 0c85d652dc99"
+            },
+            {
+              "id": "ad-003",
+              "label": "#3168",
+              "modality": "text",
+              "proj": 0.166667,
+              "conf": 1.0,
+              "summary": "feat/mcp-node-capacity-hosting @ 3ffec0ce0b4a"
+            },
+            {
+              "id": "ad-004",
+              "label": "#3197",
+              "modality": "text",
+              "proj": 0.222222,
+              "conf": 1.0,
+              "summary": "feat/a0-agint-skills-ensure @ 193dc5859d26"
+            },
+            {
+              "id": "ad-005",
+              "label": "#3210",
+              "modality": "text",
+              "proj": 0.277778,
+              "conf": 1.0,
+              "summary": "chore/submodule-pins-postwave @ 29d7781c136b"
+            },
+            {
+              "id": "ad-006",
+              "label": "#3213",
+              "modality": "text",
+              "proj": 0.333333,
+              "conf": 1.0,
+              "summary": "docs/5090-jwt-rotation-runbook @ fd2dcc0bf192"
+            },
+            {
+              "id": "ad-007",
+              "label": "#3241",
+              "modality": "text",
+              "proj": 0.388889,
+              "conf": 1.0,
+              "summary": "feat/juicefs-garage-phase-a @ 86f649a3755f"
+            },
+            {
+              "id": "ad-008",
+              "label": "#3255",
+              "modality": "text",
+              "proj": 0.444444,
+              "conf": 1.0,
+              "summary": "ops/knuckles-neo4j-chit-provenance @ 9f10ac65e0a0"
+            },
+            {
+              "id": "ad-009",
+              "label": "#3328",
+              "modality": "text",
+              "proj": 0.5,
+              "conf": 1.0,
+              "summary": "fix/env-local-key-windows-fchmod @ 27a87d16bb5f"
+            },
+            {
+              "id": "ad-010",
+              "label": "#3401",
+              "modality": "text",
+              "proj": 0.555556,
+              "conf": 1.0,
+              "summary": "feat/missinglinc-validator-spark @ 0491883654e8"
+            },
+            {
+              "id": "ad-011",
+              "label": "#3403",
+              "modality": "text",
+              "proj": 0.611111,
+              "conf": 1.0,
+              "summary": "feat/titanmail-mcp @ 2f5f9cbbd6bb"
+            },
+            {
+              "id": "ad-012",
+              "label": "#3404",
+              "modality": "text",
+              "proj": 0.666667,
+              "conf": 1.0,
+              "summary": "feat/claude-pmoves-local-backend @ 7d7297ec8b25"
+            },
+            {
+              "id": "ad-013",
+              "label": "#3406",
+              "modality": "text",
+              "proj": 0.722222,
+              "conf": 1.0,
+              "summary": "feat/local-model-layer-map @ 2fa622551f0c"
+            },
+            {
+              "id": "ad-014",
+              "label": "#3407",
+              "modality": "text",
+              "proj": 0.777778,
+              "conf": 1.0,
+              "summary": "fix/ingest-chunk-cap-multistrat @ 495de101f648"
+            },
+            {
+              "id": "ad-015",
+              "label": "#3412",
+              "modality": "text",
+              "proj": 0.833333,
+              "conf": 1.0,
+              "summary": "fix/clip-clap-model-download @ 77132636d957"
+            },
+            {
+              "id": "ad-016",
+              "label": "#3505",
+              "modality": "text",
+              "proj": 0.888889,
+              "conf": 1.0,
+              "summary": "feat/agent-inbox-road @ 72f518d3244f"
+            },
+            {
+              "id": "ad-017",
+              "label": "#3534",
+              "modality": "text",
+              "proj": 0.944444,
+              "conf": 1.0,
+              "summary": "claude/project-thread-7jaarl @ 333b3efc1e69"
+            },
+            {
+              "id": "ad-018",
+              "label": "#3538",
+              "modality": "text",
+              "proj": 1.0,
+              "conf": 1.0,
+              "summary": "fix/node-branded-bind-defaults-2026-11-27 @ 14b7941a73b6"
+            }
+          ],
+          "summary": "(a) unclaimed, human, draft"
+        },
+        {
+          "id": "c-a-unclaimed-bot",
+          "kind": "unclaimed",
+          "label": "(a) unclaimed, bot",
+          "points": [
+            {
+              "id": "ab-001",
+              "label": "#3371",
+              "modality": "text",
+              "proj": 0.166667,
+              "conf": 1.0,
+              "summary": "chore/agent-zero-upstream-v2.14 (app/github-actions)"
+            },
+            {
+              "id": "ab-002",
+              "label": "#3448",
+              "modality": "text",
+              "proj": 0.333333,
+              "conf": 1.0,
+              "summary": "chore/agent-zero-upstream-v2.15 (app/github-actions)"
+            },
+            {
+              "id": "ab-003",
+              "label": "#3475",
+              "modality": "text",
+              "proj": 0.5,
+              "conf": 1.0,
+              "summary": "dependabot/github_actions/github-actions-minor-patch-e53a2c7201 (app/dependabot)"
+            },
+            {
+              "id": "ab-004",
+              "label": "#3478",
+              "modality": "text",
+              "proj": 0.666667,
+              "conf": 1.0,
+              "summary": "docs/yt-dlp-upstream-2026.10.26 (app/github-actions)"
+            },
+            {
+              "id": "ab-005",
+              "label": "#3479",
+              "modality": "text",
+              "proj": 0.833333,
+              "conf": 1.0,
+              "summary": "chore/agent-zero-upstream-v2.16 (app/github-actions)"
+            },
+            {
+              "id": "ab-006",
+              "label": "#3541",
+              "modality": "text",
+              "proj": 1.0,
+              "conf": 1.0,
+              "summary": "dependabot/uv/pmoves/uv-43e08719a3 (app/dependabot)"
+            }
+          ],
+          "summary": "(a) unclaimed, bot"
+        },
+        {
+          "id": "c-a-literal-only",
+          "kind": "unclaimed",
+          "label": "(a') claimed only by a literal citation",
+          "points": [],
+          "summary": "(a') claimed only by a literal citation"
+        },
+        {
+          "id": "c-b-expired",
+          "kind": "expired",
+          "label": "(b) open claims past TTL",
+          "points": [
+            {
+              "id": "b-001",
+              "label": "line 1849",
+              "modality": "text",
+              "proj": 0.017544,
+              "conf": 1.0,
+              "summary": "CRUSH-GLM52 (SPARK) | feat/cipher-agent-scope | TTL 7d | expired 2026-08-04T16:30:00Z | open PRs -"
+            },
+            {
+              "id": "b-002",
+              "label": "line 3031",
+              "modality": "text",
+              "proj": 0.035088,
+              "conf": 1.0,
+              "summary": "SPARK-KIMI (Crush) | docs/pair-review-harness-agnostic | TTL 48h | expired 2026-09-07T00:19:57Z | open PRs -"
+            },
+            {
+              "id": "b-003",
+              "label": "line 3032",
+              "modality": "text",
+              "proj": 0.052632,
+              "conf": 1.0,
+              "summary": "SPARK-KIMI (Crush) | feat/h3v3-combiner-archive | TTL 96h | expired 2026-09-10T08:12:37Z | open PRs -"
+            },
+            {
+              "id": "b-004",
+              "label": "line 3033",
+              "modality": "text",
+              "proj": 0.070175,
+              "conf": 1.0,
+              "summary": "SPARK-KIMI (Crush) | feat/gh-app-local-mint | TTL 72h | expired 2026-09-08T16:21:53Z | open PRs -"
+            },
+            {
+              "id": "b-005",
+              "label": "line 3034",
+              "modality": "text",
+              "proj": 0.087719,
+              "conf": 1.0,
+              "summary": "SPARK-KIMI (Crush) | refactor/archon-native-only | TTL 72h | expired 2026-09-07T22:10:00Z | open PRs -"
+            },
+            {
+              "id": "b-006",
+              "label": "line 3066",
+              "modality": "text",
+              "proj": 0.105263,
+              "conf": 1.0,
+              "summary": "HERMES-AGENT (elder-melchor) | feat/ageless-beauty-edition | TTL 72h | expired 2026-09-13T08:12:40Z | open PRs -"
+            },
+            {
+              "id": "b-007",
+              "label": "line 3067",
+              "modality": "text",
+              "proj": 0.122807,
+              "conf": 1.0,
+              "summary": "HERMES-AGENT (elder-melchor) | feat/a0-elder-final | TTL 24h | expired 2026-09-11T08:49:47Z | open PRs -"
+            },
+            {
+              "id": "b-008",
+              "label": "line 3070",
+              "modality": "text",
+              "proj": 0.140351,
+              "conf": 1.0,
+              "summary": "4090-CLAUDE-OPUS-5 (field) | fix/pipecat-registry-reason | TTL 24h | expired 2026-09-07T04:12:59Z | open PRs -"
+            },
+            {
+              "id": "b-009",
+              "label": "line 3086",
+              "modality": "text",
+              "proj": 0.157895,
+              "conf": 1.0,
+              "summary": "HERMES-AGENT (elder-melchor) | docs/spynel-review-registry | TTL 48h | expired 2026-09-15T12:30:00Z | open PRs -"
+            },
+            {
+              "id": "b-010",
+              "label": "line 3134",
+              "modality": "text",
+              "proj": 0.175439,
+              "conf": 1.0,
+              "summary": "DARKXSIDE | governance/identity-provenance-round-trip | TTL 168h | expired 2026-09-24T15:25:34Z | open PRs -"
+            },
+            {
+              "id": "b-011",
+              "label": "line 3153",
+              "modality": "text",
+              "proj": 0.192982,
+              "conf": 1.0,
+              "summary": "PMOVES-4090-ZAI.CLAW | ci/4090zai-fork-gates | TTL 72h | expired 2026-09-25T00:03:14Z | open PRs -"
+            },
+            {
+              "id": "b-012",
+              "label": "line 3206",
+              "modality": "text",
+              "proj": 0.210526,
+              "conf": 1.0,
+              "summary": "EM-FLASH (hermes) | docs/register-emflash-identity-4090-alias | TTL 72h | expired 2026-09-27T15:13:00Z | open PRs -"
+            },
+            {
+              "id": "b-013",
+              "label": "line 3207",
+              "modality": "text",
+              "proj": 0.22807,
+              "conf": 1.0,
+              "summary": "PMOVES-4090-CLAUDE | feat/github-secret-per-repo-routing | TTL 72h | expired 2026-09-26T23:07:37Z | open PRs -"
+            },
+            {
+              "id": "b-014",
+              "label": "line 3346",
+              "modality": "text",
+              "proj": 0.245614,
+              "conf": 1.0,
+              "summary": "SPARK-CLAUDE | fix/nats-phase0-redact-and-geometry | TTL 24h | expired 2026-10-08T15:49:04Z | open PRs -"
+            },
+            {
+              "id": "b-015",
+              "label": "line 3347",
+              "modality": "text",
+              "proj": 0.263158,
+              "conf": 1.0,
+              "summary": "SPARK-CLAUDE | fix/dockerignore-chit-keys | TTL 24h | expired 2026-10-08T17:35:20Z | open PRs -"
+            },
+            {
+              "id": "b-016",
+              "label": "line 3353",
+              "modality": "text",
+              "proj": 0.280702,
+              "conf": 1.0,
+              "summary": "Z890-CLAUDE | fix/windows-subprocess-bash-wsl-stub | TTL 43h | expired 2026-10-05T02:56:05Z | open PRs -"
+            },
+            {
+              "id": "b-017",
+              "label": "line 3367",
+              "modality": "text",
+              "proj": 0.298246,
+              "conf": 1.0,
+              "summary": "DARKXSIDE | governance/identity-provenance-round-trip | TTL 168h | expired 2026-10-13T10:36:57Z | open PRs -"
+            },
+            {
+              "id": "b-018",
+              "label": "line 3368",
+              "modality": "text",
+              "proj": 0.315789,
+              "conf": 1.0,
+              "summary": "Z890-CLAUDE | ops/z890-host-memory-wsl-recovery | TTL 12h | expired 2026-10-07T03:42:33Z | open PRs -"
+            },
+            {
+              "id": "b-019",
+              "label": "line 3371",
+              "modality": "text",
+              "proj": 0.333333,
+              "conf": 1.0,
+              "summary": "SPARK-CLAUDE | fix/secrets-derive-nats-url | TTL 24h | expired 2026-10-08T20:34:21Z | open PRs -"
+            },
+            {
+              "id": "b-020",
+              "label": "line 3390",
+              "modality": "text",
+              "proj": 0.350877,
+              "conf": 1.0,
+              "summary": "Z890-CLAUDE | fix/provision-launcher-exec-bit | TTL 24h | expired 2026-10-10T15:05:58Z | open PRs -"
+            },
+            {
+              "id": "b-021",
+              "label": "line 3391",
+              "modality": "text",
+              "proj": 0.368421,
+              "conf": 1.0,
+              "summary": "Z890-CLAUDE | fix/secrets-harvest-utf8-docker | TTL 24h | expired 2026-10-10T15:17:35Z | open PRs -"
+            },
+            {
+              "id": "b-022",
+              "label": "line 3392",
+              "modality": "text",
+              "proj": 0.385965,
+              "conf": 1.0,
+              "summary": "Mavis (5090-claude) | feat/claude-pmoves-mavis-launcher | TTL 24h | expired 2026-10-06T04:30:00Z | open PRs -"
+            },
+            {
+              "id": "b-023",
+              "label": "line 3412",
+              "modality": "text",
+              "proj": 0.403509,
+              "conf": 1.0,
+              "summary": "agent0-sidecar (A0 digital-twin) | fix/secrets-sync-windows-path | TTL 48h | expired 2026-09-27T00:15:42Z | open PRs -"
+            },
+            {
+              "id": "b-024",
+              "label": "line 3450",
+              "modality": "text",
+              "proj": 0.421053,
+              "conf": 1.0,
+              "summary": "A0-SIDECAR (WINDOWS) | fix/agent-zero-startup-timeout | TTL 24h | expired 2026-10-11T01:55:00Z | open PRs -"
+            },
+            {
+              "id": "b-025",
+              "label": "line 3452",
+              "modality": "text",
+              "proj": 0.438596,
+              "conf": 1.0,
+              "summary": "Mavis (5090-claude) | feat/claude-pmoves-mavis-launcher, feat/mavis-collection-scaffold-2026-10-05 | TTL 48h | expired 2026-10-07T12:19:00Z | open PRs -"
+            },
+            {
+              "id": "b-026",
+              "label": "line 3456",
+              "modality": "text",
+              "proj": 0.45614,
+              "conf": 1.0,
+              "summary": "agent0-sidecar (A0 digital-twin) | feat/chit-tour-regen-20261011 | TTL 48h | expired 2026-10-14T01:31:21Z | open PRs -"
+            },
+            {
+              "id": "b-027",
+              "label": "line 3491",
+              "modality": "text",
+              "proj": 0.473684,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | fix/ghcr-read-access-knuckles | TTL 168h | expired 2026-10-20T17:41:12Z | open PRs -"
+            },
+            {
+              "id": "b-028",
+              "label": "line 3519",
+              "modality": "text",
+              "proj": 0.491228,
+              "conf": 1.0,
+              "summary": "SPARK-CLAUDE | fix/extract-worker-qdrant-auth | TTL 24h | expired 2026-10-13T18:58:01Z | open PRs -"
+            },
+            {
+              "id": "b-029",
+              "label": "line 3536",
+              "modality": "text",
+              "proj": 0.508772,
+              "conf": 1.0,
+              "summary": "pmoves-hermes-elder | fix/tokenism-session-key-failclosed | TTL 24h | expired 2026-10-29T22:47:29Z | open PRs -"
+            },
+            {
+              "id": "b-030",
+              "label": "line 3537",
+              "modality": "text",
+              "proj": 0.526316,
+              "conf": 1.0,
+              "summary": "pmoves-hermes-elder | fix/secret-key-funnel-alias | TTL 24h | expired 2026-10-29T22:47:34Z | open PRs -"
+            },
+            {
+              "id": "b-031",
+              "label": "line 3563",
+              "modality": "text",
+              "proj": 0.54386,
+              "conf": 1.0,
+              "summary": "Mavis (mvs_ce8c1e6e34434db1ba42d3b822ecbd15) | feat/minimax-client-pmoves-parity | TTL 24h | expired 2026-10-31T21:19:00Z | open PRs -"
+            },
+            {
+              "id": "b-032",
+              "label": "line 3586",
+              "modality": "text",
+              "proj": 0.561404,
+              "conf": 1.0,
+              "summary": "pmoves-hermes-elder | docs/register-wave-zero-1106 | TTL 48h | expired 2026-11-08T16:10:01Z | open PRs -"
+            },
+            {
+              "id": "b-033",
+              "label": "line 3587",
+              "modality": "text",
+              "proj": 0.578947,
+              "conf": 1.0,
+              "summary": "Z890-CLAUDE | fix/funnel-nonvalue-guard-revival | TTL 48h | expired 2026-11-08T17:59:15Z | open PRs -"
+            },
+            {
+              "id": "b-034",
+              "label": "line 3588",
+              "modality": "text",
+              "proj": 0.596491,
+              "conf": 1.0,
+              "summary": "Z890-CLAUDE | fix/cipher-fleet-wiring-revival | TTL 48h | expired 2026-11-08T18:01:06Z | open PRs -"
+            },
+            {
+              "id": "b-035",
+              "label": "line 3589",
+              "modality": "text",
+              "proj": 0.614035,
+              "conf": 1.0,
+              "summary": "Z890-CLAUDE | fix/launcher-env-allowlist-revival | TTL 72h | expired 2026-11-09T18:10:32Z | open PRs -"
+            },
+            {
+              "id": "b-036",
+              "label": "line 3592",
+              "modality": "text",
+              "proj": 0.631579,
+              "conf": 1.0,
+              "summary": "pmoves-hermes-elder | docs/register-wave-zero-1106 | TTL 48h | expired 2026-11-14T13:12:37Z | open PRs -"
+            },
+            {
+              "id": "b-037",
+              "label": "line 3594",
+              "modality": "text",
+              "proj": 0.649123,
+              "conf": 1.0,
+              "summary": "pmoves-hermes-elder | docs/register-wave-zero-1106 | TTL 48h | expired 2026-11-16T12:19:53Z | open PRs -"
+            },
+            {
+              "id": "b-038",
+              "label": "line 3595",
+              "modality": "text",
+              "proj": 0.666667,
+              "conf": 1.0,
+              "summary": "4090-CLAUDE | fix/secrets-pull-self-dispatch | TTL 48h | expired 2026-11-20T19:51:26Z | open PRs -"
+            },
+            {
+              "id": "b-039",
+              "label": "line 3597",
+              "modality": "text",
+              "proj": 0.684211,
+              "conf": 1.0,
+              "summary": "pmoves-hermes-elder | docs/register-wave-zero-1106 | TTL 48h | expired 2026-11-21T10:35:30Z | open PRs -"
+            },
+            {
+              "id": "b-040",
+              "label": "line 3606",
+              "modality": "text",
+              "proj": 0.701754,
+              "conf": 1.0,
+              "summary": "Mavis (mvs_ce8c1e6e34434db1ba42d3b822ecbd15) | feat/hermes-cgp-bootstrap, feat/mavis-inter-agent-handoff, feat/pinokio-cgp-bootstrap | TTL 72h | expired 2026-11-22T15:12:40Z | open PRs -"
+            },
+            {
+              "id": "b-041",
+              "label": "line 3620",
+              "modality": "text",
+              "proj": 0.719298,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | fix/secrets-node-sovereign-supabase | TTL 48h | expired 2026-11-22T19:26:18Z | open PRs -"
+            },
+            {
+              "id": "b-042",
+              "label": "line 3621",
+              "modality": "text",
+              "proj": 0.736842,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | fix/tools-suite-preexisting-failures | TTL 48h | expired 2026-11-22T04:48:57Z | open PRs -"
+            },
+            {
+              "id": "b-043",
+              "label": "line 3622",
+              "modality": "text",
+              "proj": 0.754386,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | fix/secrets-hydrate-keys-scope | TTL 48h | expired 2026-11-22T02:17:51Z | open PRs -"
+            },
+            {
+              "id": "b-044",
+              "label": "line 3627",
+              "modality": "text",
+              "proj": 0.77193,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | feat/juicefs-garage-migration | TTL 72h | expired 2026-11-23T19:56:35Z | open PRs -"
+            },
+            {
+              "id": "b-045",
+              "label": "line 3629",
+              "modality": "text",
+              "proj": 0.789474,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | chore/a0-archon-sync-bringup | TTL 72h | expired 2026-11-23T19:56:41Z | open PRs -"
+            },
+            {
+              "id": "b-046",
+              "label": "line 3631",
+              "modality": "text",
+              "proj": 0.807018,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | fix/guard-grant-expiry-indirection-trail | TTL 72h | expired 2026-11-23T19:56:55Z | open PRs -"
+            },
+            {
+              "id": "b-047",
+              "label": "line 3633",
+              "modality": "text",
+              "proj": 0.824561,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | fix/guard-self-grant-glob-depth | TTL 72h | expired 2026-11-23T19:57:02Z | open PRs [3178]"
+            },
+            {
+              "id": "b-048",
+              "label": "line 3635",
+              "modality": "text",
+              "proj": 0.842105,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | ops/knuckles-neo4j-from-fork | TTL 72h | expired 2026-11-23T19:57:08Z | open PRs -"
+            },
+            {
+              "id": "b-049",
+              "label": "line 3637",
+              "modality": "text",
+              "proj": 0.859649,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | fix/embedding-path-restore-host-reach | TTL 72h | expired 2026-11-23T19:57:15Z | open PRs -"
+            },
+            {
+              "id": "b-050",
+              "label": "line 3639",
+              "modality": "text",
+              "proj": 0.877193,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | fix/nats-credential-rotation-2026-10-01 | TTL 72h | expired 2026-11-23T19:57:21Z | open PRs -"
+            },
+            {
+              "id": "b-051",
+              "label": "line 3641",
+              "modality": "text",
+              "proj": 0.894737,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | docs/agint-passport-design | TTL 72h | expired 2026-11-23T19:57:35Z | open PRs [3317]"
+            },
+            {
+              "id": "b-052",
+              "label": "line 3643",
+              "modality": "text",
+              "proj": 0.912281,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | fix/invidious-required-keys | TTL 72h | expired 2026-11-23T19:57:41Z | open PRs [3431]"
+            },
+            {
+              "id": "b-053",
+              "label": "line 3645",
+              "modality": "text",
+              "proj": 0.929825,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | feat/secrets-shape-pydantic | TTL 72h | expired 2026-11-23T19:57:47Z | open PRs -"
+            },
+            {
+              "id": "b-054",
+              "label": "line 3647",
+              "modality": "text",
+              "proj": 0.947368,
+              "conf": 1.0,
+              "summary": "B850-CLAUDE (Knuckles) | feat/claude-node-mention-routing | TTL 72h | expired 2026-11-23T19:57:54Z | open PRs [3372]"
+            },
+            {
+              "id": "b-055",
+              "label": "line 3655",
+              "modality": "text",
+              "proj": 0.964912,
+              "conf": 1.0,
+              "summary": "CRUSH-GLM52 (Knuckles) | chore/stale-pr-landing-train-2026-10-01 | TTL 72h | expired 2026-11-24T11:53:56Z | open PRs -"
+            },
+            {
+              "id": "b-056",
+              "label": "line 3673",
+              "modality": "text",
+              "proj": 0.982456,
+              "conf": 1.0,
+              "summary": "pmoves-hermes-elder | docs/register-wave-zero-1106 | TTL 48h | expired 2026-11-24T00:05:45Z | open PRs -"
+            },
+            {
+              "id": "b-057",
+              "label": "line 3696",
+              "modality": "text",
+              "proj": 1.0,
+              "conf": 1.0,
+              "summary": "pmoves-hermes-elder | docs/register-wave-zero-1106 | TTL 48h | expired 2026-11-25T20:45:43Z | open PRs -"
+            }
+          ],
+          "summary": "(b) open claims past TTL"
+        },
+        {
+          "id": "c-c-scope",
+          "kind": "scope",
+          "label": "(c) scope flags (best-effort)",
+          "points": [
+            {
+              "id": "c-001",
+              "label": "#3078",
+              "modality": "text",
+              "proj": 1.0,
+              "conf": 1.0,
+              "summary": "chore/cli-prereq-preflight | claim lines [2886] | 26/28 files outside stated paths"
+            }
+          ],
+          "summary": "(c) scope flags (best-effort)"
+        },
+        {
+          "id": "c-c-unstated",
+          "kind": "scope",
+          "label": "(c) claims that name no paths",
+          "points": [
+            {
+              "id": "cu-001",
+              "label": "#3178",
+              "modality": "text",
+              "proj": 0.2,
+              "conf": 1.0,
+              "summary": "fix/guard-self-grant-glob-depth | claim lines [3208, 3279, 3290, 3476, 3633]"
+            },
+            {
+              "id": "cu-002",
+              "label": "#3317",
+              "modality": "text",
+              "proj": 0.4,
+              "conf": 1.0,
+              "summary": "docs/agint-passport-design | claim lines [3389, 3497, 3641]"
+            },
+            {
+              "id": "cu-003",
+              "label": "#3372",
+              "modality": "text",
+              "proj": 0.6,
+              "conf": 1.0,
+              "summary": "feat/claude-node-mention-routing | claim lines [3647]"
+            },
+            {
+              "id": "cu-004",
+              "label": "#3431",
+              "modality": "text",
+              "proj": 0.8,
+              "conf": 1.0,
+              "summary": "fix/invidious-required-keys | claim lines [3540, 3643]"
+            },
+            {
+              "id": "cu-005",
+              "label": "#3535",
+              "modality": "text",
+              "proj": 1.0,
+              "conf": 1.0,
+              "summary": "docs/nats-inbox-accounts-row-2026-11-27 | claim lines [3703]"
+            }
+          ],
+          "summary": "(c) claims that name no paths"
+        }
+      ],
+      "x": 0.5,
+      "y": 0.0,
+      "r": 0.2
+    },
+    {
+      "id": "sn-provenance",
+      "label": "Provenance: commands that re-derive every dataset row",
+      "constellations": [
+        {
+          "id": "c-provenance",
+          "label": "Provenance: commands that re-derive every dataset row",
+          "points": [
+            {
+              "id": "prov-01",
+              "label": "worktree",
+              "modality": "text",
+              "proj": 0.142857,
+              "conf": 1.0,
+              "summary": "git worktree add -b ops/a0-z890-out-of-lane-review-2026-11-30 ../pmoves-a0-review origin/main"
+            },
+            {
+              "id": "prov-02",
+              "label": "open PRs",
+              "modality": "text",
+              "proj": 0.285714,
+              "conf": 1.0,
+              "summary": "gh pr list -R POWERFULMOVES/PMOVES.AI --state open --limit 200 --json number,headRefName,headRefOid,title,author,isDraft,createdAt,files > prs.json"
+            },
+            {
+              "id": "prov-03",
+              "label": "dataset",
+              "modality": "text",
+              "proj": 0.428571,
+              "conf": 1.0,
+              "summary": "cd pmoves && uv run --script tools/register_lane_audit.py --prs prs.json > docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.dataset.json   (add --markdown for tables)"
+            },
+            {
+              "id": "prov-04",
+              "label": "cross-check (b)",
+              "modality": "text",
+              "proj": 0.571429,
+              "conf": 1.0,
+              "summary": "cd pmoves && uv run --script tools/register_status.py --json"
+            },
+            {
+              "id": "prov-05",
+              "label": "encoding",
+              "modality": "text",
+              "proj": 0.714286,
+              "conf": 1.0,
+              "summary": "make -C pmoves chit-encode < pmoves/docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.md > encoding.json"
+            },
+            {
+              "id": "prov-06",
+              "label": "packet",
+              "modality": "text",
+              "proj": 0.857143,
+              "conf": 1.0,
+              "summary": "uv run --script pmoves/tools/handoff_to_cgp.py --input <cgp-input.json> --dataset <dataset.json> --encoding encoding.json --companion <.md> > <.cgp.json>"
+            },
+            {
+              "id": "prov-07",
+              "label": "signature",
+              "modality": "text",
+              "proj": 1.0,
+              "conf": 1.0,
+              "summary": "make -C pmoves sign-trail AGENT=z890-claude PHASE=<lane> SUMMARY='... cgp=<sha256 of .cgp.json>' ARGS=--no-log"
+            }
+          ],
+          "summary": "Provenance: commands that re-derive every dataset row"
+        }
+      ],
+      "summary": "Provenance: commands that re-derive every dataset row",
+      "x": 0.25,
+      "y": 0.433013,
+      "r": 0.2
+    },
+    {
+      "id": "sn-method",
+      "label": "Method and blind spots",
+      "constellations": [
+        {
+          "id": "c-method",
+          "label": "Method and blind spots",
+          "points": [
+            {
+              "id": "meth-a",
+              "label": "(a) unclaimed",
+              "modality": "text",
+              "proj": 0.142857,
+              "conf": 1.0,
+              "summary": "No CLAIM row names the head branch. A CLAIM row is what the collision hook reads as one (CLAIM_RE matches, is_inert_row false). A row names a branch when lanes_in() returns it, or as a fallback when the branch appears backticked anywhere on the row. NOTE rows are inert, which is why #3511 counts: on main it appears only in a NOTE (line 3716), and its CLAIM exists only on #3508."
+            },
+            {
+              "id": "meth-b",
+              "label": "(b) expired",
+              "modality": "text",
+              "proj": 0.285714,
+              "conf": 1.0,
+              "summary": "register_status.collect() rows with ttl_state == expired: claims the gate still holds open whose TTL has passed. Pairing is the gate's own: a bare RELEASE closes every lane its owner holds, and a RELEASE that names lanes closes only those."
+            },
+            {
+              "id": "meth-c",
+              "label": "(c) scope",
+              "modality": "text",
+              "proj": 0.428571,
+              "conf": 1.0,
+              "summary": "Files outside every path-shaped backticked token on the claim rows; the register file always counts as in scope. Best-effort: a claim's scope is prose. #3078's claim row yields 'feat|fix|docs|...' as a path."
+            },
+            {
+              "id": "blind-1",
+              "label": "blind spot",
+              "modality": "text",
+              "proj": 0.571429,
+              "conf": 1.0,
+              "summary": "Claims filed only on unmerged register PRs (#3508, #3500, #3501, #3542 and others) are invisible."
+            },
+            {
+              "id": "blind-2",
+              "label": "blind spot",
+              "modality": "text",
+              "proj": 0.714286,
+              "conf": 1.0,
+              "summary": "lanes_in() infers only conventional prefixes (feat/ fix/ docs/ chore/ refactor/ test/ ci/ perf/ build/); ops/, claude/, agintz/ branches are seen only through the literal-backtick fallback."
+            },
+            {
+              "id": "blind-3",
+              "label": "blind spot",
+              "modality": "text",
+              "proj": 0.857143,
+              "conf": 1.0,
+              "summary": "gh caps files at 100 per PR (#3302 has 100), so its scope verdict is a lower bound."
+            },
+            {
+              "id": "blind-4",
+              "label": "blind spot",
+              "modality": "text",
+              "proj": 1.0,
+              "conf": 1.0,
+              "summary": "Claims written before the sanctioned register-claim path existed may name the lane in prose the gate cannot key."
+            }
+          ],
+          "summary": "Method and blind spots"
+        }
+      ],
+      "summary": "Method and blind spots",
+      "x": -0.25,
+      "y": 0.433013,
+      "r": 0.2
+    },
+    {
+      "id": "sn-asks",
+      "label": "Asks (read-only, in order, each with evidence)",
+      "constellations": [
+        {
+          "id": "c-asks",
+          "label": "Asks (read-only, in order, each with evidence)",
+          "points": [
+            {
+              "id": "classes",
+              "label": "classes",
+              "modality": "text",
+              "proj": 0.111111,
+              "conf": 1.0,
+              "summary": "Every flagged item gets exactly one class. legitimate-but-unregistered: real, current work by a known owner with no CLAIM row on main. stale-claim: the claim or the PR it covers is dead (merged elsewhere, superseded, abandoned) but never released. scope-drift: the PR's files really exceed what its claim said. false-positive: the flag comes from a blind spot, or the PR is a bot PR."
+            },
+            {
+              "id": "ask-A",
+              "label": "A",
+              "modality": "text",
+              "proj": 0.222222,
+              "conf": 1.0,
+              "summary": "(c) first: classify #3078 against its claim at register line 2886. Say whether the 26 files outside the stated paths are within what the prose scope describes."
+            },
+            {
+              "id": "ask-B",
+              "label": "B",
+              "modality": "text",
+              "proj": 0.333333,
+              "conf": 1.0,
+              "summary": "(b) expired claims that still have an open PR: lines 3633 (#3178), 3641 (#3317), 3643 (#3431), 3647 (#3372). For each, say whether the lane is still being worked or the claim is stale."
+            },
+            {
+              "id": "ask-C",
+              "label": "C",
+              "modality": "text",
+              "proj": 0.444444,
+              "conf": 1.0,
+              "summary": "(a) non-draft human PRs (51 of the 69): give each a class and the one fact that decides it, e.g. 'claimed on unmerged #3508', 'PR body names owner X on node Y', 'superseded by #N'."
+            },
+            {
+              "id": "ask-D",
+              "label": "D",
+              "modality": "text",
+              "proj": 0.555556,
+              "conf": 1.0,
+              "summary": "(a) draft human PRs (18). Grouping is allowed; one class per group is fine when the evidence is shared."
+            },
+            {
+              "id": "ask-E",
+              "label": "E",
+              "modality": "text",
+              "proj": 0.666667,
+              "conf": 1.0,
+              "summary": "(a) bot PRs #3371, #3448, #3475, #3478, #3479, #3541: confirm each as false-positive or say why not."
+            },
+            {
+              "id": "ask-F",
+              "label": "F",
+              "modality": "text",
+              "proj": 0.777778,
+              "conf": 1.0,
+              "summary": "(b) remaining expired claims (53). Group by owner if you like; one proposed NOTE per owner is fine when one fact closes them all."
+            },
+            {
+              "id": "ask-G",
+              "label": "G",
+              "modality": "text",
+              "proj": 0.888889,
+              "conf": 1.0,
+              "summary": "For every class except false-positive, propose a register NOTE text of at most 400 characters naming the lane in backticks, the evidence, and the owner's action (re-claim with a TTL, release, or narrow scope). It is a proposal; Z890-CLAUDE files rows via make -C pmoves register-note."
+            },
+            {
+              "id": "evidence",
+              "label": "evidence rules",
+              "modality": "text",
+              "proj": 1.0,
+              "conf": 1.0,
+              "summary": "Use the dataset in this packet and the attached dataset JSON. If you can reach GitHub read-only, the PR pages for POWERFULMOVES/PMOVES.AI. Mark dataset-only evidence as such. When you cannot decide, answer COULD-NOT-MEASURE and name the fact you needed; that is acceptable. Do not guess."
+            }
+          ],
+          "summary": "Asks (read-only, in order, each with evidence)"
+        }
+      ],
+      "summary": "Asks (read-only, in order, each with evidence)",
+      "x": -0.5,
+      "y": 0.0,
+      "r": 0.2
+    },
+    {
+      "id": "sn-prohibitions",
+      "label": "What the reviewer must NOT do",
+      "constellations": [
+        {
+          "id": "c-prohibitions",
+          "label": "What the reviewer must NOT do",
+          "points": [
+            {
+              "id": "no-1",
+              "label": "register",
+              "modality": "text",
+              "proj": 0.25,
+              "conf": 1.0,
+              "summary": "Do not write to the register (AGNOTE4482PHI.t1.md) by any path."
+            },
+            {
+              "id": "no-2",
+              "label": "GitHub",
+              "modality": "text",
+              "proj": 0.5,
+              "conf": 1.0,
+              "summary": "Do not push, open, comment on, label, close or merge any PR or issue."
+            },
+            {
+              "id": "no-3",
+              "label": "NATS",
+              "modality": "text",
+              "proj": 0.75,
+              "conf": 1.0,
+              "summary": "Do not publish on NATS, in particular no command-class claw.* messages; the classification is advisory."
+            },
+            {
+              "id": "no-4",
+              "label": "secrets",
+              "modality": "text",
+              "proj": 1.0,
+              "conf": 1.0,
+              "summary": "Do not read or echo /secrets/env.shared or any credential. Nothing in this review needs one."
+            }
+          ],
+          "summary": "What the reviewer must NOT do"
+        }
+      ],
+      "summary": "What the reviewer must NOT do",
+      "x": -0.25,
+      "y": -0.433013,
+      "r": 0.2
+    },
+    {
+      "id": "sn-reply-contract",
+      "label": "Reply contract: answer as a chit.cgp.v0.2 packet",
+      "constellations": [
+        {
+          "id": "c-reply-contract",
+          "label": "Reply contract: answer as a chit.cgp.v0.2 packet",
+          "points": [
+            {
+              "id": "reply-1",
+              "label": "transport",
+              "modality": "text",
+              "proj": 0.25,
+              "conf": 1.0,
+              "summary": "The container cannot write into the repo. Return the reply packet JSON as your task's final response. Z890-CLAUDE commits it verbatim as pmoves/docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.REPLY.cgp.json beside this packet."
+            },
+            {
+              "id": "reply-2",
+              "label": "root",
+              "modality": "text",
+              "proj": 0.5,
+              "conf": 1.0,
+              "summary": "spec: chit.cgp.v0.2; summary: one paragraph; meta: {packet_id: a0-z890-out-of-lane-review-2026-11-30.reply, profile: pmoves.handoff/v1, kind: handoff-reply, in_reply_to: a0-z890-out-of-lane-review-2026-11-30, bundle_sha256: <sha256 you were given>, reviewer: <agent id / profile>}; attribution: {contributors: [{address: <your id>, role: reviewer}]}."
+            },
+            {
+              "id": "reply-3",
+              "label": "body",
+              "modality": "text",
+              "proj": 0.75,
+              "conf": 1.0,
+              "summary": "super_nodes: one super node per class (sn-legitimate-but-unregistered, sn-stale-claim, sn-scope-drift, sn-false-positive, sn-could-not-measure), each with {label, summary, x, y, r} and one constellation {id, summary, points}. Each point is {id: '#<pr>' or 'line <n>', label: <class>, modality: 'text', proj: <0..1>, conf: <your confidence 0..1>, summary: <evidence>, proposed_note: <NOTE text or null>}. Root also needs created_at. That shape passes pmoves/tools/chit_security_validator.py. Add sn-refused for anything you declined, and sn-contradictions for any measurement that contradicts this packet."
+            },
+            {
+              "id": "reply-4",
+              "label": "after",
+              "modality": "text",
+              "proj": 1.0,
+              "conf": 1.0,
+              "summary": "Z890-CLAUDE files the register NOTE rows it accepts and records each rejected proposal, with its reason, in a follow-up packet."
+            }
+          ],
+          "summary": "Reply contract: answer as a chit.cgp.v0.2 packet"
+        }
+      ],
+      "summary": "Reply contract: answer as a chit.cgp.v0.2 packet",
+      "x": 0.25,
+      "y": -0.433013,
+      "r": 0.2
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "summary": "Handoff Z890-CLAUDE -> z890 compose Agent Zero: READ-ONLY review of open PRs against the claim register on origin/main 0be36f128. Classify each flagged item (legitimate-but-unregistered / stale-claim / scope-drift / false-positive) with evidence and a proposed register NOTE. Reply as a chit.cgp.v0.2 packet (A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.REPLY.cgp.json). Z890-CLAUDE files any register rows.",
+  "meta": {
+    "packet_id": "a0-z890-out-of-lane-review-2026-11-30",
+    "profile": "pmoves.handoff/v1",
+    "kind": "handoff",
+    "subject": "Out-of-lane review: unclaimed PRs, expired claims, scope drift",
+    "from": "Z890-CLAUDE (Claude Code on node z890, signing card z890-claude)",
+    "to": "z890 compose Agent Zero (container pmoves-agent-zero-1, supervisor REST localhost:8080), read-only reviewer",
+    "lane": "ops/a0-z890-out-of-lane-review-2026-11-30 (register CLAIM 2026-11-30T02:47:45Z, filed on PR #3508)",
+    "channel": "POST /tasks on the supervisor with this packet attached as base64. The container mounts only pmoves/data/agent-zero/* and /secrets/env.shared, so the attachment is the copy it reviews.",
+    "source_of_truth": "this packet; the .md companion is for human readers only",
+    "register_basis": "origin/main 0be36f128, read 2026-11-30T02:51:28Z",
+    "signature": "make -C pmoves sign-trail AGENT=z890-claude; the trail entry sits beside this packet as A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.chit.json and its summary carries this packet's sha256",
+    "artifacts": {
+      "audit_tool": {"path": "pmoves/tools/register_lane_audit.py"},
+      "packet_builder": {"path": "pmoves/tools/handoff_to_cgp.py"},
+      "packet_input": {"path": "pmoves/docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.cgp-input.json"},
+      "signature_trail": {"path": "pmoves/docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.chit.json"},
+      "reply_packet": {"path": "pmoves/docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.REPLY.cgp.json", "status": "awaited"}
+    }
+  },
+  "attribution": {
+    "contributors": [
+      {"address": "z890-claude", "display_name": "Z890 Claude", "weight": 0.7, "role": "author: dataset, audit tool, handoff"},
+      {"address": "powerfulmoves", "display_name": "POWERFULMOVES / DARKXSIDE", "weight": 0.3, "role": "control: direction, reviewer choice, CGP-bundle requirement"}
+    ],
+    "participants": ["z890-claude", "powerfulmoves", "z890-agent-zero"],
+    "weights_note": "Provenance weights for this handoff; not a market valuation."
+  },
+  "sections": [
+    {
+      "id": "sn-provenance",
+      "label": "Provenance: commands that re-derive every dataset row",
+      "items": [
+        {"id": "prov-01", "label": "worktree", "text": "git worktree add -b ops/a0-z890-out-of-lane-review-2026-11-30 ../pmoves-a0-review origin/main"},
+        {"id": "prov-02", "label": "open PRs", "text": "gh pr list -R POWERFULMOVES/PMOVES.AI --state open --limit 200 --json number,headRefName,headRefOid,title,author,isDraft,createdAt,files > prs.json"},
+        {"id": "prov-03", "label": "dataset", "text": "cd pmoves && uv run --script tools/register_lane_audit.py --prs prs.json > docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.dataset.json   (add --markdown for tables)"},
+        {"id": "prov-04", "label": "cross-check (b)", "text": "cd pmoves && uv run --script tools/register_status.py --json"},
+        {"id": "prov-05", "label": "encoding", "text": "make -C pmoves chit-encode < pmoves/docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.md > encoding.json"},
+        {"id": "prov-06", "label": "packet", "text": "uv run --script pmoves/tools/handoff_to_cgp.py --input <cgp-input.json> --dataset <dataset.json> --encoding encoding.json --companion <.md> > <.cgp.json>"},
+        {"id": "prov-07", "label": "signature", "text": "make -C pmoves sign-trail AGENT=z890-claude PHASE=<lane> SUMMARY='... cgp=<sha256 of .cgp.json>' ARGS=--no-log"}
+      ]
+    },
+    {
+      "id": "sn-method",
+      "label": "Method and blind spots",
+      "items": [
+        {"id": "meth-a", "label": "(a) unclaimed", "text": "No CLAIM row names the head branch. A CLAIM row is what the collision hook reads as one (CLAIM_RE matches, is_inert_row false). A row names a branch when lanes_in() returns it, or as a fallback when the branch appears backticked anywhere on the row. NOTE rows are inert, which is why #3511 counts: on main it appears only in a NOTE (line 3716), and its CLAIM exists only on #3508."},
+        {"id": "meth-b", "label": "(b) expired", "text": "register_status.collect() rows with ttl_state == expired: claims the gate still holds open whose TTL has passed. Pairing is the gate's own: a bare RELEASE closes every lane its owner holds, and a RELEASE that names lanes closes only those."},
+        {"id": "meth-c", "label": "(c) scope", "text": "Files outside every path-shaped backticked token on the claim rows; the register file always counts as in scope. Best-effort: a claim's scope is prose. #3078's claim row yields 'feat|fix|docs|...' as a path."},
+        {"id": "blind-1", "label": "blind spot", "text": "Claims filed only on unmerged register PRs (#3508, #3500, #3501, #3542 and others) are invisible."},
+        {"id": "blind-2", "label": "blind spot", "text": "lanes_in() infers only conventional prefixes (feat/ fix/ docs/ chore/ refactor/ test/ ci/ perf/ build/); ops/, claude/, agintz/ branches are seen only through the literal-backtick fallback."},
+        {"id": "blind-3", "label": "blind spot", "text": "gh caps files at 100 per PR (#3302 has 100), so its scope verdict is a lower bound."},
+        {"id": "blind-4", "label": "blind spot", "text": "Claims written before the sanctioned register-claim path existed may name the lane in prose the gate cannot key."}
+      ]
+    },
+    {
+      "id": "sn-asks",
+      "label": "Asks (read-only, in order, each with evidence)",
+      "items": [
+        {"id": "classes", "label": "classes", "text": "Every flagged item gets exactly one class. legitimate-but-unregistered: real, current work by a known owner with no CLAIM row on main. stale-claim: the claim or the PR it covers is dead (merged elsewhere, superseded, abandoned) but never released. scope-drift: the PR's files really exceed what its claim said. false-positive: the flag comes from a blind spot, or the PR is a bot PR."},
+        {"id": "ask-A", "label": "A", "text": "(c) first: classify #3078 against its claim at register line 2886. Say whether the 26 files outside the stated paths are within what the prose scope describes."},
+        {"id": "ask-B", "label": "B", "text": "(b) expired claims that still have an open PR: lines 3633 (#3178), 3641 (#3317), 3643 (#3431), 3647 (#3372). For each, say whether the lane is still being worked or the claim is stale."},
+        {"id": "ask-C", "label": "C", "text": "(a) non-draft human PRs (51 of the 69): give each a class and the one fact that decides it, e.g. 'claimed on unmerged #3508', 'PR body names owner X on node Y', 'superseded by #N'."},
+        {"id": "ask-D", "label": "D", "text": "(a) draft human PRs (18). Grouping is allowed; one class per group is fine when the evidence is shared."},
+        {"id": "ask-E", "label": "E", "text": "(a) bot PRs #3371, #3448, #3475, #3478, #3479, #3541: confirm each as false-positive or say why not."},
+        {"id": "ask-F", "label": "F", "text": "(b) remaining expired claims (53). Group by owner if you like; one proposed NOTE per owner is fine when one fact closes them all."},
+        {"id": "ask-G", "label": "G", "text": "For every class except false-positive, propose a register NOTE text of at most 400 characters naming the lane in backticks, the evidence, and the owner's action (re-claim with a TTL, release, or narrow scope). It is a proposal; Z890-CLAUDE files rows via make -C pmoves register-note."},
+        {"id": "evidence", "label": "evidence rules", "text": "Use the dataset in this packet and the attached dataset JSON. If you can reach GitHub read-only, the PR pages for POWERFULMOVES/PMOVES.AI. Mark dataset-only evidence as such. When you cannot decide, answer COULD-NOT-MEASURE and name the fact you needed; that is acceptable. Do not guess."}
+      ]
+    },
+    {
+      "id": "sn-prohibitions",
+      "label": "What the reviewer must NOT do",
+      "items": [
+        {"id": "no-1", "label": "register", "text": "Do not write to the register (AGNOTE4482PHI.t1.md) by any path."},
+        {"id": "no-2", "label": "GitHub", "text": "Do not push, open, comment on, label, close or merge any PR or issue."},
+        {"id": "no-3", "label": "NATS", "text": "Do not publish on NATS, in particular no command-class claw.* messages; the classification is advisory."},
+        {"id": "no-4", "label": "secrets", "text": "Do not read or echo /secrets/env.shared or any credential. Nothing in this review needs one."}
+      ]
+    },
+    {
+      "id": "sn-reply-contract",
+      "label": "Reply contract: answer as a chit.cgp.v0.2 packet",
+      "items": [
+        {"id": "reply-1", "label": "transport", "text": "The container cannot write into the repo. Return the reply packet JSON as your task's final response. Z890-CLAUDE commits it verbatim as pmoves/docs/handoffs/A0_Z890_OUT_OF_LANE_REVIEW_2026-11-30.REPLY.cgp.json beside this packet."},
+        {"id": "reply-2", "label": "root", "text": "spec: chit.cgp.v0.2; summary: one paragraph; meta: {packet_id: a0-z890-out-of-lane-review-2026-11-30.reply, profile: pmoves.handoff/v1, kind: handoff-reply, in_reply_to: a0-z890-out-of-lane-review-2026-11-30, bundle_sha256: <sha256 you were given>, reviewer: <agent id / profile>}; attribution: {contributors: [{address: <your id>, role: reviewer}]}."},
+        {"id": "reply-3", "label": "body", "text": "super_nodes: one super node per class (sn-legitimate-but-unregistered, sn-stale-claim, sn-scope-drift, sn-false-positive, sn-could-not-measure), each with {label, summary, x, y, r} and one constellation {id, summary, points}. Each point is {id: '#<pr>' or 'line <n>', label: <class>, modality: 'text', proj: <0..1>, conf: <your confidence 0..1>, summary: <evidence>, proposed_note: <NOTE text or null>}. Root also needs created_at. That shape passes pmoves/tools/chit_security_validator.py. Add sn-refused for anything you declined, and sn-contradictions for any measurement that contradicts this packet."},
+        {"id": "reply-4", "label": "after", "text": "Z890-CLAUDE files the register NOTE rows it accepts and records each rejected proposal, with its reason, in a follow-up packet."}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1393 @@
+{
+  "read_at": "2026-11-30T02:51:29Z",
+  "open_prs": 81,
+  "claim_rows": 511,
+  "unclaimed": [
+    {
+      "pr": 3119,
+      "branch": "feat/deterministic-hardening-ratchet-rfc",
+      "head": "04dcc15b74c0",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(hardening): RFC \u2014 deterministic hardening ratchet across the fork fleet"
+    },
+    {
+      "pr": 3159,
+      "branch": "docs/voice-engine-lane-cards-2026-09-23",
+      "head": "6ab1e115c9dd",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "docs(voice): implementation task cards for the two voice-engine lanes (2026-09-23)"
+    },
+    {
+      "pr": 3161,
+      "branch": "agintz/registry-role-class-skills",
+      "head": "0c85d652dc99",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "registry: role_class + lane skills for fork-sync/landing program team"
+    },
+    {
+      "pr": 3168,
+      "branch": "feat/mcp-node-capacity-hosting",
+      "head": "3ffec0ce0b4a",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "docs: DRAFT \u2014 MCP hosting to node capacity (ScaleTail, one auth path)"
+    },
+    {
+      "pr": 3197,
+      "branch": "feat/a0-agint-skills-ensure",
+      "head": "193dc5859d26",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "feat(a0): ensure PMOVES skills are provisioned on every local AGInTZ instance"
+    },
+    {
+      "pr": 3210,
+      "branch": "chore/submodule-pins-postwave",
+      "head": "29d7781c136b",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "chore(submodule): bump BoTZ/TTS-Studio/transcribe pins after submodule-wave fixes"
+    },
+    {
+      "pr": 3213,
+      "branch": "docs/5090-jwt-rotation-runbook",
+      "head": "fd2dcc0bf192",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "docs(5090): JWT rotation + runtime secrets hydration runbook"
+    },
+    {
+      "pr": 3215,
+      "branch": "docs/mcp-gateway-port-8189",
+      "head": "0af8d50757bf",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "test(mcp-gateway): 8091 sweep (0 gateway-host refs) + guard; fix pmoves-yt 8091->8077; flag comfyui/gateway 8189 collision"
+    },
+    {
+      "pr": 3230,
+      "branch": "fix/tailnet-acl-drift-gate",
+      "head": "5d7832a55bac",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(acl): read-only tailnet policy gate: server-side test on PR + live drift check"
+    },
+    {
+      "pr": 3234,
+      "branch": "ci/merge-group-triggers",
+      "head": "c0235f8cb487",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "ci(merge-queue): merge_group triggers for main's required contexts + closeout --queue mode (STEP 1)"
+    },
+    {
+      "pr": 3238,
+      "branch": "feat/control-approval-road",
+      "head": "e8d24667e119",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "feat(control): approval road \u2014 verdict marker + guarded machine-user APPROVE (merge still --admin)"
+    },
+    {
+      "pr": 3241,
+      "branch": "feat/juicefs-garage-phase-a",
+      "head": "86f649a3755f",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "feat(juicefs): Garage Phase A - baseline, fork integration, node config + compose grant referent (draft)"
+    },
+    {
+      "pr": 3244,
+      "branch": "fix/redact-userinfo-in-logs",
+      "head": "821336b9364c",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(security): redact URL userinfo in Agent Zero logs and responses"
+    },
+    {
+      "pr": 3255,
+      "branch": "ops/knuckles-neo4j-chit-provenance",
+      "head": "9f10ac65e0a0",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "feat(neo4j): deploy prep for graph-linker + gateway mindmap; CHIT provenance on graph-linker writes"
+    },
+    {
+      "pr": 3258,
+      "branch": "fix/tts-script-skip-under-pytest",
+      "head": "82a99e2d5f03",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(tests): TTS script skips under pytest; record the chunk it was blinding"
+    },
+    {
+      "pr": 3260,
+      "branch": "fix/a0-usr-perms-uid",
+      "head": "b022a152eae6",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(agents): A0 usr tree owned by the runtime uid via a one-shot init (supersedes #3256)"
+    },
+    {
+      "pr": 3269,
+      "branch": "fix/nats-auth-bridge",
+      "head": "eaabb1760d79",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "feat(nats): dual-credential rotation bridge (operator decision B) \u2014 no client-recreation wave"
+    },
+    {
+      "pr": 3273,
+      "branch": "docs/stranded-spark-deliverables",
+      "head": "a2bd09aaed07",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(agents): land stranded SPARK deliverables \u2014 identity binding, governance bridge, spynel review, openroom default-surface room"
+    },
+    {
+      "pr": 3278,
+      "branch": "feat/pr-selfcheck-v1",
+      "head": "f5d541d10c84",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "feat(tools): pr_selfcheck \u2014 pre-PR self-verification against the LEARNINGS buckets"
+    },
+    {
+      "pr": 3285,
+      "branch": "fix/postgres-mcp-pin-mcp-lt2",
+      "head": "cb86e7e647f1",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(mcp): pin mcp<2 for postgres-mcp@0.3.0 across every client config"
+    },
+    {
+      "pr": 3299,
+      "branch": "fix/nats-legacy-bind-loopback-default",
+      "head": "f524e5f86f47",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(nats): default the legacy broker's client port bind to loopback"
+    },
+    {
+      "pr": 3302,
+      "branch": "docs/nats-reconcile-2026-10-07",
+      "head": "212c1ace36df",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(nats): reconcile NATS docs with configuration; placeholders for credentials"
+    },
+    {
+      "pr": 3328,
+      "branch": "fix/env-local-key-windows-fchmod",
+      "head": "27a87d16bb5f",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "fix(env-local-key): Windows parity \u2014 os.fchmod/os.fchown are POSIX-only"
+    },
+    {
+      "pr": 3338,
+      "branch": "fix/a0-agint-skills-drop-submodule-pin",
+      "head": "22a08f4d530b",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(a0): ensure-agint-skills lane inherited from #3197 (drop sideways submodule pin + path-separator bug + 10 ratchets)"
+    },
+    {
+      "pr": 3345,
+      "branch": "docs/tac-agintz-topology-walk",
+      "head": "c83cd2977c7c",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(tac): AGInTZ topology walk from spark-claude's seat"
+    },
+    {
+      "pr": 3346,
+      "branch": "fix/5090-jwt-rotation-runbook-rollback",
+      "head": "e342cccbf628",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(5090): JWT rotation runbook v1 + jwt_rotate.py (backup-first; 13 consumers; cross-fork map)"
+    },
+    {
+      "pr": 3351,
+      "branch": "feat/skills-projection-at-launch",
+      "head": "c38b35b69901",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "feat(skills): project .claude/skills into every harness at launch; theme banner fragment"
+    },
+    {
+      "pr": 3352,
+      "branch": "feat/spark-crush-identity",
+      "head": "c5b9b9e3ce8e",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "feat(identity): give Crush on SPARK its own cipher identity (spark-crush)"
+    },
+    {
+      "pr": 3353,
+      "branch": "docs/roadmap-4lane-research-dryrun",
+      "head": "ed32277225cf",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(plans): 4-lane operator roadmap research + dry-run plan"
+    },
+    {
+      "pr": 3354,
+      "branch": "feat/hf-agents-model-index",
+      "head": "82619913f160",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "feat(hf): research worker scores model-card evidence (model-index evals, licence); discovery carries library + gated"
+    },
+    {
+      "pr": 3367,
+      "branch": "fix/known-roads-gh-trust-windows",
+      "head": "ba485991ac06",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(known-roads): measure gh trust on Windows with AccessCheck of the DACL; os.access ignores ACLs so every pr:/issue: grant fell back to !offline (#3362)"
+    },
+    {
+      "pr": 3369,
+      "branch": "fix/pipeline-bypass-single-service-road",
+      "head": "8e18a6e55964",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(damage-control): pipeline-bypass messages name the single-service road"
+    },
+    {
+      "pr": 3371,
+      "branch": "chore/agent-zero-upstream-v2.14",
+      "head": "e0fa202cad63",
+      "author": "app/github-actions",
+      "bot": true,
+      "draft": true,
+      "title": "chore(agent-zero): bump upstream to v2.14"
+    },
+    {
+      "pr": 3379,
+      "branch": "feat/suit-ollama-applier",
+      "head": "ac9b8a5bbdbc",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "feat(models): enforce model-suit ollama_config as Ollama variants (ollama-apply)"
+    },
+    {
+      "pr": 3380,
+      "branch": "ci/ollama-follow-releases",
+      "head": "186d545e0dcb",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "ci(deps): Ollama follows upstream releases via Dependabot (digest-pinned, not auto-merged)"
+    },
+    {
+      "pr": 3381,
+      "branch": "ci/ollama-host-channel",
+      "head": "ebdd9a36d00b",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "feat(ollama): host release channel \u2014 canary-gated upgrades that follow upstream"
+    },
+    {
+      "pr": 3388,
+      "branch": "fix/a0-healthz-redact-nats-url",
+      "head": "e025b1c6a62b",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(agent-zero): /healthz and NATS connect log stop exposing NATS credentials"
+    },
+    {
+      "pr": 3400,
+      "branch": "feat/drop-folder-ingest",
+      "head": "e6ac4d58b669",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "feat(ingest): drop-folder-ingest \u2014 host drop folder -> MinIO -> ingest.file.added.v1"
+    },
+    {
+      "pr": 3401,
+      "branch": "feat/missinglinc-validator-spark",
+      "head": "0491883654e8",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "feat(missinglinc): SPARK-first mint spec + wave-0 quote-verification core (draft)"
+    },
+    {
+      "pr": 3403,
+      "branch": "feat/titanmail-mcp",
+      "head": "2f5f9cbbd6bb",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "feat(titanmail-mcp): date-exact, dedup-aware email MCP server (built, not deployed)"
+    },
+    {
+      "pr": 3404,
+      "branch": "feat/claude-pmoves-local-backend",
+      "head": "7d7297ec8b25",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "feat(claude-pmoves): --backend=local \u2014 Claude Code on the node's GPU models via host Ollama"
+    },
+    {
+      "pr": 3406,
+      "branch": "feat/local-model-layer-map",
+      "head": "2fa622551f0c",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "feat(models): local model layer map (runtime/HF/suit/demand) + local-model-fitness FlOO$"
+    },
+    {
+      "pr": 3407,
+      "branch": "fix/ingest-chunk-cap-multistrat",
+      "head": "495de101f648",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "fix(ingest): cap langextract chunks + extract-worker oversized guard (L1, draft)"
+    },
+    {
+      "pr": 3412,
+      "branch": "fix/clip-clap-model-download",
+      "head": "77132636d957",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "fix(clip/clap): disable hf-xet so embed weights actually download"
+    },
+    {
+      "pr": 3424,
+      "branch": "feat/agent-zero-release-watch",
+      "head": "ca2fadd91009",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "feat(ci): agent-zero-release-watch \u2014 automated upstream release bump PRs via GitHub App"
+    },
+    {
+      "pr": 3442,
+      "branch": "docs/botz-canon-correction",
+      "head": "11b31ff261c5",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(agents): BoTZ is canonical, not archived \u2014 operator correction"
+    },
+    {
+      "pr": 3443,
+      "branch": "docs/supabase-key-blast-radius",
+      "head": "c937538b792e",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(ops): supabase key-rotation blast radius + refresh runbook"
+    },
+    {
+      "pr": 3448,
+      "branch": "chore/agent-zero-upstream-v2.15",
+      "head": "c3d0b58dcce2",
+      "author": "app/github-actions",
+      "bot": true,
+      "draft": true,
+      "title": "chore(agent-zero): bump upstream to v2.15"
+    },
+    {
+      "pr": 3472,
+      "branch": "fix/website-pillar2-assets-rooms-deploy",
+      "head": "a277dd0a9856",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(website): rooms page + pillar-2 lab card + apple-touch-icon for production"
+    },
+    {
+      "pr": 3475,
+      "branch": "dependabot/github_actions/github-actions-minor-patch-e53a2c7201",
+      "head": "3370670352c5",
+      "author": "app/dependabot",
+      "bot": true,
+      "draft": false,
+      "title": "chore(deps)(deps): bump the github-actions-minor-patch group across 1 directory with 15 updates"
+    },
+    {
+      "pr": 3478,
+      "branch": "docs/yt-dlp-upstream-2026.10.26",
+      "head": "1f7da76ebbfc",
+      "author": "app/github-actions",
+      "bot": true,
+      "draft": false,
+      "title": "docs(pmoves-yt): note upstream yt-dlp 2026.10.26 release (no pin moved)"
+    },
+    {
+      "pr": 3479,
+      "branch": "chore/agent-zero-upstream-v2.16",
+      "head": "1be8a28be254",
+      "author": "app/github-actions",
+      "bot": true,
+      "draft": true,
+      "title": "chore(agent-zero): bump upstream to v2.16"
+    },
+    {
+      "pr": 3490,
+      "branch": "fix/network-tier-reconcile",
+      "head": "6359703fbfd2",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(networks,container-agent): gateway-tier wiring, z890 NATS credential out of source, Ollama Cloud triage"
+    },
+    {
+      "pr": 3500,
+      "branch": "chore/register-release-merged-lanes-2026-11-20",
+      "head": "19a748b4ea87",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(register): release 33 expired lanes whose PRs already merged"
+    },
+    {
+      "pr": 3501,
+      "branch": "chore/register-release-spark-claude-2026-11-21",
+      "head": "1fbe272ce4a5",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(register): release spark-claude's 7 expired lanes"
+    },
+    {
+      "pr": 3505,
+      "branch": "feat/agent-inbox-road",
+      "head": "72f518d3244f",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "feat(mesh): agent inbox Known Road \u2014 durable per-identity NATS inbox (JetStream) + send/read/install"
+    },
+    {
+      "pr": 3507,
+      "branch": "fix/secrets-rotate-jwt-guard",
+      "head": "451b273ecf9e",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(secrets): guard secrets-rotate against JWT keys + correct the rotation runbook"
+    },
+    {
+      "pr": 3508,
+      "branch": "docs/register-z890-2026-11-21",
+      "head": "9100dce297f5",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(register): Z890-CLAUDE releases 4 merged lanes; claims #3388 and #3368 lanes"
+    },
+    {
+      "pr": 3509,
+      "branch": "docs/rfc-register-fragmentation",
+      "head": "b7aa0c8a048a",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(governance): RFC \u2014 the claim register is a landing serialization point"
+    },
+    {
+      "pr": 3511,
+      "branch": "fix/pytest-ratchet-blind-chunk",
+      "head": "a3e1ad1c9a4e",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(ci): pytest ratchet residual gaps on top of #3517 (partial reports, scoped stale check, JSON purity)"
+    },
+    {
+      "pr": 3512,
+      "branch": "docs/four-agent-zero-shapes",
+      "head": "7beab27b97f8",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(node): document the FOUR agent-zero shapes on the 5090"
+    },
+    {
+      "pr": 3516,
+      "branch": "fix/supabase-initdb-ladder",
+      "head": "759bda1f580b",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(db): initdb ladder self-guard + bootstrap failure surfacing + v5_18 ledger mirror"
+    },
+    {
+      "pr": 3523,
+      "branch": "chore/stale-pr-closeout-batch-a-2026-11-23",
+      "head": "27a151a520c0",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(register): CLAIM stale-PR closeout Batch A + Batch C provenance review"
+    },
+    {
+      "pr": 3524,
+      "branch": "docs/botz-canon-correction-fresh",
+      "head": "b43fcb9487f8",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(agents): BoTZ is canonical, not archived \u2014 operator correction (rebase of #3442)"
+    },
+    {
+      "pr": 3525,
+      "branch": "fix/tailscale-apikey-name-split-2026-11-23",
+      "head": "7a3b654aa1bd",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(ci): read the rotated Prod TAILSCALE_API_KEY in the Tailscale workflows"
+    },
+    {
+      "pr": 3526,
+      "branch": "docs/nats-bus-provenance-tac-2026-11-24",
+      "head": "a128b710905a",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(tac): NATS / GEOMETRY BUS tree: hub provenance, fork review, one-bus comms"
+    },
+    {
+      "pr": 3528,
+      "branch": "chore/nats-2.15.3-2026-11-24",
+      "head": "5994cd9a4bf0",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "chore(nats): NATS image 2.11/2.10 -> 2.15.3, pinned by digest"
+    },
+    {
+      "pr": 3531,
+      "branch": "docs/register-citation-convention",
+      "head": "8d3ee79d7139",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(register): citation convention - cite CLAIM rows by identity, never line numbers (incident #3408)"
+    },
+    {
+      "pr": 3532,
+      "branch": "docs/tf-masterplan-citation-fixes",
+      "head": "7d8cf29ca645",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(research): fix false register citations in TF masterplan map (incident #3408)"
+    },
+    {
+      "pr": 3534,
+      "branch": "claude/project-thread-7jaarl",
+      "head": "333b3efc1e69",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "fix(supabase-kong): fail fast on bad declarative config instead of crash-looping"
+    },
+    {
+      "pr": 3538,
+      "branch": "fix/node-branded-bind-defaults-2026-11-27",
+      "head": "14b7941a73b6",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "fix(net): node-branded bind defaults -- env.mesh-bind.local loaded last, port-audit via $(DC) [compose flips pending grant]"
+    },
+    {
+      "pr": 3539,
+      "branch": "docs/launch-rebaseline-2026-11-27",
+      "head": "5ca4190ac83d",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(launch): re-baseline the launch plan to measured state; add Stage 12 Reunification"
+    },
+    {
+      "pr": 3540,
+      "branch": "feat/cipher-token-provision-2026-11-28",
+      "head": "d446a62975eb",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "feat(cipher): cipher-token-provision \u2014 mint and bind a per-agent token, never printed"
+    },
+    {
+      "pr": 3541,
+      "branch": "dependabot/uv/pmoves/uv-43e08719a3",
+      "head": "321dab4fef11",
+      "author": "app/dependabot",
+      "bot": true,
+      "draft": false,
+      "title": "chore(deps): bump the uv group across 2 directories with 6 updates"
+    },
+    {
+      "pr": 3542,
+      "branch": "docs/register-wave-zero-renewal-cron",
+      "head": "9f380fc4c617",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "docs(register): wave-zero CLAIM renewal [cron]"
+    }
+  ],
+  "claimed_literal_only": [],
+  "expired_claims": [
+    {
+      "line": 1849,
+      "owner": "CRUSH-GLM52 (SPARK)",
+      "lanes": [
+        "feat/cipher-agent-scope"
+      ],
+      "ttl": "7d",
+      "expires": "2026-08-04T16:30:00Z",
+      "open_prs": []
+    },
+    {
+      "line": 3031,
+      "owner": "SPARK-KIMI (Crush)",
+      "lanes": [
+        "docs/pair-review-harness-agnostic"
+      ],
+      "ttl": "48h",
+      "expires": "2026-09-07T00:19:57Z",
+      "open_prs": []
+    },
+    {
+      "line": 3032,
+      "owner": "SPARK-KIMI (Crush)",
+      "lanes": [
+        "feat/h3v3-combiner-archive"
+      ],
+      "ttl": "96h",
+      "expires": "2026-09-10T08:12:37Z",
+      "open_prs": []
+    },
+    {
+      "line": 3033,
+      "owner": "SPARK-KIMI (Crush)",
+      "lanes": [
+        "feat/gh-app-local-mint"
+      ],
+      "ttl": "72h",
+      "expires": "2026-09-08T16:21:53Z",
+      "open_prs": []
+    },
+    {
+      "line": 3034,
+      "owner": "SPARK-KIMI (Crush)",
+      "lanes": [
+        "refactor/archon-native-only"
+      ],
+      "ttl": "72h",
+      "expires": "2026-09-07T22:10:00Z",
+      "open_prs": []
+    },
+    {
+      "line": 3066,
+      "owner": "HERMES-AGENT (elder-melchor)",
+      "lanes": [
+        "feat/ageless-beauty-edition"
+      ],
+      "ttl": "72h",
+      "expires": "2026-09-13T08:12:40Z",
+      "open_prs": []
+    },
+    {
+      "line": 3067,
+      "owner": "HERMES-AGENT (elder-melchor)",
+      "lanes": [
+        "feat/a0-elder-final"
+      ],
+      "ttl": "24h",
+      "expires": "2026-09-11T08:49:47Z",
+      "open_prs": []
+    },
+    {
+      "line": 3070,
+      "owner": "4090-CLAUDE-OPUS-5 (field)",
+      "lanes": [
+        "fix/pipecat-registry-reason"
+      ],
+      "ttl": "24h",
+      "expires": "2026-09-07T04:12:59Z",
+      "open_prs": []
+    },
+    {
+      "line": 3086,
+      "owner": "HERMES-AGENT (elder-melchor)",
+      "lanes": [
+        "docs/spynel-review-registry"
+      ],
+      "ttl": "48h",
+      "expires": "2026-09-15T12:30:00Z",
+      "open_prs": []
+    },
+    {
+      "line": 3134,
+      "owner": "DARKXSIDE",
+      "lanes": [
+        "governance/identity-provenance-round-trip"
+      ],
+      "ttl": "168h",
+      "expires": "2026-09-24T15:25:34Z",
+      "open_prs": []
+    },
+    {
+      "line": 3153,
+      "owner": "PMOVES-4090-ZAI.CLAW",
+      "lanes": [
+        "ci/4090zai-fork-gates"
+      ],
+      "ttl": "72h",
+      "expires": "2026-09-25T00:03:14Z",
+      "open_prs": []
+    },
+    {
+      "line": 3206,
+      "owner": "EM-FLASH (hermes)",
+      "lanes": [
+        "docs/register-emflash-identity-4090-alias"
+      ],
+      "ttl": "72h",
+      "expires": "2026-09-27T15:13:00Z",
+      "open_prs": []
+    },
+    {
+      "line": 3207,
+      "owner": "PMOVES-4090-CLAUDE",
+      "lanes": [
+        "feat/github-secret-per-repo-routing"
+      ],
+      "ttl": "72h",
+      "expires": "2026-09-26T23:07:37Z",
+      "open_prs": []
+    },
+    {
+      "line": 3346,
+      "owner": "SPARK-CLAUDE",
+      "lanes": [
+        "fix/nats-phase0-redact-and-geometry"
+      ],
+      "ttl": "24h",
+      "expires": "2026-10-08T15:49:04Z",
+      "open_prs": []
+    },
+    {
+      "line": 3347,
+      "owner": "SPARK-CLAUDE",
+      "lanes": [
+        "fix/dockerignore-chit-keys"
+      ],
+      "ttl": "24h",
+      "expires": "2026-10-08T17:35:20Z",
+      "open_prs": []
+    },
+    {
+      "line": 3353,
+      "owner": "Z890-CLAUDE",
+      "lanes": [
+        "fix/windows-subprocess-bash-wsl-stub"
+      ],
+      "ttl": "43h",
+      "expires": "2026-10-05T02:56:05Z",
+      "open_prs": []
+    },
+    {
+      "line": 3367,
+      "owner": "DARKXSIDE",
+      "lanes": [
+        "governance/identity-provenance-round-trip"
+      ],
+      "ttl": "168h",
+      "expires": "2026-10-13T10:36:57Z",
+      "open_prs": []
+    },
+    {
+      "line": 3368,
+      "owner": "Z890-CLAUDE",
+      "lanes": [
+        "ops/z890-host-memory-wsl-recovery"
+      ],
+      "ttl": "12h",
+      "expires": "2026-10-07T03:42:33Z",
+      "open_prs": []
+    },
+    {
+      "line": 3371,
+      "owner": "SPARK-CLAUDE",
+      "lanes": [
+        "fix/secrets-derive-nats-url"
+      ],
+      "ttl": "24h",
+      "expires": "2026-10-08T20:34:21Z",
+      "open_prs": []
+    },
+    {
+      "line": 3390,
+      "owner": "Z890-CLAUDE",
+      "lanes": [
+        "fix/provision-launcher-exec-bit"
+      ],
+      "ttl": "24h",
+      "expires": "2026-10-10T15:05:58Z",
+      "open_prs": []
+    },
+    {
+      "line": 3391,
+      "owner": "Z890-CLAUDE",
+      "lanes": [
+        "fix/secrets-harvest-utf8-docker"
+      ],
+      "ttl": "24h",
+      "expires": "2026-10-10T15:17:35Z",
+      "open_prs": []
+    },
+    {
+      "line": 3392,
+      "owner": "Mavis (5090-claude)",
+      "lanes": [
+        "feat/claude-pmoves-mavis-launcher"
+      ],
+      "ttl": "24h",
+      "expires": "2026-10-06T04:30:00Z",
+      "open_prs": []
+    },
+    {
+      "line": 3412,
+      "owner": "agent0-sidecar (A0 digital-twin)",
+      "lanes": [
+        "fix/secrets-sync-windows-path"
+      ],
+      "ttl": "48h",
+      "expires": "2026-09-27T00:15:42Z",
+      "open_prs": []
+    },
+    {
+      "line": 3450,
+      "owner": "A0-SIDECAR (WINDOWS)",
+      "lanes": [
+        "fix/agent-zero-startup-timeout"
+      ],
+      "ttl": "24h",
+      "expires": "2026-10-11T01:55:00Z",
+      "open_prs": []
+    },
+    {
+      "line": 3452,
+      "owner": "Mavis (5090-claude)",
+      "lanes": [
+        "feat/claude-pmoves-mavis-launcher",
+        "feat/mavis-collection-scaffold-2026-10-05"
+      ],
+      "ttl": "48h",
+      "expires": "2026-10-07T12:19:00Z",
+      "open_prs": []
+    },
+    {
+      "line": 3456,
+      "owner": "agent0-sidecar (A0 digital-twin)",
+      "lanes": [
+        "feat/chit-tour-regen-20261011"
+      ],
+      "ttl": "48h",
+      "expires": "2026-10-14T01:31:21Z",
+      "open_prs": []
+    },
+    {
+      "line": 3491,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "fix/ghcr-read-access-knuckles"
+      ],
+      "ttl": "168h",
+      "expires": "2026-10-20T17:41:12Z",
+      "open_prs": []
+    },
+    {
+      "line": 3519,
+      "owner": "SPARK-CLAUDE",
+      "lanes": [
+        "fix/extract-worker-qdrant-auth"
+      ],
+      "ttl": "24h",
+      "expires": "2026-10-13T18:58:01Z",
+      "open_prs": []
+    },
+    {
+      "line": 3536,
+      "owner": "pmoves-hermes-elder",
+      "lanes": [
+        "fix/tokenism-session-key-failclosed"
+      ],
+      "ttl": "24h",
+      "expires": "2026-10-29T22:47:29Z",
+      "open_prs": []
+    },
+    {
+      "line": 3537,
+      "owner": "pmoves-hermes-elder",
+      "lanes": [
+        "fix/secret-key-funnel-alias"
+      ],
+      "ttl": "24h",
+      "expires": "2026-10-29T22:47:34Z",
+      "open_prs": []
+    },
+    {
+      "line": 3563,
+      "owner": "Mavis (mvs_ce8c1e6e34434db1ba42d3b822ecbd15)",
+      "lanes": [
+        "feat/minimax-client-pmoves-parity"
+      ],
+      "ttl": "24h",
+      "expires": "2026-10-31T21:19:00Z",
+      "open_prs": []
+    },
+    {
+      "line": 3586,
+      "owner": "pmoves-hermes-elder",
+      "lanes": [
+        "docs/register-wave-zero-1106"
+      ],
+      "ttl": "48h",
+      "expires": "2026-11-08T16:10:01Z",
+      "open_prs": []
+    },
+    {
+      "line": 3587,
+      "owner": "Z890-CLAUDE",
+      "lanes": [
+        "fix/funnel-nonvalue-guard-revival"
+      ],
+      "ttl": "48h",
+      "expires": "2026-11-08T17:59:15Z",
+      "open_prs": []
+    },
+    {
+      "line": 3588,
+      "owner": "Z890-CLAUDE",
+      "lanes": [
+        "fix/cipher-fleet-wiring-revival"
+      ],
+      "ttl": "48h",
+      "expires": "2026-11-08T18:01:06Z",
+      "open_prs": []
+    },
+    {
+      "line": 3589,
+      "owner": "Z890-CLAUDE",
+      "lanes": [
+        "fix/launcher-env-allowlist-revival"
+      ],
+      "ttl": "72h",
+      "expires": "2026-11-09T18:10:32Z",
+      "open_prs": []
+    },
+    {
+      "line": 3592,
+      "owner": "pmoves-hermes-elder",
+      "lanes": [
+        "docs/register-wave-zero-1106"
+      ],
+      "ttl": "48h",
+      "expires": "2026-11-14T13:12:37Z",
+      "open_prs": []
+    },
+    {
+      "line": 3594,
+      "owner": "pmoves-hermes-elder",
+      "lanes": [
+        "docs/register-wave-zero-1106"
+      ],
+      "ttl": "48h",
+      "expires": "2026-11-16T12:19:53Z",
+      "open_prs": []
+    },
+    {
+      "line": 3595,
+      "owner": "4090-CLAUDE",
+      "lanes": [
+        "fix/secrets-pull-self-dispatch"
+      ],
+      "ttl": "48h",
+      "expires": "2026-11-20T19:51:26Z",
+      "open_prs": []
+    },
+    {
+      "line": 3597,
+      "owner": "pmoves-hermes-elder",
+      "lanes": [
+        "docs/register-wave-zero-1106"
+      ],
+      "ttl": "48h",
+      "expires": "2026-11-21T10:35:30Z",
+      "open_prs": []
+    },
+    {
+      "line": 3606,
+      "owner": "Mavis (mvs_ce8c1e6e34434db1ba42d3b822ecbd15)",
+      "lanes": [
+        "feat/hermes-cgp-bootstrap",
+        "feat/mavis-inter-agent-handoff",
+        "feat/pinokio-cgp-bootstrap"
+      ],
+      "ttl": "72h",
+      "expires": "2026-11-22T15:12:40Z",
+      "open_prs": []
+    },
+    {
+      "line": 3620,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "fix/secrets-node-sovereign-supabase"
+      ],
+      "ttl": "48h",
+      "expires": "2026-11-22T19:26:18Z",
+      "open_prs": []
+    },
+    {
+      "line": 3621,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "fix/tools-suite-preexisting-failures"
+      ],
+      "ttl": "48h",
+      "expires": "2026-11-22T04:48:57Z",
+      "open_prs": []
+    },
+    {
+      "line": 3622,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "fix/secrets-hydrate-keys-scope"
+      ],
+      "ttl": "48h",
+      "expires": "2026-11-22T02:17:51Z",
+      "open_prs": []
+    },
+    {
+      "line": 3627,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "feat/juicefs-garage-migration"
+      ],
+      "ttl": "72h",
+      "expires": "2026-11-23T19:56:35Z",
+      "open_prs": []
+    },
+    {
+      "line": 3629,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "chore/a0-archon-sync-bringup"
+      ],
+      "ttl": "72h",
+      "expires": "2026-11-23T19:56:41Z",
+      "open_prs": []
+    },
+    {
+      "line": 3631,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "fix/guard-grant-expiry-indirection-trail"
+      ],
+      "ttl": "72h",
+      "expires": "2026-11-23T19:56:55Z",
+      "open_prs": []
+    },
+    {
+      "line": 3633,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "fix/guard-self-grant-glob-depth"
+      ],
+      "ttl": "72h",
+      "expires": "2026-11-23T19:57:02Z",
+      "open_prs": [
+        3178
+      ]
+    },
+    {
+      "line": 3635,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "ops/knuckles-neo4j-from-fork"
+      ],
+      "ttl": "72h",
+      "expires": "2026-11-23T19:57:08Z",
+      "open_prs": []
+    },
+    {
+      "line": 3637,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "fix/embedding-path-restore-host-reach"
+      ],
+      "ttl": "72h",
+      "expires": "2026-11-23T19:57:15Z",
+      "open_prs": []
+    },
+    {
+      "line": 3639,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "fix/nats-credential-rotation-2026-10-01"
+      ],
+      "ttl": "72h",
+      "expires": "2026-11-23T19:57:21Z",
+      "open_prs": []
+    },
+    {
+      "line": 3641,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "docs/agint-passport-design"
+      ],
+      "ttl": "72h",
+      "expires": "2026-11-23T19:57:35Z",
+      "open_prs": [
+        3317
+      ]
+    },
+    {
+      "line": 3643,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "fix/invidious-required-keys"
+      ],
+      "ttl": "72h",
+      "expires": "2026-11-23T19:57:41Z",
+      "open_prs": [
+        3431
+      ]
+    },
+    {
+      "line": 3645,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "feat/secrets-shape-pydantic"
+      ],
+      "ttl": "72h",
+      "expires": "2026-11-23T19:57:47Z",
+      "open_prs": []
+    },
+    {
+      "line": 3647,
+      "owner": "B850-CLAUDE (Knuckles)",
+      "lanes": [
+        "feat/claude-node-mention-routing"
+      ],
+      "ttl": "72h",
+      "expires": "2026-11-23T19:57:54Z",
+      "open_prs": [
+        3372
+      ]
+    },
+    {
+      "line": 3655,
+      "owner": "CRUSH-GLM52 (Knuckles)",
+      "lanes": [
+        "chore/stale-pr-landing-train-2026-10-01"
+      ],
+      "ttl": "72h",
+      "expires": "2026-11-24T11:53:56Z",
+      "open_prs": []
+    },
+    {
+      "line": 3673,
+      "owner": "pmoves-hermes-elder",
+      "lanes": [
+        "docs/register-wave-zero-1106"
+      ],
+      "ttl": "48h",
+      "expires": "2026-11-24T00:05:45Z",
+      "open_prs": []
+    },
+    {
+      "line": 3696,
+      "owner": "pmoves-hermes-elder",
+      "lanes": [
+        "docs/register-wave-zero-1106"
+      ],
+      "ttl": "48h",
+      "expires": "2026-11-25T20:45:43Z",
+      "open_prs": []
+    }
+  ],
+  "scope_drift": [
+    {
+      "pr": 3078,
+      "branch": "chore/cli-prereq-preflight",
+      "head": "f97fb1519aad",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": false,
+      "title": "fix(cipher): fleet memory restore + funnel non-value guard + launcher allowlist + SPARK identity + CHIT braille kernel",
+      "claim_lines": [
+        2886
+      ],
+      "stated_paths": [
+        "agent_registry.yaml",
+        "claim-collision-pre.py",
+        "feat|fix|docs|\u2026"
+      ],
+      "files": 28,
+      "files_truncated": false,
+      "outside": [
+        ".claude/BOOTSTRAP.md",
+        ".claude/mcp.json",
+        ".claude/skills/chit-braille/SKILL.md",
+        ".claude/skills/pmoves-cipher-memory/SKILL.md",
+        ".vscode/settings.json",
+        "deploy/provision/claude-pmoves.ps1",
+        "deploy/provision/claude-pmoves.sh",
+        "pmoves/Makefile",
+        "pmoves/config/agent_signatures.yaml",
+        "pmoves/configs/agent-teams.yaml",
+        "pmoves/configs/node-vocabulary.yaml",
+        "pmoves/configs/secrets_cleared.yaml",
+        "pmoves/docker-compose.agents.yml",
+        "pmoves/docker-compose.yml",
+        "pmoves/docs/PMOVES.AI PLANS/CHIT_BRAILLE_ORCH_AND_PORTAL_PLAN_2026-09-10.md",
+        "pmoves/docs/PMOVES.AI PLANS/ORG_MIGRATION_AND_SECRETS_TOPOLOGY_PLAN_2026-09-09.md",
+        "pmoves/docs/audit/CHIT_INTEGRATION_STATUS.md",
+        "pmoves/docs/operations/SERVICE_HEALTH_ENDPOINTS.md",
+        "pmoves/env.shared.example",
+        "pmoves/tests/tools/test_chit_braille.py",
+        "pmoves/tests/tools/test_secrets_nonvalue_guard.py",
+        "pmoves/tools/_secrets_common.py",
+        "pmoves/tools/chit_braille.py",
+        "pmoves/tools/chit_encode_secrets.py",
+        "pmoves/tools/cipher_roundtrip_probe.py",
+        "pmoves/tools/secrets_sync.py"
+      ]
+    }
+  ],
+  "scope_unstated": [
+    {
+      "pr": 3178,
+      "branch": "fix/guard-self-grant-glob-depth",
+      "head": "7a823a8b9bc6",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "fix(guard): Bash self-grant, glob depth, tee -a flag, opaque grants + G5 matcher hardening",
+      "claim_lines": [
+        3208,
+        3279,
+        3290,
+        3476,
+        3633
+      ]
+    },
+    {
+      "pr": 3317,
+      "branch": "docs/agint-passport-design",
+      "head": "4c3c2a5a9ef8",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "docs(plans): AGInT passport design \u2014 identity key, measured node, travels, CHIT bundle, tokens",
+      "claim_lines": [
+        3389,
+        3497,
+        3641
+      ]
+    },
+    {
+      "pr": 3372,
+      "branch": "feat/claude-node-mention-routing",
+      "head": "7325d2b0108c",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "feat(ci): per-node @claude mention routing \u2014 design + draft workflow, disabled by default",
+      "claim_lines": [
+        3647
+      ]
+    },
+    {
+      "pr": 3431,
+      "branch": "fix/invidious-required-keys",
+      "head": "2d8b8fd1657b",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "fix(security): Invidious keys required, no public literal defaults",
+      "claim_lines": [
+        3540,
+        3643
+      ]
+    },
+    {
+      "pr": 3535,
+      "branch": "docs/nats-inbox-accounts-row-2026-11-27",
+      "head": "b98a958dca7e",
+      "author": "POWERFULMOVES",
+      "bot": false,
+      "draft": true,
+      "title": "docs(nats): agent inbox row in the accounts/leaf spec + a0-DARKXSIDE review handoff",
+      "claim_lines": [
+        3703
+      ]
+    }
+  ],
+  "counts": {
+    "unclaimed": 75,
+    "unclaimed_human": 69,
+    "unclaimed_bot": 6,
+    "claimed_literal_only": 0,
+    "expired_claims": 57,
+    "scope_drift": 1,
+    "scope_unstated": 5
+  }
+}
