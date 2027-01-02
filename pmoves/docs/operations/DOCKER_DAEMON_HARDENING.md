@@ -79,7 +79,9 @@ sudo systemctl restart docker
 
 - Incompatible with Docker Swarm mode
 - Containers may lose network connectivity briefly during daemon restart
-- Not available on Docker Desktop (Windows/macOS)
+- Docker Desktop (Windows/macOS): behaviour across a Desktop restart is unmeasured
+  on PMOVES nodes and no source for it is cited here. Do not merge `live-restore`
+  into Desktop's engine JSON; plan a Desktop restart as a full container outage
 
 ## Log Rotation
 
@@ -100,6 +102,10 @@ ad-hoc) without per-service edits:
 ```
 
 ### Per-node-class sizing
+
+This table is the sizing source per node class, including the Docker Desktop
+nodes. `deploy/provision/daemon.json` is the fleet baseline that the Linux helper
+merges and that `docker-host-policy-check` measures against by default.
 
 | Node class | max-size | max-file | Rationale |
 |---|---|---|---|
@@ -187,8 +193,12 @@ UTC), drain CI first (`docker ps | grep -q runner` returns nothing), give a
 5-minute warning, confirm no in-flight build, then `systemctl reload docker`
 (not restart). Use `max-file: 2`.
 
-**Dev nodes / 4090 (Docker Desktop):** set via Settings → Docker Engine (JSON),
-`max-size: 20m`. Desktop ignores `live-restore`.
+**Dev nodes / 4090 (Docker Desktop):** set via Settings → Docker Engine (JSON).
+Merge only `log-driver` and `log-opts`, sized from the "Dev / 4090" row above. Do
+not merge `live-restore` or `builder`: Desktop manages its own builder GC, and how
+it treats `live-restore` across its own restart is unmeasured. Full sequence
+(preflight first, restart is operator-owned): the Windows quick start in
+[`PMOVES_DISK_CLEANUP.md`](PMOVES_DISK_CLEANUP.md).
 
 ### Verify
 
@@ -214,32 +224,46 @@ runner host. This is a stale container unrelated to PMOVES.AI services.
 ### Recommended Cleanup
 
 ```bash
-# List all containers (including stopped)
+# Identify (read-only): all containers, including stopped
 docker ps -a
 
-# Remove stale containers
-docker container prune
-
-# For periodic cleanup, add a cron job or systemd timer:
-# 0 3 * * 0  docker container prune -f --filter "until=168h"
+# Remove stopped containers + dangling images (volumes untouched)
+make -C pmoves docker-prune
 ```
+
+Not equivalent to the old example: that filtered prune kept a 7-day floor on
+stopped containers. `docker-prune` (`pmoves/mk/infra.mk:66`) and the fleet timer
+(`deploy/provision/docker-fleet-cleanup.sh:28`) remove **all** stopped containers.
+
+A stale container that is still **running** is not touched by any prune. Whether
+`epic_blackwell` was running when flagged is not recorded here. Stopping and removing it by name is a decision for the
+host's owner, not a sweep.
 
 ### Runner Host Hygiene
 
-Self-hosted GitHub Actions runners accumulate containers and images over time.
-Schedule periodic cleanup:
+Self-hosted GitHub Actions runners accumulate containers, images and BuildKit
+state over time. Do not hand-roll a cron line; use the scheduled roads that
+already exist (runbook: [`PMOVES_DISK_CLEANUP.md`](PMOVES_DISK_CLEANUP.md)):
 
 ```bash
-# Remove stopped containers older than 7 days
-docker container prune -f --filter "until=168h"
+# Daily systemd timer on this host (Linux, root): installs
+# deploy/provision/docker-fleet-cleanup.sh + .service + .timer (03:00 local, Persistent)
+sudo make -C pmoves docker-fleet-cleanup-install
+make -C pmoves docker-fleet-cleanup-status
 
-# Remove dangling images
-docker image prune -f
-
-# Full cleanup (safe — excludes volumes)
-# Equivalent to: make -C pmoves docker-prune
-docker system prune -f --filter "until=72h"
+# On demand
+make -C pmoves docker-fleet-cleanup-run   # same script the timer runs
+make -C pmoves docker-prune               # stopped containers + dangling images
+make -C pmoves docker-prune-all           # + unused images >72h, build cache >72h, inactive buildx builders
 ```
+
+**On runner hosts `docker-prune-all` deletes the `pmoves-shared` CI cache:** it
+has no shared-builder guard (`pmoves/mk/infra.mk:97-101`). `docker-fleet-cleanup-run`
+bounds that cache and keeps it, so prefer it there.
+
+Registered runner hosts are also cleaned nightly by
+`.github/workflows/runner-maintenance.yml` (host list and coverage gaps in
+`PMOVES_DISK_CLEANUP.md`). None of these touch data volumes.
 
 ## Reference
 
