@@ -6,7 +6,22 @@
 # skips sync=false forks, NO per-submodule fetch (that hangs on nested
 # repos with 60+ submodules). The fork-sync.yml workflow handles upstream
 # drift; this script is a fast local gitlink-vs-tracked-branch comparison.
+#
+# Optional: pass --prune to refresh each audited submodule's remote-tracking
+# refs with `git -C <sub> fetch --prune origin` before measuring. Prune only
+# deletes refs/remotes/origin/* for branches gone from origin; gitlink pins,
+# HEAD and local branches are untouched. If a submodule's origin/HEAD becomes
+# dangling (its default branch was deleted on origin), it is re-resolved with
+# `git remote set-head origin --auto`. Do not use --prune when a submodule has
+# uncommitted or unpushed work you need to keep referenced.
 set -u
+
+PRUNE=0
+for arg in "$@"; do
+  case "$arg" in
+    --prune) PRUNE=1 ;;
+  esac
+done
 
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 cd "${REPO_ROOT}" || exit 0
@@ -75,6 +90,17 @@ while IFS= read -r line; do
   short_sha="${sha:0:7}"
   if [[ "${prefix}" == "-" ]]; then
     short_sha="uninit"
+  fi
+
+  # Optional refresh: prune remote-tracking refs for branches gone from origin.
+  # Does not touch gitlink pins, HEAD or local branches.
+  if [[ "$PRUNE" == "1" ]]; then
+    git -C "${REPO_ROOT}/${sm_path}" fetch --prune --quiet origin 2>/dev/null || true
+    # If origin/HEAD is dangling (its target branch was deleted on origin),
+    # re-resolve it to the remote's current default branch.
+    if ! git -C "${REPO_ROOT}/${sm_path}" rev-parse --verify -q refs/remotes/origin/HEAD >/dev/null 2>&1; then
+      git -C "${REPO_ROOT}/${sm_path}" remote set-head origin --auto >/dev/null 2>&1 || true
+    fi
   fi
 
   # Compute commits behind using the TRACKED branch (NOT origin/main blindly)

@@ -18,13 +18,18 @@ PMOVES.AI is a meta-repo with 58+ git submodules (`PMOVES-Archon`, `PMOVES-Agent
 
 ```bash
 bash .claude/skills/pmoves-submodule-fleet/scripts/fleet_audit.sh
+
+# Opt-in: refresh each audited submodule's origin refs first (deletes stale
+# refs/remotes/origin/* for branches gone from origin; pins/HEAD/local
+# branches untouched)
+bash .claude/skills/pmoves-submodule-fleet/scripts/fleet_audit.sh --prune
 ```
 
 ## What the script does (updated 2026-08-05)
 
 1. Runs `git submodule status` (**top-level only, NOT `--recursive`**) — recursive hangs on 60+ nested submodules
 2. Reads `pmoves/config/fork_registry.json` to identify `sync=false` forks and skips them
-3. For each submodule: reads `.gitmodules` tracked branch, compares HEAD against it using **local refs only** (no `git fetch` — that hangs)
+3. For each submodule: reads `.gitmodules` tracked branch, compares HEAD against it using **local refs only** (no `git fetch` — that hangs). With `--prune`, does one `git -C <sub> fetch --prune --quiet origin` first and re-resolves `origin/HEAD` if it became dangling.
 4. Prints: path, HEAD SHA, behind count, dirty flag, tracked branch name
 5. **Always exits 0** — informational
 
@@ -41,6 +46,40 @@ gh workflow run fork-sync.yml --ref main -f dry_run=false -f max_forks=12
 ```
 
 The fork-sync workflow uses the PMOVES GitHub App token and handles the `.gitmodules` tracked branch automatically.
+
+## Refreshing stale remote-tracking refs (`fetch --prune`)
+
+The audit is local-only, so its `behind` counts are only as fresh as the local
+`refs/remotes/origin/*` refs. When a per-submodule plain `fetch origin` runs
+(for example from an older copy of `scripts/fleet_audit.sh`, which fetched each
+submodule before the 2026-08-05 no-fetch rewrite), branches deleted on origin
+leave stale `refs/remotes/origin/<branch>` entries behind. They inflate the
+enumeration and can make the audit compare against a branch that no longer
+exists remotely.
+
+Refresh one submodule or all of them with prune, then re-resolve `origin/HEAD`:
+
+```bash
+git -C <submodule-path> fetch --prune origin
+git -C <submodule-path> remote set-head origin --auto   # only if origin/HEAD became dangling
+```
+
+Why `--prune` is safe for this fleet (measured 2026-12-26 on PMOVES-SPARK):
+
+- It only deletes `refs/remotes/origin/*` entries whose branch is gone from the
+  remote; gitlinks in the superproject, the checked-out `HEAD`, and local
+  `refs/heads/*` branches are never rewritten.
+- Measured on `PMOVES-DoX`, `PMOVES-n8n`, `PMOVES-tensorzero`: 16 stale refs
+  pruned, `git ls-tree HEAD` / index gitlink pins, `HEAD`, and local branches
+  were unchanged, working trees stayed clean.
+- One caveat this measurement surfaced: a submodule whose local default branch
+  no longer exists on origin (PMOVES-n8n had `origin/main` deleted and a real
+  remote default of `master`) leaves `refs/remotes/origin/HEAD` pointing at a
+  deleted ref. `git remote set-head origin --auto` fixes it; otherwise the
+  next fetch prints a dangling-symref warning.
+
+Do not run prune without first confirming there is no uncommitted or unpushed
+work in the submodule whose refs would be dropped.
 
 ## Output
 
