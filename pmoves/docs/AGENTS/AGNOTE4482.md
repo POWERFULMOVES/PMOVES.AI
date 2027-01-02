@@ -5,6 +5,12 @@ GRAPHITI_MARK: `PHI-4482-GATEWAY::PMOVES`
 ## Canonical Pointer
 Primary convergence record lives at:
 - `pmoves/docs/PMOVESCHIT/THREE_BODY_DOCTRINE.md` (**foundational layer** — Human/AI/System as a three-body problem stabilized by CHIT geometry; the Village Rule and per-entry Three-Body Pattern below are derived applications of this doctrine)
+- `pmoves/docs/CONCH_INTEGRATION_MAP.md` (**grounding pipeline** — CONCH/CHR consciousness clustering → CHIT-signed CGP → geometry bus; PR #905)
+- `pmoves/docs/PMOVESCHIT/` (**grounding corpus, full** — 00_GLOSSARY→VISUAL_TOUR learning path, CGP specs, IMPLEMENTATION_STATUS.md self-audit, CHIT_FLOW_INDEX.md production flows)
+- `pmoves/docs/geometry-bus/README.md` (**geometry bus** — NATS subject catalog, service guides, chr-to-shapes + youtube-to-persona pipelines)
+- `pmoves/docs/AGENTS/AGNOTE4482FLUTE.md` + `AGNOTE4482.BEATS.md` (**seeds** — the 6-second breath root, chakra×BPM×Hz bands; implemented in `pmoves/services/common/chakra.py` + `pmoves/web-components/pm-haptic/`)
+- `pmoves/docs/CREATOR_PIPELINE.md` (**creator lane** — ComfyUI/Remotion generative pipeline; the v5.12 grounded-personas spec in `pmoves/docs/context/` is its implementation target)
+- `reviews/GROUNDING_MAP_RECON_2026-11-21.md` (**the map** — layered grounding anchors with file:line citations; grounding-corpus-map lane 2026-11-22)
 - `pmoves/docs/AGENTS/AGNOTE4482_SITREP.md` (cold-start orientation — **read this first** on fresh sessions)
 - `pmoves/docs/AGENTS/AGNOTE4482PHI.t1.md`
 - `pmoves/docs/AGENTS/AGNOTE4482_SIGNOFF_CHECKLIST.md` (shared merge-signoff gate for AGNOTE4482 lanes)
