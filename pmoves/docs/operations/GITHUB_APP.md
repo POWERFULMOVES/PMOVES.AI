@@ -14,9 +14,13 @@ guard it. (The earlier 2026-06-07 enumeration here **omitted `administration`**;
 it is in fact granted — see § Branch protection. The breadth also strengthens the
 roadmap's "drop unused permissions + rotate `GH_APP_SEC`" item below.)
 
-Credentials (secrets on PMOVES.AI): `GH_APP_CLIENT_ID` (v3 client-id),
-`GH_APP_ID` (v1 app-id, legacy), `GH_APP_SEC` (private key),
-`GH_APP_INSTALLATION_ID`. Standardize new work on **client-id (v3)**.
+Credentials (secrets on PMOVES.AI): `GH_APP_ID` (numeric App id),
+`GH_APP_CLIENT_ID` (OAuth/Actions client id), `GH_APP_SEC` (private key),
+`GH_APP_INSTALLATION_ID`. **Two ids, two jobs, and they are not
+interchangeable:** the Actions minter (`actions/create-github-app-token`)
+takes the **client id**; a hand-built App JWT for the REST API takes the
+**numeric App id** as its `iss` (GitHub refuses anything else: `HTTP 401
+"'Issuer' claim ('iss') must be an Integer"`, measured 2026-12-25).
 
 ## The rule: mint via the reusable workflow, never ad-hoc
 
@@ -70,6 +74,8 @@ make -C pmoves gh-app-token ALL=1 CONFIRM=1
 ```
 
 - `pmoves/tools/gh_app_token.py` — JWT is RS256 via **PyJWT against `GH_APP_SEC`** (no hand-rolled crypto); scopes through the SAME truth table (explicit `--repositories` + minimal `--permissions`; `--all` refuses without `--yes`).
+- **The JWT issuer (`iss`) is the NUMERIC `GH_APP_ID`.** `GH_APP_CLIENT_ID` is never used for it: GitHub refused the client id with `HTTP 401 "'Issuer' claim ('iss') must be an Integer"` (measured 2026-12-25, and the mint had been signing with the client id). A node that funneled only the client id now stops with exit 2 and a message naming `GH_APP_ID`, instead of a 401 from GitHub. The client id may stay in the environment; the tool ignores it for the JWT.
+- `--dry-run` builds the JWT offline before it says `key parses`, and states the numeric `app_id` it will sign with. If `GH_APP_ID` is missing or not a number, the dry run exits 2 and nothing is signed.
 - **Secret hand-off is a 0600 file** (`~/.pmoves/gh_app_token`), never stdout-by-default — only metadata prints (`--print` exists for controlled piping and warns). Consume with `GH_TOKEN=$(cat ~/.pmoves/gh_app_token)`.
 - Why: installation tokens carry their **own >=5,000/hr REST quota per installation** — fleet automation stops burning the shared user PAT (measured exhausted 2026-09-05 by B850 + SPARK monitor runs) and acts as the App (bot identity, clean audit trail).
 - **Prerequisite**: `GH_APP_SEC` on the node must be the real PEM. The funnel tier files have carried a 40-hex placeholder on some nodes — Actions secrets are write-only, so the real key reaches nodes only via the prod CHIT bundle (`make -C pmoves secrets-pull && make -C pmoves secrets-funnel-from-prod`). The tool hard-refuses non-PEM values rather than minting garbage.

@@ -700,10 +700,6 @@ known_gaps:
     count: 7
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
       cp1252 class)
-  tools/tests/test_gh_app_token.py:
-    count: 1
-    reason: pre-existing text-mode file I/O without an explicit encoding= (Windows
-      cp1252 class)
   tools/tests/test_render_skin.py:
     count: 1
     reason: pre-existing text-mode file I/O without an explicit encoding= (Windows

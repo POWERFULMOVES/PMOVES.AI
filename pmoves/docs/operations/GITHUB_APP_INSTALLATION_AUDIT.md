@@ -22,7 +22,7 @@ that does not hold the credential. This tool runs where the credential lives.
 |------|---------|------------|--------------|
 | `--plan` | none | none | Derives the repo universe from `pmoves/config/fork_registry.json` and prints it. |
 | `--token` | yes | an installation token (`GH_TOKEN` or `--token-file`) | Reads `GET /installation/repositories` and compares it to the universe. |
-| `--app-jwt` | yes | `GH_APP_CLIENT_ID` / `GH_APP_ID` + `GH_APP_SEC` | Mints an App JWT with the house minter, lists the App's installations (**a top-level JSON array**), selects one, **exchanges the App JWT for an installation access token**, and reads that installation's repository list at `GET /installation/repositories`. |
+| `--app-jwt` | yes | `GH_APP_ID` (numeric) + `GH_APP_SEC`; `GH_APP_INSTALLATION_ID` optional here (picks the installation; without it the org installation is selected) | Mints an App JWT with the house minter (`iss` is the numeric `GH_APP_ID`; `GH_APP_CLIENT_ID` alone is refused with exit 2, see GITHUB_APP.md), lists the App's installations (**a top-level JSON array**), selects one, **exchanges the App JWT for an installation access token**, and reads that installation's repository list at `GET /installation/repositories`. |
 
 ### `--plan` — proving the universe, on the operator's host
 
