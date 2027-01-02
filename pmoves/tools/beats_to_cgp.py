@@ -60,6 +60,7 @@ from rich.table import Table
 
 from pmoves.tools.cgp_v2_build import build_attribution, build_hyperbolic_block
 from pmoves.tools.chit_security import sign_cgp
+from pmoves.tools.sonic_metadata import build_sonic_point_meta
 from pmoves.tools.analyze_beats import (
     _tempo_label, _timbre_label, _energy_label, _character,
 )
@@ -323,7 +324,8 @@ def build_cgp_v2(groups: list[dict], fingerprints: dict[str, dict], coherence: f
                 "meta": {"grounding": rec.get("grounding", "full"),
                          "duration_s": rec.get("duration_s", 0),
                          "proj_rgb": [sv["Hz"], sv["delta"], abs(sv["kappa"])],
-                         "fingerprint_hash": fingerprint_hash(rec)},
+                         "fingerprint_hash": fingerprint_hash(rec),
+                         **build_sonic_point_meta(rec)},
             })
         anchor = _group_anchor_vec(members).tolist()
         super_constellations.append({
@@ -1063,6 +1065,7 @@ def _build_tracks_json(groups: list[dict],
                 "spectral_centroid": round(rec.get("spectral_centroid", 2000), 1),
                 "spectral_flatness": round(rec.get("spectral_flatness", 0.3), 4),
                 "cymatic": rec.get("cymatic", {}),
+                "sonic_features": build_sonic_point_meta(rec),
             })
     return tracks
 

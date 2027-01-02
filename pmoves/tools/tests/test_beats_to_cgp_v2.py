@@ -149,3 +149,27 @@ def test_fingerprint_hash_emitted_in_points(monkeypatch):
     by_id = {p["id"]: p for p in points}
     p_t0 = by_id[_stable_id("t0")]
     assert p_t0["meta"]["fingerprint_hash"] == fingerprint_hash(fps["t0"])
+
+
+def test_sonic_features_signed_and_shared_with_hyperdim_catalog(monkeypatch):
+    from pmoves.tools.beats_to_cgp import _build_tracks_json, _stable_id
+    from pmoves.tools.chit_security import verify_cgp
+    from pmoves.tools.cymatic import glyph_params_from_features
+
+    monkeypatch.setenv("CHIT_PASSPHRASE", "test-key")
+    groups, fps = _fixtures()
+    fps["t0"].update(beat_times=[0.5, 1.0], beat_count=2,
+                     cymatic={"n_fold": 4, "symmetry": 0.5, "onset_rate": 2,
+                              "spectral_centroid": 800})
+    cgp = build_cgp_v2(groups, fps)
+    jsonschema.validate(cgp, SCHEMA)
+    meta = next(p["meta"] for p in cgp["super_nodes"][0]["constellations"][0]["points"]
+                if p["id"] == _stable_id("t0"))
+    catalog = _build_tracks_json(groups, fps)
+    visual = next(t["sonic_features"] for t in catalog if t["name"] == "t0")
+    assert all(meta[k] == v for k, v in visual.items())
+    assert glyph_params_from_features(meta["cymatic"]) == {
+        "n_fold": 4, "m_radial": 3, "dominant_hz": 800.0}
+    assert verify_cgp(cgp, passphrase="test-key")
+    meta["cymatic"]["symmetry"] = 0.9
+    assert not verify_cgp(cgp, passphrase="test-key")

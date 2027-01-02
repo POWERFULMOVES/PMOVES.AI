@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 # CodeRabbit configuration for PMOVES.AI
 # Goal: actionable review on hardened branches with PMOVES-specific security focus.
 
@@ -51,33 +52,21 @@ reviews:
     labels:
       - "coderabbit"
 
-  # Kept for when auto-review becomes available (10+ stars, or a paid plan).
-  # Inert today -- see the note above -- and left in place rather than deleted
-  # so the intended scope is not lost, but it does NOT describe what happens now.
-  #
-  # Whether this list and `path_instructions` below constrain a MANUALLY
-  # triggered review is NOT stated in the CodeRabbit docs, which discuss both
-  # only as automatic-review scope. Treated as unknown rather than assumed --
-  # an earlier draft of this file asserted that path_instructions always apply,
-  # which was inference, not documentation.
-  branches:
-    - "PMOVES.AI-Edition-Hardened"
-    - "PMOVES.AI-Edition-Hardened-Integrations"
-    - "PMOVES.AI-Edition-Hardened-v3-clean"
-    - "pr/hirag-legacy-decoders-v3-clean"
-    - "pr/*"
-    - "feat/hardened-*"
-    - "fix/hardened-*"
-    - "feat/*"
-    - "fix/*"
-    - "gpu-*"
-    - "remove-*"
-    - "revert-*"
+    # V2 accepts regexes for additional base branches. The default branch
+    # is included by CodeRabbit; the positive label remains the opt-in.
+    base_branches:
+      - '^PMOVES\.AI-Edition-Hardened$'
+      - '^PMOVES\.AI-Edition-Hardened-Integrations$'
+      - '^PMOVES\.AI-Edition-Hardened-v3-clean$'
+      - '^pr/.*$'
+      - '^feat/.*$'
+      - '^fix/.*$'
+      - '^gpu-.*$'
+      - '^remove-.*$'
+      - '^revert-.*$'
 
-  excluded_branches:
-    - "main"
-    - "origin/main"
-
+  # Do not assume a manual review uses every scope filter. Verify its
+  # effective configuration and review evidence on the pull request.
   # PMOVES hardening-aware review hints.
   path_instructions:
     - path: ".github/workflows/**"
@@ -86,6 +75,8 @@ reviews:
         - Keep CodeQL + Trivy HIGH/CRITICAL gates intact.
         - Do not weaken StepSecurity or secret-handling paths.
         - Ensure token/registry logic still works for GHCR and PR workflows.
+        - Flag generic self-hosted Linux selectors for untrusted PRs or feature-branch code; production-labeled KVM runners must not execute untrusted jobs.
+        - Preserve SHA-pinned actions, fork approval, and explicit protected deployment refs. Environment restrictions alone do not isolate a persistent runner.
 
     - path: "pmoves/docker-compose*.yml"
       instructions: |
@@ -106,6 +97,36 @@ reviews:
         Treat CHIT as security-sensitive:
         - Flag mismatches between documented crypto guarantees and implementation.
         - Prioritize key-derivation, nonce handling, and backward-compatibility risk.
+
+    - path: "pmoves/tools/beats_to_cgp.py"
+      instructions: |
+        Preserve the CHIT v2 wire contract, legacy fingerprint, and Geometry Bus subject.
+        Ensure measured sonic metadata is bounded and included before signing, with no private audio paths.
+
+    - path: "pmoves/tools/sonic_metadata.py"
+      instructions: |
+        Verify deterministic feature hashing, finite numeric validation, bounded lists, and omission of missing measurements.
+        Treat a feature digest as an opaque reference, not a media hash or signature.
+
+    - path: "pmoves/tools/cymatic.py"
+      instructions: |
+        Keep measured signal features distinct from derived procedural geometry.
+        Check glyph parameter bounds and graceful behavior when measurements are absent.
+
+    - path: "pmoves/contracts/**"
+      instructions: |
+        Flag breaking schema or subject changes without versioning, compatibility tests, and consumer migration.
+        Require producer/consumer fixtures, signature verification, and failure-closed behavior at trust boundaries.
+
+    - path: "pmoves/creator/**"
+      instructions: |
+        Preserve source point IDs, modality, authorization, and derivative media provenance across CONCH workflows.
+        Flag new bus subjects or external model calls without a documented contract and explicit authorization.
+
+    - path: "pmoves/docs/geometry-bus/**"
+      instructions: |
+        Confirm Hyperdimensions and Creator contracts match executable producers and pinned consumers.
+        Distinguish verified integration from planned work; never claim a signature authenticates unrelated content.
 
     - path: "pmoves-cipher-mcp/**"
       instructions: |
