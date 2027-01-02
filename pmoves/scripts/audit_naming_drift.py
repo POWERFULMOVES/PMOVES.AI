@@ -62,6 +62,7 @@ REGISTRY_JSON = REPO_ROOT / "pmoves" / "bootstrap" / "registry.json"
 AGENT_REGISTRY = REPO_ROOT / "pmoves" / "config" / "agent_registry.yaml"
 SIGNING_CARDS = REPO_ROOT / "pmoves" / "config" / "signing_identity_cards.yaml"
 AGENT_SIGNATURES = REPO_ROOT / "pmoves" / "config" / "agent_signatures.yaml"
+NODE_VOCABULARY = REPO_ROOT / "pmoves" / "configs" / "node-vocabulary.yaml"
 CANONICAL_NAMES_DOC = REPO_ROOT / "pmoves" / "docs" / "operations" / "CANONICAL_NAMES.md"
 SCHEMAS_DIR = REPO_ROOT / "pmoves" / "contracts" / "schemas"
 COMPOSE_GLOB = "pmoves/docker-compose*.yml"
@@ -109,6 +110,22 @@ _SIGNING_CARD_V1_SCHEMA_LITERAL: dict[str, Any] = {
                 "gpg_key_id": {"type": ["string", "null"]},
                 "github_app_installation_id": {"type": ["integer", "null"]},
                 "ci_runner_label": {"type": ["string", "null"]},
+                "keys": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["node", "ssh_allowed_signers_line"],
+                        "additionalProperties": False,
+                        "properties": {
+                            "node": {"type": "string", "minLength": 1},
+                            "ssh_fingerprint": {"type": ["string", "null"]},
+                            "ssh_allowed_signers_line": {"type": "string", "minLength": 1},
+                            "active": {"type": "boolean"},
+                            "issued_at": {"type": ["string", "null"], "format": "date-time"},
+                            "notes": {"type": "string"},
+                        },
+                    },
+                },
             },
         },
         "h": {
@@ -259,6 +276,40 @@ def parse_canonical_aliases(doc_path: Path, registry_path: Path | None = None) -
     return parse_canonical_aliases_from_markdown(doc_path)
 
 
+def _display_path(path: Path) -> str:
+    """Repo-relative when possible, absolute otherwise (tests use temp dirs)."""
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _known_node_ids() -> set[str]:
+    """Canonical node ids and aliases from node-vocabulary.yaml.
+
+    Empty when the file is absent, so a stale checkout degrades to "no
+    cross-check" rather than a false finding.
+    """
+    if not NODE_VOCABULARY.exists():
+        return set()
+    try:
+        doc = _read_yaml(NODE_VOCABULARY) or {}
+    except Exception:
+        return set()
+    out: set[str] = set()
+    for node in doc.get("nodes") or []:
+        if not isinstance(node, dict):
+            continue
+        canonical = str(node.get("canonical") or "").strip()
+        if canonical:
+            out.add(canonical)
+        for alias in node.get("aliases") or []:
+            value = str(alias).strip()
+            if value:
+                out.add(value)
+    return out
+
+
 def check_signing_cards(report: Report) -> None:
     """Validate identity cards parse and bind to agent_signatures."""
     if not SIGNING_CARDS.exists():
@@ -308,6 +359,8 @@ def check_signing_cards(report: Report) -> None:
 
     seen_card_ids: set[str] = set()
     active_by_agent: defaultdict[str, list[str]] = defaultdict(list)
+    seen_lines: dict[str, str] = {}
+    known_nodes = _known_node_ids()
 
     for c in cards:
         cid = c.get("card_id")
@@ -337,7 +390,84 @@ def check_signing_cards(report: Report) -> None:
         if not ml.get("primary_method"):
             report.add(check="card.primary_method", severity="P0", message=f"card {cid} missing ml.primary_method")
 
+        # Per-node keys (ml.keys). Additive to the legacy single-key pair: a card
+        # may carry both, and the keyring trusts every active entry.
+        keys = ml.get("keys") or []
+        if not isinstance(keys, list):
+            report.add(
+                check="card.keys_type",
+                severity="P0",
+                message=f"card {cid} ml.keys is not a list",
+            )
+            keys = []
+        seen_nodes: set[str] = set()
+        for key in keys:
+            if not isinstance(key, dict):
+                report.add(
+                    check="card.key_shape",
+                    severity="P0",
+                    message=f"card {cid} has a non-object ml.keys entry",
+                )
+                continue
+            node = str(key.get("node") or "").strip()
+            line = str(key.get("ssh_allowed_signers_line") or "").strip()
+            if not node:
+                report.add(
+                    check="card.key_node",
+                    severity="P0",
+                    message=f"card {cid} has an ml.keys entry with no node",
+                )
+            elif node in seen_nodes:
+                report.add(
+                    check="card.key_node_unique",
+                    severity="P0",
+                    message=f"card {cid} declares node {node!r} twice in ml.keys",
+                )
+            else:
+                seen_nodes.add(node)
+                if known_nodes and node not in known_nodes:
+                    report.add(
+                        check="card.key_node_declared",
+                        severity="P1",
+                        message=(
+                            f"card {cid} key node {node!r} is not declared in "
+                            f"{_display_path(NODE_VOCABULARY)}"
+                        ),
+                    )
+            if not line:
+                report.add(
+                    check="card.key_line",
+                    severity="P0",
+                    message=f"card {cid} key for node {node or '?'} has no ssh_allowed_signers_line",
+                )
+            elif line in seen_lines:
+                report.add(
+                    check="card.key_line_unique",
+                    severity="P1",
+                    message=(
+                        f"card {cid} node {node or '?'} reuses the allowed_signers line "
+                        f"already declared by {seen_lines[line]}"
+                    ),
+                )
+            else:
+                seen_lines[line] = f"{cid}/{node or '?'}"
+
+        legacy_line = str(ml.get("ssh_allowed_signers_line") or "").strip()
+        if legacy_line:
+            if legacy_line in seen_lines:
+                report.add(
+                    check="card.key_line_unique",
+                    severity="P1",
+                    message=(
+                        f"card {cid} legacy ssh_allowed_signers_line duplicates the line "
+                        f"already declared by {seen_lines[legacy_line]}"
+                    ),
+                )
+            else:
+                seen_lines[legacy_line] = f"{cid}/(legacy)"
+
         if active:
+
             active_by_agent[agent_id].append(cid)
 
         # Cross-check against agent_signatures (only for `agent` role; runners + service-accounts

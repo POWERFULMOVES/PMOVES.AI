@@ -42,6 +42,44 @@
         "ci_runner_label": {
           "type": ["string", "null"],
           "description": "Optional self-hosted runner label that may only sign when running on a matching runner."
+        },
+        "keys": {
+          "type": "array",
+          "description": "Per-node signing keys for this card. The legacy ssh_fingerprint/ssh_allowed_signers_line pair holds at most one key, so an identity that signs from more than one node carries one entry per node here. build_allowed_signers.py trusts every active entry exactly as it trusts the legacy pair.",
+          "items": {
+            "type": "object",
+            "required": ["node", "ssh_allowed_signers_line"],
+            "additionalProperties": false,
+            "properties": {
+              "node": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Canonical node id (or alias) from pmoves/configs/node-vocabulary.yaml."
+              },
+              "ssh_fingerprint": {
+                "type": ["string", "null"],
+                "description": "OpenSSH public-key fingerprint of this node's key."
+              },
+              "ssh_allowed_signers_line": {
+                "type": "string",
+                "minLength": 1,
+                "description": "allowed_signers file entry for this node's key, used by ssh-keygen -Y verify."
+              },
+              "active": {
+                "type": "boolean",
+                "description": "Whether this node key is currently trusted. Absent means true."
+              },
+              "issued_at": {
+                "type": ["string", "null"],
+                "format": "date-time",
+                "description": "ISO-8601 timestamp when this node key was issued."
+              },
+              "notes": {
+                "type": "string",
+                "description": "Free-form audit notes for this node key."
+              }
+            }
+          }
         }
       }
     },

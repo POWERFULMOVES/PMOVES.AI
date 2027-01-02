@@ -325,3 +325,39 @@ When the schema file lands at the canonical path, `audit_naming_drift.py` (Phase
 
 <!-- GRAPHITI_MARK: CLAUDE-OPUS::SIGNING-CARDS-EXPLAINER::2026-04-26 -->
 <!-- GRAPHITI_MARK: Z890-CLAUDE::CREDENTIAL-AUDIT-REVIEW::2026-04-26 -->
+
+
+## Per-node keys (`ml.keys`)
+
+The legacy `ml.ssh_fingerprint` / `ml.ssh_allowed_signers_line` pair holds **one** key, and
+`audit_naming_drift.py` enforces **one active card per `h.agent_id`** — so a passport identity
+that signs from more than one node (Mavis on 5090 and z890, for example) could not carry a
+distinct key per node. `ml.keys[]` is the additive answer: one entry per node on the same card.
+
+```yaml
+ml:
+  primary_method: ssh
+  keys:
+    - node: "5090"
+      ssh_fingerprint: "SHA256:..."
+      ssh_allowed_signers_line: "mavis@pmoves.ai ssh-ed25519 AAAA... pmoves@pmoves.ai"
+      active: true
+      issued_at: "2026-12-20T00:00:00Z"
+    - node: "z890"
+      ssh_fingerprint: "SHA256:..."
+      ssh_allowed_signers_line: "mavis@pmoves.ai ssh-ed25519 AAAA... pmoves@pmoves.ai"
+      active: true
+```
+
+Rules:
+
+| Surface | Behaviour |
+|---|---|
+| `build_allowed_signers.py` | Trusts every **active** entry on an **active** card, exactly as it trusts the legacy pair. An entry with `active: false` is dropped with a warning, so revoking one node's key does not revoke the card. |
+| `audit_naming_drift.py` | `card.key_node_unique` (P0) — a node may appear once per card. `card.key_node` / `card.key_line` (P0) — both are required. `card.key_node_declared` (P1) — the node must exist in `pmoves/configs/node-vocabulary.yaml`. `card.key_line_unique` (P1) — no allowed-signers line may be declared twice anywhere, including against the legacy pair. |
+| `keygen_cards.py` | `generate --agent <id> --node <node>` mints into `ml.keys[]` (key file `<agent>-<node>-signing`) and refuses a second key for the same node. Without `--node` it keeps the legacy behaviour. |
+| one-active-card-per-agent | Unchanged. Multi-key is **within** one card, so a per-node key never needs a second card. |
+
+The principal in an allowed-signers line must be an email: git matches it against the committer
+identity, and an `agent_id` principal parses fine and then never matches anything. The keyring
+builder warns on every such line.

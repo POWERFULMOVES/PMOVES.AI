@@ -88,3 +88,50 @@ def test_real_registry_renders():
         parts = line.split()
         assert len(parts) >= 3, line
         assert parts[1].startswith(("ssh-", "ecdsa-", "sk-")), line
+
+
+def _card_with_keys(agent, keys, active=True, legacy=None):
+    c = {"h": {"agent_id": agent}, "active": active, "ml": {"keys": keys}}
+    if legacy:
+        c["ml"]["ssh_allowed_signers_line"] = legacy
+    return c
+
+
+def _body(text):
+    return [l for l in text.splitlines() if l and not l.startswith("#")]
+
+
+def test_per_node_keys_are_trusted():
+    """An identity that signs from two nodes carries one ml.keys entry per node;
+    both must reach the keyring, not just the first."""
+    keys = [
+        {"node": "5090", "ssh_allowed_signers_line": "a@example.com ssh-ed25519 K1 c"},
+        {"node": "z890", "ssh_allowed_signers_line": "b@example.com ssh-ed25519 K2 c"},
+    ]
+    text, warns = bas.render([_card_with_keys("mavis", keys)])
+    assert _body(text) == [keys[0]["ssh_allowed_signers_line"], keys[1]["ssh_allowed_signers_line"]]
+    assert not warns, warns
+
+
+def test_inactive_key_entry_is_not_trusted():
+    """Revoking one node's key must not revoke the whole card."""
+    keys = [
+        {"node": "5090", "ssh_allowed_signers_line": "a@example.com ssh-ed25519 K1 c"},
+        {"node": "z890", "ssh_allowed_signers_line": "b@example.com ssh-ed25519 K2 c", "active": False},
+    ]
+    text, warns = bas.render([_card_with_keys("mavis", keys)])
+    assert _body(text) == [keys[0]["ssh_allowed_signers_line"]]
+    assert any("key entry is inactive" in w for w in warns), warns
+
+
+def test_legacy_pair_and_node_keys_coexist():
+    keys = [{"node": "z890", "ssh_allowed_signers_line": "b@example.com ssh-ed25519 K2 c"}]
+    text, _ = bas.render([_card_with_keys("mavis", keys, legacy=GOOD)])
+    assert len(_body(text)) == 2
+
+
+def test_inactive_card_with_node_keys_is_not_trusted():
+    keys = [{"node": "z890", "ssh_allowed_signers_line": GOOD}]
+    text, warns = bas.render([_card_with_keys("mavis", keys, active=False)])
+    assert _body(text) == []
+    assert any("inactive" in w for w in warns), warns

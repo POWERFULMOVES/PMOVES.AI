@@ -68,31 +68,51 @@ def _load_cards() -> list[dict]:
 
 def render(cards: list[dict]) -> tuple[str, list[str]]:
     """Return (file_text, warnings)."""
-    rows: list[tuple[str, str]] = []
+    rows: list[tuple[str, str, str]] = []
     warnings: list[str] = []
     for card in cards:
         ml = card.get("ml") or {}
-        line = (ml.get("ssh_allowed_signers_line") or "").strip()
-        if not line:
-            continue
         agent = ((card.get("h") or {}).get("agent_id")) or "<no agent_id>"
-        if not card.get("active", False):
-            warnings.append(f"{agent}: card is inactive, key NOT trusted")
-            continue
-        principal = line.split(None, 1)[0]
-        # git matches the allowed-signers principal against the signer IDENTITY,
-        # which for commit signing is the committer email. An agent_id principal
-        # parses fine and then never matches anything -- verification would fail
-        # closed but for a reason nobody could see from the file. Surface it.
-        if "@" not in principal:
-            warnings.append(
-                f"{agent}: principal {principal!r} is not an email, so "
-                f"`git verify-commit` will not match it against a committer identity"
-            )
-        rows.append((agent, line))
+        card_active = bool(card.get("active", False))
 
-    rows.sort(key=lambda r: r[0])
-    body = "".join(f"{line}\n" for _, line in rows)
+        # The legacy pair holds at most one key; ml.keys[] carries one entry per
+        # node. Both are trusted identically, so a multi-node identity needs no
+        # second card (and the audit's one-active-card-per-agent rule still holds).
+        entries: list[tuple[str, str, bool]] = []
+        legacy = (ml.get("ssh_allowed_signers_line") or "").strip()
+        if legacy:
+            entries.append(("", legacy, True))
+        for key in ml.get("keys") or []:
+            if not isinstance(key, dict):
+                continue
+            line = str(key.get("ssh_allowed_signers_line") or "").strip()
+            if not line:
+                continue
+            node = str(key.get("node") or "").strip()
+            entries.append((node, line, key.get("active", True) is not False))
+
+        for node, line, key_active in entries:
+            label = f"{agent}@{node}" if node else agent
+            if not card_active:
+                warnings.append(f"{label}: card is inactive, key NOT trusted")
+                continue
+            if not key_active:
+                warnings.append(f"{label}: key entry is inactive, key NOT trusted")
+                continue
+            principal = line.split(None, 1)[0]
+            # git matches the allowed-signers principal against the signer IDENTITY,
+            # which for commit signing is the committer email. An agent_id principal
+            # parses fine and then never matches anything -- verification would fail
+            # closed but for a reason nobody could see from the file. Surface it.
+            if "@" not in principal:
+                warnings.append(
+                    f"{label}: principal {principal!r} is not an email, so "
+                    f"`git verify-commit` will not match it against a committer identity"
+                )
+            rows.append((agent, node, line))
+
+    rows.sort()
+    body = "".join(f"{line}\n" for _, _, line in rows)
     return HEADER + "\n" + body, warnings
 
 
