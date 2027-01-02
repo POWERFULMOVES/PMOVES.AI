@@ -1290,8 +1290,14 @@ def test_grant_reports_a_root_owned_entry_inside_an_operator_dir_without_failing
 def test_grant_failure_shows_setfacls_own_stderr(tmp_path):
     """The informational finding: `2>/dev/null` on setfacl hid the real reason."""
     tool = _load_tool("a0_instances_grant_stderr")
-    usr, _owners = _populated(tmp_path)
-    plan = tool.grant_plan([str(usr)], OPERATOR_UID, RUNTIME_UID)
+    usr, owners = _populated(tmp_path)
+    owners.update({str(usr): OPERATOR_UID, str(usr / "plugins"): OPERATOR_UID,
+                   str(usr / "plugins" / "_model_config"): OPERATOR_UID,
+                   str(usr / "plugins" / "_model_config" / "presets.yaml"): OPERATOR_UID})
+    plan = tool.grant_plan(
+        [str(usr)], OPERATOR_UID, RUNTIME_UID,
+        lstat=_lstat_with_owners(owners),
+    )
     with pytest.raises(tool.ToolError, match="Operation not permitted") as caught:
         tool.apply_grant(plan, RUNTIME_UID, setfacl=_fake_setfacl([], fail="setfacl: x: Operation not permitted"))
     assert caught.value.code == 1
@@ -1299,10 +1305,17 @@ def test_grant_failure_shows_setfacls_own_stderr(tmp_path):
 
 def test_cmd_grant_applies_only_with_the_flag_and_needs_setfacl(tmp_path, monkeypatch, capsys):
     tool = _load_tool("a0_instances_grant_cmd")
-    usr, _owners = _populated(tmp_path)
+    usr, owners = _populated(tmp_path)
+    owners.update({str(usr): OPERATOR_UID, str(usr / "plugins"): OPERATOR_UID,
+                   str(usr / "plugins" / "_model_config"): OPERATOR_UID,
+                   str(usr / "plugins" / "_model_config" / "presets.yaml"): OPERATOR_UID})
     render = _render(usr)
     calls: list[tuple[list[str], list[str]]] = []
-    common = dict(geteuid=lambda: OPERATOR_UID, setfacl=_fake_setfacl(calls))
+    common = dict(
+        geteuid=lambda: OPERATOR_UID,
+        lstat=_lstat_with_owners(owners),
+        setfacl=_fake_setfacl(calls),
+    )
 
     assert tool.cmd_grant(render, "a0-spark", False, RUNTIME_UID, **common) == 0
     assert calls == [] and "plan only: nothing changed" in capsys.readouterr().out
