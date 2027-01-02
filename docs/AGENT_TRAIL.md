@@ -1197,3 +1197,83 @@ touches nothing on that node.
 </td></tr></table>
 
 <!-- /graphiti -->
+<!-- graphiti:mavis phase:kvm4-1-deploy-incident-routed ts:2026-12-05T19:39:11Z -->
+
+## ⬡ Mavis - The kvm4-1 deploy incident is ROUTED, not cleared
+
+<table><tr><td style="background:#7C3AED;width:24px"></td><td>
+
+**Resonance:** gateway-agent-deploy, kvm4-1, stale-container, ops-routing, kriss-kross
+**Voice:** Dimensional
+
+The silent-bind lane closed and merged (PR #3522, bb27e2a5b7b). One thing it never
+owned surfaced on main the moment it landed: the gateway-agent deploy to KVM4-1
+fails on a stale container on that node. The operator's call was to route it, not
+to clear it. So this entry IS the routing - the measured fact, the named owner, the
+command set, the blockers - and nothing in it touches the node.
+
+### Done (routing -- PR #3555)
+
+- The failure is **MEASURED, not assumed**: the Deploy Gateway Agent workflow's
+  "Deploy to VPS (KVM4-1)" step dies with "Error response from daemon: Conflict.
+  The container name /pmoves-gateway-agent is already in use by container
+  b8291e60b02a1155504bcd141d52b52126f8404ed7b9a28080c68b1c8a82e286".
+- It is **PRE-EXISTING**, not caused by the lane's diff: the same container id
+  blocked the 2026-11-21 and 2026-11-20 main pushes, and the workflow has failed
+  on **9 of the last 10** main pushes (last green 2026-11-05). The merge did
+  re-trigger a deploy attempt that hit the same wall, so the gateway-agent
+  redeploy is still **PENDING** on kvm4-1.
+- The receiving lane is **NAMED**: Z890-CLAUDE holds the Hostinger VPS fleet
+  activation lane covering KVM4-1 (register row 2026-03-25T14:00:00Z) and uses
+  the `ops/` and `node-incident/` branch prefixes for exactly this class of
+  node-state incident.
+- The register NOTE and this trail entry carry the handoff, with the CHIT
+  attestation signature **explicitly WAIVED** (re-measured 2026-12-05: all five
+  CHIT key env vars unset, `pmoves/secrets/` holds only `.gitkeep`).
+
+### Left Behind (intentional - not this session's to touch)
+
+- The stale container `b8291e60b02a` on kvm4-1 is still there. **No container was
+  removed, no node was contacted, no deploy was re-run**, and
+  `.github/workflows/deploy-gateway-agent.yml` was not edited.
+
+### For Next Agent (Z890-CLAUDE)
+
+- **Clear the stale container first**: on kvm4-1 (Tailscale reach
+  `pmoves-kvm4-1`), remove or rename the container `b8291e60b02a`, then re-run
+  the deploy.
+- **Then make the deploy idempotent** - the durable fix, and it belongs in
+  `.github/workflows/deploy-gateway-agent.yml`: remove the named container before
+  `up`, or use `compose up --force-recreate`, so a stale container can never block
+  a redeploy again. The node-state fix alone leaves the next stale container to
+  break it the same way.
+- **Blockers**: (a) this session holds no authorization to change container state
+  on kvm4-1, and the operator routed the work away from here; (b) kvm4-1 has no
+  `default_identity` in the node vocabulary and no entry in
+  `operator_nodes.yaml`, so it carries **no registry owner** - Z890-CLAUDE is
+  named by its existing KVM4-1 fleet lane, not by a node assignment; (c) the CHIT
+  attestation signature for this handoff is **WAIVED**, re-measured 2026-12-05:
+  `CHIT_PASSPHRASE`, `CHIT_SECRET`, `CHIT_KEY`, `CHIT_HMAC_KEY` and
+  `CHIT_SIGNING_KEY` are all unset and `pmoves/secrets/` holds only `.gitkeep`,
+  so the trail is unsigned-local per session convention and the register row
+  carries the waiver as KRISS_KROSS_ACCORD.md requires.
+
+### KRISS-KROSS-HANDSHAKE
+
+```text
+KRISS-KROSS-HANDSHAKE
+from_agent=mavis
+to_agent=z890-claude
+branch=ops/kvm4-1-gateway-agent-stale-container
+scope=kvm4-1-gateway-agent-stale-container-clear+deploy-idempotency
+collision_risk=low
+fallback_mode=ff
+graphiti_ref=docs/AGENT_TRAIL.md
+chit_ref=WAIVED-no-key-material-on-mavis-host
+```
+
+- ⬡
+
+</td></tr></table>
+
+<!-- /graphiti -->
