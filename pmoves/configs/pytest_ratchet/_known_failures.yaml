@@ -155,6 +155,18 @@
 #         "Unable to locate JSON payload". The tests and the parser have
 #         drifted apart. Which side is right was not judged here.
 #
+# 2027-01-01 (operator-approved Path B with Path A tracked burn-down, PR #3672):
+# Zero new baseline entries added (count remains 163; all 9 unbaselined CI
+# failures introduced by #3645 were repaired at source rather than baselined).
+# Those 9 root causes were:
+#   1. docker_matrix.yaml stale (1 FAIL) — regenerated via build_docker_matrix.py
+#   2. A0-CARTOGRAPHER undeclared in identity_vocabulary.yaml (2 FAIL) — declared
+#   3. test_a0_instances.py: 3 untyped write_text (2 FAIL), 4 bare bash argv[0]
+#      (1 FAIL), a0_instances.py:680 import-time os.geteuid default (1 FAIL), and
+#      _populated() inheriting runner uid 1001 vs OPERATOR_UID=1000 (2 FAIL).
+# All 163 remaining entries are now catalogued with root-cause buckets and
+# burn-down order in pmoves/docs/audit/PYTEST_RATCHET_BURNDOWN_2027-01-01.md.
+#
 # Regenerate: make -C pmoves python-tests-baseline
 known_failures:
   - "ERROR|docs.PMOVES.AI PLANS.PMOVES.yt.test_integration|test_full_ingest"
