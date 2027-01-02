@@ -1,0 +1,9 @@
+{
+  "_doc": "Mesh-portable baseline for ~/.gemini/antigravity-cli/settings.json. Deployed per-node by pmoves/tools/ide_mesh_sync.py (make -C pmoves ide-mesh-sync). Contains zero secrets, zero raw Tailscale IPs, and zero host-specific absolute paths.",
+  "artifactReviewPolicy": "asks-for-review",
+  "enableTerminalSandbox": false,
+  "allowNonWorkspaceAccess": false,
+  "trustedWorkspaces": [
+    "${PMOVES_REPO_ROOT}"
+  ]
+}
