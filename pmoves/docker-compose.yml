@@ -4062,7 +4062,6 @@ services:
         limits:
           cpus: '2.0'
           memory: 2G
-  # Tier: agent (Cipher Memory - knowledge-graph memory for Claude Code / agents)
   hf-mcp-server:
     # HF MCP Server — Model Context Protocol tools for HuggingFace Hub.
     # Provides hf.model.search/info/download/list/convert_gguf and publishes
@@ -4209,8 +4208,8 @@ services:
           cpus: '0.5'
           memory: 256M
 
-  # Tier: agent (NotebookLM Agent - Google NotebookLM integration)
   cipher-api:
+    # Tier: agent (Cipher Memory - knowledge-graph memory for all AGInTZ)
     <<: *tier-agent-hardened
     build:
       context: ../Pmoves-cipher
