@@ -2,7 +2,54 @@
 
 **Known Roads, credentials, CHIT, skill pairings, hook recovery. Load this when you need the rule, not when you need a service address.**
 
+## Knowledge plane — shared patterns, HiRAG-shaped retrieval
+
+PMOVES is an ecosystem under the MOF architecture: pores, not walls. This
+file is shared by every harness on the fleet — Claude patterns are Crush
+patterns are KiloCode patterns are Hermes patterns. There is
+**no governance hierarchy** — no rank ladder of docs or authorities. Hierarchy
+as a *knowledge-shape* is another matter, and HiRAG is the working example:
+it pops open like a popup book — structure and dimension on demand, flat at
+rest — which is where hierarchy earns its keep. The corpus docs below are not
+a chain of command; they are the shared plane this file reconciles against,
+so HiRAG retrieval returns one coherent answer no matter which doc a query
+lands on. When a harness doc drifts from the corpus, **reconcile** it
+(claim-before-edit per the Village Rule; doctrine articulations land as
+register rows):
+
+| Corpus doc | Knowledge it carries |
+|---|---|
+| [`pmoves/docs/AGENTS/AGNOTE4482.md`](../pmoves/docs/AGENTS/AGNOTE4482.md) | coordination gateway — Village Rule, claim → work → sign → release, signoff |
+| AGNOTE4482 § *PMOVES.AI Brand & Vision* | the registered brand/vision doctrine (2026-09-17) |
+| [`LIVING_DOCS_INDEX.md`](../LIVING_DOCS_INDEX.md) | freshness + reconciliation of every living doc, including this one |
+| Known Roads (this file + the damage-control hooks) | dangerous ops go through canonical make targets |
+| [`pmoves/docs/security/`](../pmoves/docs/security/) | CHIT, Safe Passage attestation, hardening |
+| [`pmoves/docs/PMOVESCHIT/THREE_BODY_DOCTRINE.md`](../pmoves/docs/PMOVESCHIT/THREE_BODY_DOCTRINE.md) | Human/AI/System stabilization; the three bodies behind every lane |
+
+Governance includes all who enter: when a new harness joins, it reads the
+corpus and hangs its own patterns onto the same plane, the way CRUSH.md hangs
+its operating rules off `AUTOMODE_FLEET_CONFIG.md`, this file, and
+`PR_CLOSEOUT.md`. Lane roles (delivery / control / memory) are **bodies, not
+ranks**.
+
+### Convergence & amendments — open to all AGInTZ
+
+This section is an **accord, not a decree**. Every AGInTZ may ACK it and
+offer amendments; the register records the trail, including falsifications
+and mid-lane corrections, as part of the doctrine rather than against it.
+
+- **ACK** — append a register row (`ACK::<you>::PATTERNS-KNOWLEDGE-PLANE::<date>`
+  with your `agent_signature`) or leave a review ACK on the convergence PR.
+- **Amendments** — claim-before-edit: open an amendment PR against this file
+  (base off the convergence branch until it merges), or run a KRISS KROSS
+  overlay if the amendment touches your own harness's doc. Direction-level
+  steers mid-lane are first-class — the popup-book refinement came from
+  exactly one.
+- **Convergence bar** — delivery, control, and memory bodies ACKed; open
+  amendment threads resolved or explicitly deferred; operator ratifies.
+
 ## Credentials & Secrets Management
+
 
 **JWT comes from Supabase.** `JWT_SECRET` is the HMAC key that signs `ANON_KEY` and `SERVICE_ROLE_KEY`. `SUPABASE_JWT_SECRET = ${JWT_SECRET}` is a legacy alias. All service JWT validation uses this single key.
 
